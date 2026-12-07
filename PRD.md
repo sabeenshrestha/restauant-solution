@@ -1,0 +1,132 @@
+# Restaurant Solution — Phase 1 product requirements
+
+**Dine-in service and feedback · Version 1.0 · 8 December 2026**  
+**Delivery stage** Planned · **Pilot** One venue · **Operational sign-off** Venue manager
+
+## Purpose and scope
+
+A guest at a table can order, pay, receive dishes as they become ready, ask for help and leave feedback without creating an account. During the same service, cooks know what to prepare, runners know which dishes to deliver where, and the shift manager can identify a paid order that has stalled.
+
+The baseline is the Phase 1 scope frozen on 4 December 2026, with subsequent decisions on staff-assisted payment, offline service, table ownership and feedback closure incorporated below. The pilot covers dine-in service in AUD with online card payment. Delivery, takeaway apps, screen advertising, video scheduling, a full POS, stock control and accounting integrations belong to later planning.
+
+## How to track delivery
+
+Each feature row has a stable ID and an observable acceptance check. Update its build status as work progresses. Use **Planned → In progress → In code review → Ready for QA → In QA → Done**. Ready for QA means review passed and a testable build is available. Done means the acceptance checks passed. Return a feature to In progress if it needs changes. Record blockers beside the current stage. Track deployment independently in **Pilot release** (— until released, then the release date). For a section summary, count Done rows against total rows.
+
+## 1. Venue, tables and staff access
+
+| ID | Feature | Acceptance check | Build status | Pilot release |
+|---|---|---|---|---|
+| VEN-01 | Configure venue | A super admin configures service hours, floors, tables, kitchen/bar stations and one feedback email recipient. Staff at the pilot venue see the configured destinations. | Planned | — |
+| VEN-02 | Individual staff access | Cooks and runners use individual credentials and see their permitted workspace on a device. Managers see only authorised venues. Super admins manage venue access. A runner cannot issue a refund or view feedback contact details. | Planned | — |
+| VEN-03 | Table ordering QR | Scanning the code for Upstairs Table 12 shows the correct venue, floor and table before checkout. The guest can browse without registering. | Planned | — |
+| VEN-04 | Transfer an order | A manager selects one order and corrects its destination. Kitchen, runner and manager views show the new table, the original table remains in history, and other orders at the old table stay there. | Planned | — |
+| VEN-05 | Audit sensitive actions | A manager can identify who changed a price or setting, cancelled a dish or authorised a refund, when they did it and what changed. Cancellation history includes the reason. | Planned | — |
+| VEN-06 | Pause and resume orders | A manager pauses new ordering. An existing cart shows the pause before payment, while a paid guest can access confirmation and staff can finish service. Resuming admits new orders during service hours. | Planned | — |
+
+**Permissions.** The pilot roles are super admin, venue manager, cook and runner. Manager permissions include table transfers, assignments, cancellations, refunds, pausing orders and managing feedback. A super admin has managerial access for authorised venues. Expediter is a kitchen responsibility with a whole-order view. Guests access only their own orders. Staff-assisted submission uses an authorised staff login.
+
+## 2. Menu and availability
+
+| ID | Feature | Acceptance check | Build status | Pilot release |
+|---|---|---|---|---|
+| MEN-01 | Publish the menu | Guests and assisting staff can browse categories, photos, descriptions, prices, dietary and allergen information. A timed menu is offered during its configured availability window. | Planned | — |
+| MEN-02 | Configure choices and deals | A guest selects size, required choices, extras and quantities. Missing required choices prevent checkout. A deal displays its contents and price and retains each component’s preparation station. | Planned | — |
+| MEN-03 | Change availability and price | Marking an item or modifier sold out updates both ordering paths. A changed price or sold-out choice in a cart is identified before payment. The rest of the cart is preserved and the guest confirms the revised total. | Planned | — |
+
+## 3. Guest ordering and checkout
+
+| ID | Feature | Acceptance check | Build status | Pilot release |
+|---|---|---|---|---|
+| ORD-01 | Guest cart and submission | A guest can edit quantities and modifiers, see the final AUD amount and destination, then submit on their own phone. An offline cart can be retained until connectivity returns for checkout. | Planned | — |
+| ORD-02 | Independent diners and rounds | Two guests at Table 12 pay independently. Another round creates a separate reference and receipt at the same table. Paid-order corrections go through staff. | Planned | — |
+| ORD-03 | Staff-assisted submission | Staff enter and submit the order on their own device. The guest uses an order-specific payment link on their phone, sees the table and total, and pays without resubmitting the order. Both paths refer to the same order. | Planned | — |
+| ORD-04 | Checkout during a service change | Recheck hours, ordering pause, price and availability before payment. If a pause or sell-out occurs after payment starts and payment succeeds, keep the paid order. Route an unfulfillable dish through cancellation and refund handling. | Planned | — |
+
+## 4. Payments, receipts and refunds
+
+| ID | Feature | Acceptance check | Build status | Pilot release |
+|---|---|---|---|---|
+| PAY-01 | Confirm payment before dispatch | Online card payment has a pending, successful or failed outcome independent of food status. Only confirmed success releases the order. Duplicate success notifications produce one paid order and one dispatch per preparable quantity. | Planned | — |
+| PAY-02 | Recover an interrupted payment | After Wi-Fi drops or checkout closes, reopening on the same device recovers the original reference. Show “Checking payment” while uncertain. Allow another attempt after confirmed failure. A staff member can look up an unresolved transaction. | Planned | — |
+| PAY-03 | Receipt and lookup | The guest opens their receipt from confirmation without providing an email. Staff can search by reference or by table and approximate time. Another diner scanning the table QR cannot see that receipt. | Planned | — |
+| PAY-04 | Cancel unserved quantities | A manager selects the quantity and records a reason. Station and runner views receive the change. The cancelled quantity leaves the outstanding count immediately, including while a refund is pending. | Planned | — |
+| PAY-05 | Full or partial refund | An authorised manager sees the proposed amount before confirming online. A cancelled quantity defaults to its paid amount. A refund for a served dish preserves its served history. The receipt and staff record show pending, completed or follow-up-needed outcomes. Retrying must not refund twice. | Planned | — |
+
+## 5. Kitchen preparation
+
+| ID | Feature | Acceptance check | Build status | Pilot release |
+|---|---|---|---|---|
+| KIT-01 | Route paid items | Each preparable item has a station before sale. A paid burger-and-drink deal produces the correct grill and bar work, with quantities, modifiers, notes, table, reference and waiting time. | Planned | — |
+| KIT-02 | Progress by dish quantity | The cook acknowledges receipt, starts preparation and marks quantities ready independently. One of three identical mains can become ready while two continue cooking. Station acknowledgement is visible before preparation starts. | Planned | — |
+| KIT-03 | Expedite a whole order | The expediter can locate one order and see progress across all its stations. The bar can release a drink while the kitchen prepares the main. | Planned | — |
+| KIT-04 | Record offline work | A disconnected cook or runner sees Offline, the last sync time and cached open tickets. A progress action on an existing ticket shows Waiting to sync and survives closing and reopening the app. Payments and refunds require connectivity. | Planned | — |
+| KIT-05 | Reconnect and reconcile | Reconnection restores outstanding tickets and submits pending actions automatically. Repeated sync counts an action once. If an offline delivery conflicts with a cancellation, preserve both reported actions for manager reconciliation and prevent double-counting. Staff can coordinate manually during a prolonged outage. | Planned | — |
+
+## 6. Runner delivery and table help
+
+| ID | Feature | Acceptance check | Build status | Pilot release |
+|---|---|---|---|---|
+| RUN-01 | Assign or hand over a table | Any signed-in runner can serve an unassigned table. For an assigned table the designated runner records food delivery. A manager can reassign it during a break. The incoming runner sees outstanding dishes. | Planned | — |
+| RUN-02 | Deliver partial quantities | The runner sees the ready quantity, outstanding items and destination. Serving two ready mains reduces the outstanding count by two. A third main still cooking remains visible. | Planned | — |
+| RUN-03 | Simultaneous actions | If a runner serves the last ready dish while a manager cancels it online, accept the first valid action and show the resulting state to the other person. Each quantity has one current stage. | Planned | — |
+| RUN-04 | Request and claim help | A guest can request water, clearing or help before ordering or after payment. The floor team sees table and request time. One staff member claims and completes the request, and open requests stay visible to the manager. Any staff member can fulfil water requests, including at an assigned table. | Planned | — |
+
+## 7. Manager’s live kitchen queue dashboard
+
+| ID | Feature | Acceptance check | Build status | Pilot release |
+|---|---|---|---|---|
+| QUE-01 | Active orders and stage filters | Show one row per active paid order with table, reference, waiting time and quantities by stage. For each filter show distinct order count and dish quantity. An order can appear across filters and counts once in All active orders. | Planned | — |
+| QUE-02 | Outstanding quantities | Three mains with two ready and one cooking yield one active order and three outstanding dishes. Serving the two ready leaves one. For three identical mains with one served, one cooking and one cancelled, outstanding equals one even if the refund is pending. | Planned | — |
+| QUE-03 | Timely ready updates | On connected devices, runner and manager views show a newly ready quantity within 30 seconds of the kitchen recording readiness. Measure both views during pilot testing. | Planned | — |
+| QUE-04 | Detect stalled tickets | Display station connection state and last update. Flag a paid ticket still awaiting acknowledgement at two minutes for shift-manager follow-up. After reconnection the cook sees one ticket and the guest keeps the original reference. | Planned | — |
+
+| Filter | Quantity included |
+|---|---|
+| Yet to be sent | Paid and awaiting dispatch |
+| Sent to kitchen | Dispatched and awaiting preparation, with acknowledgement shown separately |
+| In preparation | Started and awaiting readiness |
+| Out of kitchen | Ready and awaiting service |
+| All active orders | Union of orders with quantities in any of the four stages |
+
+Outstanding dish quantity is the sum of the four stages. Count each preparable unit once. For a deal routed to two stations, count its preparable components once each and exclude the priced deal header. Served and cancelled units leave the active queue.
+
+## 8. Feedback and follow-up
+
+| ID | Feature | Acceptance check | Build status | Pilot release |
+|---|---|---|---|---|
+| FB-01 | Separate feedback QR | Guests can report food or service complaints, suggestions or compliments anonymously. Contact, table and order details are optional. Guests needing immediate help can reach the floor-service request flow. | Planned | — |
+| FB-02 | Save case and notify | A saved submission gets a reference, including anonymous submissions. Email the configured recipient. If email fails, retain the case in the manager inbox, expose the failure and allow notification retry against the same case. | Planned | — |
+| FB-03 | Assign and resolve | Cases move from New to Assigned to Resolved. Assigned identifies a responsible person. The manager can locate a case by its reference and follow up personally when contact details were supplied. | Planned | — |
+| FB-04 | Close and anonymise | Only the venue manager and authorised higher roles can view guest contact details while open. On resolution remove guest contact details and retain anonymised case history. Verify closure using a case with identifying details in free text as well as contact fields. Notification emails can direct staff to the restricted inbox without copying guest contact details. | Planned | — |
+
+## Handoffs for system design
+
+These are logical responsibilities. System design can choose how to implement or combine them.
+
+| Trigger and actor | Record affected | Receiving actor or workspace | Trace |
+|---|---|---|---|
+| Guest submits a cart or staff submit an assisted order | Order reference, table, line quantities, agreed total and payment attempt | Guest checkout or guest payment link | ORD-01–04, PAY-01 |
+| Payment provider confirms the outcome | Payment and original order | Guest confirmation, staff lookup, paid-item dispatch | PAY-01–03, KIT-01 |
+| Station acknowledges, starts or releases quantities | Station ticket and dish stage | Expediter, runner, dashboard | KIT-02–03, QUE-01–04 |
+| Runner serves, manager transfers or manager cancels | Served quantity, order destination or cancellation history | Relevant runner, station and dashboard, plus refund workflow when applicable | VEN-04, RUN-01–03, PAY-04–05 |
+| Disconnected staff device reconnects | Pending action, staff identity, affected ticket and sync outcome | Staff device and manager conflict view | KIT-04–05 |
+| Guest requests immediate help | Table service request and assigned responder | Floor team and manager | RUN-04 |
+| Guest submits feedback | Case reference, optional contact and notification outcome | Guest, restricted inbox and designated email recipient | FB-01–04 |
+
+## Pilot acceptance and sign-off
+
+The venue manager runs a simulated service using guest phones, a display per active station, a runner phone or tablet and a manager tablet or laptop. Record the observed result and feature IDs for each run.
+
+1. **Table 12 service.** Two diners pay independently. Staff submit another round and a guest pays by link. Interrupt one confirmation, refresh and replay a success notification. Reconcile receipts, original references and station tickets.
+2. **Split delivery.** Route drinks and mains to separate stations. Serve drinks first, transfer one order, hand over its table and deliver the remaining items. Verify quantities, destination and staff identity.
+3. **Busy service.** Change a cart price, sell out a modifier and pause checkout with another payment already in flight. Verify revised totals, continued service for paid orders, cancellation and refund outcomes.
+4. **Outage and race.** Disconnect a station before acknowledgement. Verify the two-minute alert, record runner work offline, reopen the device and reconnect twice. Resolve a conflicting cancellation. Reconcile final quantities and refunds.
+5. **Guest help and feedback.** Request water at an assigned table and have another staff member deliver it. Submit anonymous feedback during an email failure, retry notification and resolve the case. Repeat closure with contact details and verify anonymisation.
+6. **Manager sign-off.** Check the 30-second connected update target and reconcile paid orders, outstanding dishes, cancellations and refunds at the end of service. Record outstanding defects and the venue manager’s release decision separately from feature build status.
+
+## Provisional and deferred decisions
+
+- **Pilot capacity is provisional.** Record table count, active kitchen/bar stations and simultaneous active orders with the pilot venue before load testing. No numerical capacity commitment has been made.
+- **Saved-photo QR reuse is deferred.** Revisit whether a table QR needs proof that the diner is physically present. The approved checkout flow confirms the displayed venue, floor and table.
+- **Payment scope assumptions.** Online card payment in AUD and the guest payment link are the pilot paths. Wallets, tips and surcharges have no separate launch requirement. Provider choice, link delivery mechanism and implementation stack belong to system design.
