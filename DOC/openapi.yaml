@@ -2,7 +2,7 @@
 openapi: 3.1.0
 info:
   title: Restaurant Solution | Phase 1 API
-  version: 0.1.0
+  version: 0.2.0
   description: Proposed implementation contract for the single-venue pilot. All paths
     are relative to /api/v1. Monetary amounts are integer AUD cents; timestamps are
     RFC 3339. Staff sessions use the venue identity provider. The server enforces
@@ -217,6 +217,7 @@ paths:
                       totalCents: 2400
                       currency: AUD
                       paymentState: awaiting_payment
+                      checkoutRevision: 1
                     paymentUrl: https://venue.example/pay/example-token
         '400':
           "$ref": "#/components/responses/Invalid"
@@ -331,12 +332,14 @@ paths:
       tags:
       - Guest ordering and receipts
       summary: Open checkout
-      description: If paid return the order with no checkout URL. If uncertain return
-        checking_payment with no URL. Otherwise validate the confirmed amount, unchanged
-        order contents, availability and venue pause. Reuse a valid attempt or create
-        a replacement Stripe session only after expiry or confirmed failure. Return
-        409 when reconfirmation is needed; submit a revised cart as a new order after
-        the old attempt is conclusively closed.
+      description: Keep orderId and reference. If paid return the existing order.
+        If any attempt is active reuse its valid session; if uncertain return Checking
+        payment and reconcile. On expired or definitively failed checkout, validate
+        availability and prices again. On changed terms return 409 with proposedCart
+        and currentRevision; after explicit guest confirmation accept revisedCart
+        under the same order, increment its checkout revision and create one attempt.
+        The winning paid revision is immutable. Concurrent requests must converge
+        on one active or uncertain attempt.
       x-prd-ids:
       - ORD-04
       - PAY-01
@@ -390,9 +393,15 @@ paths:
                 confirmedTotalCents:
                   type: integer
                   minimum: 0
+                expectedRevision:
+                  type: integer
+                  minimum: 1
+                revisedCart:
+                  "$ref": "#/components/schemas/Cart"
               additionalProperties: false
               required:
               - confirmedTotalCents
+              - expectedRevision
   "/guest/orders/{orderId}":
     get:
       operationId: recoverGuestOrder
@@ -400,7 +409,9 @@ paths:
       - Guest ordering and receipts
       summary: Recover guest order
       description: Require an order-specific grant in the guest session. Return 404
-        for inaccessible orders. Receipt is available after confirmed payment.
+        for inaccessible orders. Receipt is available after confirmed payment. Use
+        one browser session with order-specific grants; new rounds append grants.
+        A table QR conveys no order grant.
       x-prd-ids:
       - PAY-02
       x-access: guest
@@ -553,7 +564,9 @@ paths:
         and AUD currency. Dispatch only on confirmed paid status. Commit event receipt,
         payment change and dispatch work atomically. Replay returns success without
         duplicate work. Reconcile refund events to stored refund IDs. Unknown valid
-        events are acknowledged and ignored.
+        events are acknowledged and ignored. Set paidAt once on first verified paid
+        transition. Expose the same instant on the receipt and kitchen rows. Match
+        the attempt to its frozen checkout revision.
       x-prd-ids:
       - PAY-01
       - PAY-02
@@ -621,7 +634,10 @@ paths:
       summary: Cancel unserved quantity
       description: Check remaining unserved quantity and version atomically. Record
         actor and reason, remove cancelled units from active rows immediately and
-        notify station and runner. Refund processing is tracked separately.
+        notify station and runner. Refund processing is tracked separately. Match
+        source stage, quantity and version. Store an awaiting_decision entry even
+        when the manager leaves the screen. Only manager confirmation can enqueue
+        a refund.
       x-prd-ids:
       - PAY-04
       - RUN-03
@@ -642,10 +658,14 @@ paths:
                   version:
                     type: integer
                     minimum: 0
+                  suggestedRefundCents:
+                    type: integer
+                    minimum: 0
                 additionalProperties: false
                 required:
                 - cancellationId
                 - version
+                - suggestedRefundCents
         '400':
           "$ref": "#/components/responses/Invalid"
         '401':
@@ -700,12 +720,20 @@ paths:
                 expectedVersion:
                   type: integer
                   minimum: 0
+                sourceStage:
+                  type: string
+                  enum:
+                  - awaiting_dispatch
+                  - sent
+                  - preparing
+                  - ready
               additionalProperties: false
               required:
               - ticketId
               - quantity
               - reason
               - expectedVersion
+              - sourceStage
   "/venues/{venueId}/orders/{orderId}/refunds":
     post:
       operationId: requestRefund
@@ -714,7 +742,11 @@ paths:
       summary: Request refund
       description: Confirm paid cents before submission; for a linked cancellation
         use the allocated paid value. Reserve refundable balance atomically. A served
-        dish retains served history. Retry Stripe with the same operation key.
+        dish retains served history. Retry Stripe with the same operation key. For
+        a linked cancellation consume the awaiting decision atomically with the reservation,
+        audit event and refund job; competing decisions return 409. The manager confirms
+        the actual amount. Additional separately authorised adjustments still respect
+        the remaining paid balance.
       x-prd-ids:
       - PAY-05
       - VEN-05
@@ -1260,7 +1292,10 @@ paths:
       summary: Publish menu
       description: Replace venue menu using the submitted revision as an optimistic
         lock. Validate stations and required choices, audit price changes and return
-        the new revision.
+        the new revision. For deals, the sum of quantity × allocatedUnitCents must
+        equal the base deal price. Split uneven allocations into separately identified
+        components. A priced choice must identify its component on a multi-component
+        item. Freeze actual paid allocations per revision.
       x-prd-ids:
       - MEN-01
       - MEN-02
@@ -2096,9 +2131,9 @@ paths:
       tags:
       - Feedback
       summary: Update feedback case
-      description: Assign a responsible staff member when entering assigned. Resolve
-        an assigned case atomically with contact removal and anonymisation of identifying
-        free text.
+      description: Assign an owner or resolve an assigned case with a manager-reviewed
+        anonymised summary. Remove original free text, contact and identifying links.
+        A resolved response contains only retained case fields.
       x-prd-ids:
       - FB-03
       - FB-04
@@ -2144,19 +2179,33 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                state:
-                  type: string
-                  enum:
-                  - assigned
-                  - resolved
-                assigneeId:
-                  type: string
-                  minLength: 1
-              additionalProperties: false
-              required:
-              - state
+              oneOf:
+              - type: object
+                properties:
+                  state:
+                    type: string
+                    enum:
+                    - assigned
+                  assigneeId:
+                    type: string
+                    minLength: 1
+                additionalProperties: false
+                required:
+                - state
+                - assigneeId
+              - type: object
+                properties:
+                  state:
+                    type: string
+                    enum:
+                    - resolved
+                  summary:
+                    type: string
+                    minLength: 1
+                additionalProperties: false
+                required:
+                - state
+                - summary
   "/venues/{venueId}/feedback/{reference}/notification-retries":
     post:
       operationId: retryNotification
@@ -2221,6 +2270,228 @@ paths:
           minLength: 1
         description: Reuse for the same logical action and payload. A changed payload
           under the same key returns 409.
+  "/venues/{venueId}/orders/{orderId}/refund-decisions":
+    get:
+      operationId: listRefundDecisions
+      tags:
+      - Stripe and refunds
+      summary: List refund decisions
+      description: Order payment details show each cancellation, proposed amount and
+        manager decision independently of food status. A linked refund exposes subsequent
+        provider outcomes.
+      x-prd-ids:
+      - PAY-04
+      - PAY-05
+      x-access: manager or super_admin
+      security:
+      - staffSession: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/RefundDecision"
+        '400':
+          "$ref": "#/components/responses/Invalid"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '404':
+          "$ref": "#/components/responses/Missing"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '422':
+          "$ref": "#/components/responses/Rejected"
+        '503':
+          "$ref": "#/components/responses/Unavailable"
+      parameters:
+      - name: venueId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+  "/venues/{venueId}/orders/{orderId}/refund-decisions/{cancellationId}/close":
+    post:
+      operationId: closeRefundDecision
+      tags:
+      - Stripe and refunds
+      summary: Close refund decision
+      description: Close an awaiting decision without issuing a refund; require a
+        reason and record manager/time. Return 409 if already decided under another
+        operation.
+      x-prd-ids:
+      - PAY-04
+      - PAY-05
+      - VEN-05
+      x-access: manager or super_admin
+      security:
+      - staffSession: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RefundDecision"
+        '400':
+          "$ref": "#/components/responses/Invalid"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '404':
+          "$ref": "#/components/responses/Missing"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '422':
+          "$ref": "#/components/responses/Rejected"
+        '503':
+          "$ref": "#/components/responses/Unavailable"
+      parameters:
+      - name: venueId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: cancellationId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+        description: Reuse for the same logical action and payload. A changed payload
+          under the same key returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                expectedVersion:
+                  type: integer
+                  minimum: 0
+              additionalProperties: false
+              required:
+              - reason
+              - expectedVersion
+  "/venues/{venueId}/service/conflicts/import":
+    post:
+      operationId: importOfflineReport
+      tags:
+      - Kitchen and runner
+      summary: Import offline report
+      description: On the originating device import a stranded action as a reconciliation
+        case. Record authenticated importing manager separately from original reported
+        actor; validate venue and evidence. Import never applies the action. Deduplicate
+        by venue and original actionId even across different request keys. An already-applied
+        report returns its prior outcome.
+      x-prd-ids:
+      - KIT-04
+      - KIT-05
+      x-access: manager or super_admin
+      security:
+      - staffSession: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  actionId:
+                    type: string
+                    minLength: 1
+                  status:
+                    type: string
+                    enum:
+                    - case_opened
+                    - already_applied
+                    - existing_case
+                  conflictId:
+                    type: string
+                    minLength: 1
+                additionalProperties: false
+                required:
+                - actionId
+                - status
+        '400':
+          "$ref": "#/components/responses/Invalid"
+        '401':
+          "$ref": "#/components/responses/Unauthorized"
+        '403':
+          "$ref": "#/components/responses/Forbidden"
+        '404':
+          "$ref": "#/components/responses/Missing"
+        '409':
+          "$ref": "#/components/responses/Conflict"
+        '422':
+          "$ref": "#/components/responses/Rejected"
+        '503':
+          "$ref": "#/components/responses/Unavailable"
+      parameters:
+      - name: venueId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+        description: Reuse for the same logical action and payload. A changed payload
+          under the same key returns 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                originalActorId:
+                  type: string
+                  minLength: 1
+                deviceId:
+                  type: string
+                  minLength: 1
+                action:
+                  "$ref": "#/components/schemas/Action"
+              additionalProperties: false
+              required:
+              - originalActorId
+              - deviceId
+              - action
 components:
   schemas:
     Error:
@@ -2243,6 +2514,8 @@ components:
         currentRevision:
           type: integer
           minimum: 0
+        proposedCart:
+          "$ref": "#/components/schemas/Cart"
       additionalProperties: false
       required:
       - code
@@ -2426,6 +2699,9 @@ components:
           minimum: 0
         available:
           type: boolean
+        pricedComponentId:
+          type: string
+          minLength: 1
       additionalProperties: false
       required:
       - choiceId
@@ -2511,12 +2787,16 @@ components:
               quantity:
                 type: integer
                 minimum: 1
+              allocatedUnitCents:
+                type: integer
+                minimum: 0
             additionalProperties: false
             required:
             - componentId
             - label
             - stationId
             - quantity
+            - allocatedUnitCents
         windows:
           type: array
           items:
@@ -2630,6 +2910,12 @@ components:
           - paid
           - failed
           - expired
+        checkoutRevision:
+          type: integer
+          minimum: 1
+        paidAt:
+          type: string
+          format: date-time
       additionalProperties: false
       required:
       - orderId
@@ -2638,6 +2924,7 @@ components:
       - totalCents
       - currency
       - paymentState
+      - checkoutRevision
     Checkout:
       type: object
       properties:
@@ -2976,42 +3263,78 @@ components:
       - category
       - message
     Case:
-      type: object
-      properties:
-        reference:
-          type: string
-          minLength: 1
-        category:
-          type: string
-          minLength: 1
-        message:
-          type: string
-          minLength: 1
-        contact:
-          type: string
-          minLength: 1
-        assigneeId:
-          type: string
-          minLength: 1
-        state:
-          type: string
-          enum:
-          - new
-          - assigned
-          - resolved
-        emailState:
-          type: string
-          enum:
-          - queued
-          - sent
-          - failed
-      additionalProperties: false
-      required:
-      - reference
-      - category
-      - message
-      - state
-      - emailState
+      oneOf:
+      - type: object
+        properties:
+          reference:
+            type: string
+            minLength: 1
+          category:
+            type: string
+            minLength: 1
+          emailState:
+            type: string
+            enum:
+            - queued
+            - sent
+            - failed
+          state:
+            type: string
+            enum:
+            - new
+            - assigned
+          message:
+            type: string
+            minLength: 1
+          contact:
+            type: string
+            minLength: 1
+          assigneeId:
+            type: string
+            minLength: 1
+        additionalProperties: false
+        required:
+        - reference
+        - category
+        - emailState
+        - state
+        - message
+      - type: object
+        properties:
+          reference:
+            type: string
+            minLength: 1
+          category:
+            type: string
+            minLength: 1
+          emailState:
+            type: string
+            enum:
+            - queued
+            - sent
+            - failed
+          state:
+            type: string
+            enum:
+            - resolved
+          summary:
+            type: string
+            minLength: 1
+          resolvedAt:
+            type: string
+            format: date-time
+          resolvedBy:
+            type: string
+            minLength: 1
+        additionalProperties: false
+        required:
+        - reference
+        - category
+        - emailState
+        - state
+        - summary
+        - resolvedAt
+        - resolvedBy
     AuditEntry:
       type: object
       properties:
@@ -3037,6 +3360,36 @@ components:
       - resourceId
       - at
       - change
+    RefundDecision:
+      type: object
+      properties:
+        cancellationId:
+          type: string
+          minLength: 1
+        suggestedRefundCents:
+          type: integer
+          minimum: 0
+        state:
+          type: string
+          enum:
+          - awaiting_decision
+          - refund_requested
+          - closed_without_refund
+        version:
+          type: integer
+          minimum: 0
+        reason:
+          type: string
+          minLength: 1
+        refundId:
+          type: string
+          minLength: 1
+      additionalProperties: false
+      required:
+      - cancellationId
+      - suggestedRefundCents
+      - state
+      - version
   securitySchemes:
     staffSession:
       type: apiKey

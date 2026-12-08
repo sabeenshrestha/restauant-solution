@@ -1,0 +1,127 @@
+# Restaurant Solution — Phase 1 database design
+
+**Design for implementation · MongoDB Atlas, Mongoose and Node.js · 8 December 2026**
+
+This document defines how a single-venue pilot persists orders, payments, dish quantities and feedback. It describes proposed collections and indexes. The repository’s [PRD](PRD.md), [system design](SYSTEM_DESIGN.md), [API reference](API_REFERENCE.md) and [OpenAPI contract](openapi.yaml) provide the product and API context. The companion contract is version 0.2.0.
+
+## Operating rules
+
+| Decision | Consequence for storage |
+|---|---|
+| The venue sets the refund value of each deal component. | Validate the allocation when publishing the menu. Freeze the exact paid allocations on the order. |
+| A manager confirms the refund after cancelling a dish. | Cancellation changes service quantities and records a suggested amount. Confirmation creates a refund and a Stripe job in a separate transaction. |
+| A cancellation specifies the source stage and quantity. | Match the ticket version and selected stage balance on write. A stale selection returns a conflict for the manager to review. |
+| Runner assignment belongs to the physical table. | The assignment persists across parties until changed or cleared. Each order and help request has its own lifecycle. Staff close outstanding requests at turnover. |
+| Each staff member has one active role per venue. | A unique membership stores the current role. Historical actions retain the role used at the time. |
+| Offline actions belong to the original staff member. | Store the reporting identity separately from the manager who later reconciles a disputed or stranded action. |
+| Close feedback with a manager-reviewed anonymised summary. | Remove the original free text, contact information and identifying links on closure. Keep the case reference, category, timestamps and resolution. |
+
+## Mongoose conventions
+
+Use ObjectId for internal document references, opaque public identifiers for API resources, Date for UTC instants, and the venue time zone for service windows. Store AUD amounts as validated nonnegative safe integers in cents. Quantities are positive integers when submitted and nonnegative integers in balances. Use explicit collection names and strict schemas. Keep provider secrets in deployment secret storage. Store digests of guest access tokens.
+
+Scope every venue-owned query to the authorised venue. A reference alone never grants access. Validate incoming commands before database writes. Use conditional updates for versions, quantities and financial limits. Cross-document invariants belong in a transaction on a transaction-capable Atlas deployment. Use the same Mongoose session on all writes in that transaction. Keep external network calls outside transaction callbacks, which may be retried.
+
+## Collections and relationships
+
+Field lists below are schema outlines. All mutable records include creation and update timestamps. IDs named in one row refer to the corresponding document or stable embedded identifier.
+
+| Collection | Principal fields | Access pattern and boundary |
+|---|---|---|
+| venues | name, timeZone, serviceHours, orderingPaused, stations[], floors[], feedbackRecipient, feedbackTokenDigest | Embed small settings read together. Only authorised staff can read the recipient or update settings. |
+| diningTables | venueId, floorId, label, orderingTokenDigest, assignedRunnerId?, version | One document per physical table. Clearing an assignment removes assignedRunnerId. Audit transfers and handovers separately. |
+| staffIdentities | identityIssuer, identitySubject, displayName | External identity provider owns credentials. The issuer and subject identify the same person across sign-ins. |
+| memberships | venueId, staffId, role, active, version | Update the single membership when duties change. Keep deactivated memberships so past actions remain attributable. |
+| menus | venueId, revision, categories[], items[] | One bounded pilot catalogue per venue. Embed choices, modifier prices, availability windows, stations and deal allocations. Publish against expected revision. Monitor catalogue size as photos and items grow; store photo URLs. |
+| orders | venueId, publicId, reference, tableId, originalTableId, origin, submittedBy?, lines[], currency, totalCents, paymentState | One order per paid round or pending checkout. Embed purchased line IDs, quantities, names, modifiers, notes, prices and preparable components. A transfer changes the destination and writes audit history. |
+| guestGrants | tokenDigest, orderId, purpose, expiresAt?, revokedAt? | Session grants use sessionId and orderId. Handoff grants use tokenDigest and orderId. Apply token uniqueness only to populated digests. Support separate grants for independent diners. Enforce expiry on reads even before cleanup. |
+| paymentAttempts | orderId, venueId, attemptKey, amountCents, currency, stripeSessionId?, paymentIntentId?, status, refundableReservedCents, refundedCents | One row per logical attempt. Track an uncertain attempt until reconciled. Refund totals belong to the successful payment. |
+| stripeEvents | stripeEventId, eventType, receivedAt, processedAt, paymentAttemptId? | Deduplicate verified notifications. Retain the identifiers and outcome needed for reconciliation. |
+| tickets | venueId, orderId, lineId, componentId, stationId, purchasedQty, stages, acknowledgedAt?, version | One record per purchased line/component, independent of how many identical portions it contains. Embed stage balances. Join the order destination to avoid stale table copies. |
+| cancellations | venueId, orderId, ticketId, sourceStage, quantity, reason, actorId, roleAtAction, suggestedCents, versionAfter | An immutable service correction provides the basis for a proposed refund. |
+| refunds | venueId, orderId, paymentAttemptId, cancellationId?, requestedCents, confirmedBy, reason, operationKey, stripeRefundId?, status | A manager-confirmed full or partial refund. May also cover a served dish for service recovery. |
+| serviceActions | venueId, actionId, actorId, roleAtAction, deviceId, ticketId, quantity, expectedVersion, kind, occurredAt, receivedAt, outcome | Store accepted actions and terminal conflicts. For offline reports also keep reported role context and the server’s authorisation result. |
+| syncConflicts | venueId, actionId, originalActorId, ticketId, reportedFacts, observedFacts, state, resolvedBy?, resolvedAt?, resolution? | Manager can retain the current state or apply a valid correction with attribution. |
+| serviceRequests | venueId, tableId, kind, createdAt, state, claimedBy?, completedBy? | A request may predate any order. Claim an open request conditionally. Any staff member can fulfil water at an assigned table. |
+| feedbackCases | venueId, reference, category, state, receivedAt, assigneeId?, sensitive?, summary?, resolvedAt?, resolvedBy?, emailState | While open, the restricted sensitive subdocument contains the original message and optional contact, table and order details. Omit it from ordinary projections. |
+| auditEvents | venueId, actorId, roleAtAction, resourceType, resourceId, action, safeChange, at | Append price, settings, transfer, assignment, cancellation, refund and role changes. Explicitly allowlist change fields. |
+| jobs | venueId, kind, businessKey, resourceId, state, dueAt, leaseUntil?, attempts, lastErrorCode? | Durable dispatch, notification and confirmed-refund jobs. Store resource references and safe error codes. |
+| operationKeys | scope, operation, key, requestDigest, resourceId, outcome | Scope idempotency to venue and caller or guest checkout context. Replay the prior outcome for the same request. Reject the same key with a changed payload. |
+| stationPresence | venueId, stationId, lastSeenAt | Upsert the latest heartbeat using server time. Derive stale status from lastSeenAt. |
+
+## Index plan
+
+Create indexes using a reviewed deployment migration. Check existing records for duplicates before adding a unique index. Verify query plans against pilot-sized data before adding further indexes.
+
+| Collection | Unique indexes | Other query indexes |
+|---|---|---|
+| venues, diningTables | Unique feedback token digest on venues; ordering token digest and (venueId, floorId, label) on diningTables | diningTables (venueId, assignedRunnerId) |
+| staffIdentities, memberships, menus | (identityIssuer, identitySubject); (venueId, staffId); venueId on menus | memberships (venueId, active, role) |
+| orders, guestGrants | publicId; (venueId, reference); partial unique tokenDigest on handoff grants | orders (venueId, tableId, createdAt descending); grants (orderId) |
+| paymentAttempts, stripeEvents | (orderId, attemptKey); separate partial unique indexes for populated Stripe session and intent IDs; stripeEventId | paymentAttempts (venueId, status, updatedAt) |
+| tickets, stationPresence | tickets (orderId, lineId, componentId); presence (venueId, stationId) | tickets (venueId, stationId, orderId); consider an indexed active flag maintained in the same stage update for larger queues |
+| cancellations, refunds | refunds (paymentAttemptId, operationKey); partial unique stripeRefundId | (venueId, orderId, createdAt) on both |
+| serviceActions, syncConflicts | (venueId, actionId) on each | conflicts (venueId, state, createdAt) |
+| feedbackCases, serviceRequests, auditEvents | (venueId, reference) on feedbackCases | cases and requests (venueId, state, createdAt); audit (venueId, resourceId, at) |
+| jobs, operationKeys | jobs (kind, businessKey); operationKeys (scope, operation, key) | jobs (state, dueAt) and (state, leaseUntil) |
+
+Use a partial unique index on an optional provider ID only when it contains an actual string. Multiple pending attempts can then coexist before Stripe supplies IDs. Set cleanup periods for grants, events and retry keys during go-live planning; preserve deduplication throughout the supported replay window.
+
+## Write paths and failure handling
+
+### Menu, checkout and dispatch
+
+1. Resolve the QR and table. Recheck venue hours, pause, availability, required selections, menu revision and the confirmed total on the server. Reject a changed cart for review.
+2. Snapshot terms per checkout revision at submission. For a deal, require the sum of component quantity times allocated unit cents to equal the unit deal price. Resolve charged modifiers to specific components and snapshot their value. If a deal cannot be divided evenly in cents, store explicit per-unit paid amounts or split the component into equal-value groups; the total must reconcile exactly.
+3. Register the operation key, order, grant and pending payment attempt together. A Stripe session is created using a stable idempotency key. Recover an interrupted call by reconciling the same attempt. Keep uncertain attempts from generating another charge.
+4. On verified payment, check the order, paid state, currency and amount. Commit the Stripe event, payment success, order state, initial awaiting-dispatch ticket balances and dispatch job together. A worker promotes eligible quantities to sent once. On retry, unique ticket keys and conditional transitions protect already-progressed tickets.
+5. Return authorised, consistent queue snapshots. Each screen calculates its own distinct order count and quantity totals from the active rows. No persistent dashboard counter is required.
+
+### Ticket quantities and cancellation
+
+The six stage balances are awaitingDispatch, sent, preparing, ready, served and cancelled. Their sum equals purchasedQty. Acknowledgement is a timestamp. Each accepted transition decreases exactly one source balance, increases exactly one destination balance and increments the ticket version. Match venue, ticket ID, expected version and sufficient source quantity in the same update. On a mismatch return a conflict and current state. For delivery, check the physical table’s current assignment and the order’s current destination. Serialise competing reassignment/transfer and delivery commands using a shared version guard on the relevant records.
+
+**Worked example.** A ticket for three mains is at version 7 with two ready and one preparing. A manager cancels one from preparing. The committed result is version 8 with two ready and one cancelled. A simultaneous request based on version 7 must refresh. The manager dashboard now shows two outstanding dishes, irrespective of refund status.
+
+### Manager approval and Stripe refunds
+
+Cancelling writes the stage change, cancellation and audit record together. The cancellation response supplies a suggested amount. No Stripe refund job exists at this point. A manager can confirm later through the refund operation.
+
+For a $25 burger-and-drink deal, save 2000 cents against the burger and 500 against the drink at purchase. Cancelling the drink suggests 500 cents even if its current menu share is higher. On confirmation, conditionally reserve the amount against the successful payment’s available refundable balance. For a cancellation-linked refund, also guard its remaining allocation. Write the refund, reservation, operation result, audit event and refund job in one transaction. A separate authorised service-recovery adjustment may use remaining payment balance without changing served history.
+
+Use a stable Stripe idempotency key per refund. Confirmed success moves reserved cents to refunded cents once. Keep the reservation while the provider outcome is uncertain. Release it on a confirmed terminal failure and record the outcome. A cancellation followed by two simultaneous confirmation clicks must produce one intended refund.
+
+### Offline replay and shared tablets
+
+Persist an offline report in IndexedDB before acknowledging it locally. Partition by staff identity and venue. On return, recheck authenticated identity, current authorisation, table assignment, ticket version and quantity. Deduplicate by action ID and payload. Commit each independent result and stage transition together. A conflict stores both the reported action and observed state. Block dependent actions while allowing independent siblings to succeed.
+
+If the original runner signs out, hide their pending work from the next user. A manager who takes over recovery on the same device explicitly imports the stranded report as a reconciliation case under their own authenticated session. Retain the original reporter and the resolving manager separately. The server cannot list a report that exists only on a disconnected device. Data lost before upload is a manual reconciliation case.
+
+### Feedback closure and restore
+
+The separate feedback QR accepts anonymous or contactable submissions. Insert the case and notification job atomically. Resend uses the monitored address from venue settings. Email the case reference and restricted inbox link. On failure the manager can retry the same case.
+
+When resolving, require a manager-reviewed anonymised summary. In one write set the resolution, time, resolving actor and summary, and unset the entire sensitive subdocument. Keep the category and case reference. Exclude free text and contact details from audit changes, retry payloads and logs. Record a minimal erasure marker keyed by case ID, available independently of the backup being restored. Reapply markers before restored data goes live. Set backup retention and recovery targets during go-live planning.
+
+## Contract and persistence rules
+
+- **Reconfirmation.** Each order has a stable reference, current checkout revision and optional paid revision. Store immutable revision snapshots keyed by (orderId, revision). A new round creates a new order. A guest accepting a different price on an expired unpaid checkout creates a revision of the existing order. Compare expected revision and close/reconcile the prior attempt before replacing it.
+- **Concurrent checkout.** Store attempt.revision and holdsCheckoutSlot. Create a partial unique index on orderId where holdsCheckoutSlot is true. Creating a pending attempt acquires the slot; an uncertain attempt retains it. A verified successful payment records the winning revision and paidAt once on the order. Close the slot atomically with the paid transition. Use the same timestamp on receipts, ticket snapshots and dashboard warnings. Condition every new attempt on the order still being unpaid.
+- **Browser recovery.** guestSessions holds one unique cookie digest, expiry and revocation state. A session-to-order grant is unique on (sessionId, orderId). Issue independent single-order handoff grants with their own unique token digests. Resolving a link adds that order to the current browser session without replacing earlier round grants.
+- **Pending refund decisions.** Maintain one mutable decision per cancellation with a unique cancellationId, suggested cents, version, state, decision actor/time and optional refundId or no-refund reason. Create awaiting_decision with the immutable cancellation. List it in manager payment details until a manager confirms a refund or closes with a reason. A losing concurrent decision gets a conflict. A failed provider refund remains linked for follow-up.
+- **Restore erasures.** The feedback module owns an erasure ledger stored independently of the application backup restoration boundary. Store venueId, caseId and resolvedAt with a unique (venueId, caseId) key; omit personal fields and original text. Persist the marker durably before acknowledging closure; use an idempotent write and recover interrupted closure. During restore, purge sensitive fields on marked cases before enabling reads. If the latest anonymised summary cannot be recovered, retain a redacted closed record. The operations owner verifies marker coverage during restore drills.
+- **Attribution.** Manager import preserves device ID, original action ID, reported actor and importing manager; resolving manager and resolution time are separate fields. A role or runner reassignment never rewrites historical attribution.
+
+## Verification before pilot
+
+- Pay twice at one table as independent diners. Recover each receipt on its authorised device and verify that a table QR exposes neither receipt.
+- Open one payment link on two phones and verify one active attempt. Let an unpaid session expire, accept a changed price and verify the same order reference with a new revision.
+- Deliver a duplicate successful Stripe event, interrupt dispatch, then retry. Reconcile purchased component quantities to one set of tickets.
+- Cancel one preparing quantity while another device marks it ready. Verify one winning write and the losing client’s refresh prompt.
+- Cancel the $5 drink, confirm the stage change before refund approval, retry the approval, and reconcile exactly 500 refunded cents.
+- Change a runner to cook after their shift. Check that historical service actions retain their original role and new actions use current authorisation.
+- Seat a new party, settle old help requests and verify the physical table retains its runner until reassigned.
+- Replay independent offline actions, one dependent action and a conflicting cancellation. Check each result and verify manager recovery preserves both identities.
+- Close a feedback case containing a phone number in free text. Inspect the case, email job and audit record; restore an isolated backup and verify erasure is reapplied.
+
+Capacity, hosting budget, technical alert recipient, data location, retention periods and recovery targets remain decisions for go-live planning. This design creates no Atlas resources.

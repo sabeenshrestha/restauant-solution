@@ -1,6 +1,6 @@
 # Restaurant Solution — Phase 1 API reference
 
-**Contract version 0.1.0 · Base path `/api/v1` · Proposed API**
+**Contract version 0.2.0 · Base path `/api/v1` · Proposed API**
 
 Use the endpoint index to find an operation by workflow, caller or PRD feature ID. Search the YAML for the operation ID to see its exact payloads, parameters and response schemas. Update this reference alongside the contract when an operation changes. [OpenAPI contract](openapi.yaml) · [Product requirements](PRD.md) · [System design](SYSTEM_DESIGN.md)
 
@@ -45,7 +45,8 @@ A table QR identifies the venue and table. The guest session grants access to th
     "tableId": "up-12",
     "totalCents": 2400,
     "currency": "AUD",
-    "paymentState": "awaiting_payment"
+    "paymentState": "awaiting_payment",
+    "checkoutRevision": 1
   },
   "paymentUrl": "https://venue.example/pay/example-token"
 }
@@ -95,6 +96,14 @@ Use `asOf` and station connectivity to show stale data. Connected foreground scr
 
 The separate feedback QR accepts anonymous cases and returns a reference. Resend delivers notifications to the monitored company address. If delivery fails, retry the notification against the saved case. Managers and authorised super admins can assign or resolve the case. Resolution removes contact details and anonymises identifying free text.
 
+## Checkout revisions, cancellations and recovery
+
+- For an expired unpaid checkout, keep the existing order ID and reference. On changed prices the 409 response supplies a proposed cart and current checkout revision. Send the revised cart, confirmed total and expected revision after guest acceptance. Two phones share one active or uncertain attempt. Paid receipts and queue rows use the same immutable paidAt.
+- A browser session accumulates private grants per order across rounds. A guest at the same table on another device sees only their own grants.
+- At menu publication, persist a paid share for each deal component. To cancel, send the source stage, quantity and expected ticket version. The response returns a cancellation ID and suggested cents. For a $25 deal with a $5 drink, the drink immediately leaves service and the manager sees **Awaiting refund decision · $5.00**. Request a refund to confirm or close the decision with a reason. Both actions check that the decision is still open.
+- Use importOfflineReport on the original device when a manager recovers a signed-out runner’s work. Import records the reporter and reviewing manager separately and does not silently mark food served.
+- On feedback resolution send a reviewed anonymised summary. Resolved cases return that summary and closure metadata; open cases expose the original message only to authorised staff. Staff have one active role per venue, and table assignments persist through turnover.
+
 ## Endpoint index
 
 The **Success** column shows the HTTP status specified by the contract. **Key** marks a required idempotency header. Use the operation ID for an exact YAML lookup.
@@ -121,6 +130,8 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 | `POST /venues/{venueId}/orders/{orderId}/cancellations` | `cancelUnservedQuantity` | manager or super admin | 200 | Yes | PAY-04, RUN-03 |
 | `POST /venues/{venueId}/orders/{orderId}/refunds` | `requestRefund` | manager or super admin | 202 | Yes | PAY-05, VEN-05 |
 | `GET /venues/{venueId}/orders/{orderId}/refunds` | `listRefunds` | manager or super admin | 200 | — | PAY-05 |
+| `GET /venues/{venueId}/orders/{orderId}/refund-decisions` | `listRefundDecisions` | manager or super admin | 200 | — | PAY-04, PAY-05 |
+| `POST /venues/{venueId}/orders/{orderId}/refund-decisions/{cancellationId}/close` | `closeRefundDecision` | manager or super admin | 200 | Yes | PAY-04, PAY-05, VEN-05 |
 
 ### Venue and menu
 
@@ -150,6 +161,7 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 | `POST /tables/{tableToken}/requests` | `requestTableHelp` | public | 201 | Yes | RUN-04 |
 | `GET /venues/{venueId}/requests` | `readFloorRequests` | authorised venue staff | 200 | — | RUN-04 |
 | `PATCH /venues/{venueId}/requests/{requestId}` | `advanceFloorRequest` | authorised venue staff | 200 | — | RUN-04 |
+| `POST /venues/{venueId}/service/conflicts/import` | `importOfflineReport` | manager or super admin | 200 | Yes | KIT-04, KIT-05 |
 
 ### Feedback
 

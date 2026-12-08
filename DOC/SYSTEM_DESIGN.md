@@ -53,7 +53,7 @@ erDiagram
 2. Create the order and a pending attempt under a client operation key. Create an AUD card Checkout Session on the server with a Stripe idempotency key tied to the attempt. Store its ID and hosted URL. For staff-assisted orders, display an order-specific guest payment link, optionally as a QR on the staff screen. The guest completes that existing order on their phone.
 3. Verify the Stripe webhook signature against the raw request body. On checkout.session.completed, verify that the session is paid and matches the stored order, currency and amount before releasing food. Within one MongoDB transaction, record the provider event, update payment state and enqueue uniquely keyed dispatch work. Acknowledge only after commit. Repeated or late events must never regress a paid order.
 4. Attempt dispatch immediately after commit. A retry handler picks up overdue work after failure. The kitchen sees one ticket per preparable component. An interrupted return to checkout shows Checking payment and recovers the same order. Reconcile uncertain attempts with Stripe before offering another charge.
-5. An authorised manager cancels an unserved quantity with a reason. Update the stage counts and queue a requested refund atomically. Submit the full or partial refund to Stripe with a stable operation key. A later provider result updates the receipt. A service-recovery refund for a served dish leaves its service history intact.
+5. An authorised manager cancels an unserved quantity with a reason. Select source stage, quantity and ticket version. Atomically update stage counts, write the cancellation and create an awaiting refund decision with the suggested paid allocation. Show it in manager payment details. Only explicit manager confirmation reserves the balance and queues the Stripe refund. Closing without a refund requires a reason. Submit the full or partial refund to Stripe with a stable operation key. A later provider result updates the receipt. A service-recovery refund for a served dish leaves its service history intact.
 
 ```mermaid
 sequenceDiagram
@@ -101,6 +101,12 @@ Use Resend test addresses with synthetic submissions during development. For liv
 Use separate development/preview and live database credentials, payment modes and email destinations. Choose a Vercel region near the MongoDB deployment and venue. Reuse database connections across warm invocations and cap pool size. Start with a commercial Vercel plan for restaurant operations. Track usage for queue polling, function runs, database operations and email; load-test with provisional venue figures before sizing. Confirm scheduler frequency and execution limits for the selected plan. Keep the normal payment-to-kitchen path independent of the scheduler.
 
 Define maximum tolerable data loss and downtime with the venue before launch. Choose a database tier and backup policy supporting those targets. Rehearse restoring into isolation and reconciling payments, refunds, pending dispatches and feedback erasures before resuming service. Store secrets server-side, scope every staff query to authorised venues, and use a managed identity provider for staff sessions. Staff identity provider selection and venue data-residency requirements remain open.
+
+## Cross-document implementation rules
+
+Use the [data model](DATA_MODEL.md) and [OpenAPI contract](openapi.yaml) for field definitions. Retain component-level paid allocations and priced modifiers. An expired unpaid checkout may gain a newly accepted revision under the same order reference. Permit one active or uncertain attempt per order; persist paidAt once with the winning revision. One browser session can hold independent grants for multiple rounds.
+
+Managers can import a stranded device-local action into reconciliation under their own identity. Keep the original reporter and deduplicate by original action ID. Feedback closure replaces original text with a manager-reviewed anonymised summary and records an independent erasure marker for restore. The feedback module owns the marker and operations verifies replay before restoring access.
 
 ## Delivery increments
 
