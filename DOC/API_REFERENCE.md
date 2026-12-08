@@ -1,0 +1,175 @@
+# Restaurant Solution — Phase 1 API reference
+
+**Contract version 0.1.0 · Base path `/api/v1` · Proposed API**
+
+Use the endpoint index to find an operation by workflow, caller or PRD feature ID. Search the YAML for the operation ID to see its exact payloads, parameters and response schemas. Update this reference alongside the contract when an operation changes. [OpenAPI contract](openapi.yaml) · [Product requirements](PRD.md) · [System design](SYSTEM_DESIGN.md)
+
+## Reading a request
+
+Append the path in the index to `/api/v1`. Substitute the actual identifiers for values in braces. Requests and responses with bodies use JSON. Amounts are integer AUD cents (2400 means A$24.00). Timestamps use RFC 3339.
+
+A table QR identifies the venue and table. The guest session grants access to that guest’s orders. Staff operations use a staff session and venue-scoped permissions. Stripe signs its webhook requests. For operations marked **Key**, send an `Idempotency-Key` header and reuse it for retries of the same payload. A changed payload under the same key returns 409.
+
+## Guest and staff-assisted checkout
+
+1. Resolve the table token, fetch the menu and show the table and total. Send the menu revision and confirmed total when submitting the cart.
+2. A guest submits on their own phone using `submitGuestOrder`. For an assisted order, staff use `submitAssistedOrder` on their device and give the guest the returned application link. The guest’s phone exchanges its secret using `resolvePaymentLink`, then follows the indicated action.
+3. If the order is paid, show its digital receipt. If the outcome is uncertain, show **Checking payment** and recover the same order. An expired unpaid checkout needs a fresh availability and price check before another attempt. A 409 after a cart change requires the guest to review the revised total.
+4. The Stripe webhook verifies payment and releases work to the kitchen. A duplicate success event produces one dispatch per preparable component.
+
+**Example assisted order** — `POST /api/v1/venues/pilot/tables/up-12/orders`, with the staff session and a fresh idempotency key.
+
+```json
+{
+  "menuRevision": 3,
+  "confirmedTotalCents": 2400,
+  "lines": [
+    {
+      "itemId": "main-1",
+      "quantity": 1,
+      "choiceIds": [
+
+      ]
+    }
+  ]
+}
+```
+
+**Example response · 201 Created**
+
+```json
+{
+  "order": {
+    "orderId": "ord-12",
+    "reference": "R-1201",
+    "tableId": "up-12",
+    "totalCents": 2400,
+    "currency": "AUD",
+    "paymentState": "awaiting_payment"
+  },
+  "paymentUrl": "https://venue.example/pay/example-token"
+}
+```
+
+## Reading the kitchen queue
+
+`readServiceQueue` returns a complete snapshot for the caller’s authorised view. Each screen replaces its previous snapshot, groups rows by stage and sums `quantity`. Count distinct `orderId` values for order totals. A single order can contribute to multiple stage filters. A deal header contributes no dish quantity.
+
+| Example for one order at Table 12 | Preparing | Ready | Outstanding | Active orders |
+|---|---:|---:|---:|---:|
+| One main cooking, two ready | 1 | 2 | 3 | 1 |
+| The runner serves both ready mains | 1 | 0 | 1 | 1 |
+
+Use `asOf` and station connectivity to show stale data. Connected foreground screens poll about every 10 seconds to meet the 30-second update target. A paid ticket that lacks acknowledgement after two minutes needs the shift manager’s attention.
+
+## Offline updates and retries
+
+`submitServiceActions` uses individual action IDs for both live and replayed work. Retain the actor, venue, ticket version and dependencies. On reconnect, submit as the original staff member. Inspect every result even when the HTTP request succeeds: an independent delivery may succeed while another conflicts with a cancellation. Route disputes through the manager’s conflict view.
+
+**Example batch result** — the first action applies, the second conflicts, and the third depends on the second.
+
+```json
+{
+  "results": [
+    {
+      "actionId": "a1",
+      "status": "applied",
+      "ticketVersion": 5
+    },
+    {
+      "actionId": "a2",
+      "status": "conflict",
+      "conflictId": "c2",
+      "reason": "Quantity already cancelled"
+    },
+    {
+      "actionId": "a3",
+      "status": "blocked",
+      "reason": "Depends on a2"
+    }
+  ]
+}
+```
+
+## Feedback and follow-up
+
+The separate feedback QR accepts anonymous cases and returns a reference. Resend delivers notifications to the monitored company address. If delivery fails, retry the notification against the saved case. Managers and authorised super admins can assign or resolve the case. Resolution removes contact details and anonymises identifying free text.
+
+## Endpoint index
+
+The **Success** column shows the HTTP status specified by the contract. **Key** marks a required idempotency header. Use the operation ID for an exact YAML lookup.
+
+### Guest ordering and receipts
+
+| Method and path | Operation ID | Caller | Success | Key | PRD |
+|---|---|---|---:|---|---|
+| `GET /tables/{tableToken}` | `resolveTable` | public | 200 | — | VEN-03 |
+| `GET /tables/{tableToken}/menu` | `browseMenu` | public | 200 | — | MEN-01, MEN-02, MEN-03, VEN-06 |
+| `POST /tables/{tableToken}/orders` | `submitGuestOrder` | public | 201 | Yes | ORD-01, ORD-02, ORD-04, PAY-01, PAY-02 |
+| `POST /venues/{venueId}/tables/{tableId}/orders` | `submitAssistedOrder` | authorised venue staff | 201 | Yes | ORD-03, ORD-04, PAY-01 |
+| `POST /guest/payment-links/resolve` | `resolvePaymentLink` | public | 200 | — | ORD-03, PAY-02, PAY-03 |
+| `POST /guest/orders/{orderId}/checkout` | `openCheckout` | guest | 200 | Yes | ORD-04, PAY-01, PAY-02 |
+| `GET /guest/orders/{orderId}` | `recoverGuestOrder` | guest | 200 | — | PAY-02 |
+| `GET /guest/orders/{orderId}/receipt` | `getGuestReceipt` | guest | 200 | — | PAY-03 |
+| `GET /venues/{venueId}/orders` | `lookupOrders` | authorised venue staff | 200 | — | PAY-02, PAY-03 |
+
+### Stripe and refunds
+
+| Method and path | Operation ID | Caller | Success | Key | PRD |
+|---|---|---|---:|---|---|
+| `POST /webhooks/stripe` | `receiveStripeEvent` | Stripe | 200 | — | PAY-01, PAY-02, PAY-05, KIT-01 |
+| `POST /venues/{venueId}/orders/{orderId}/cancellations` | `cancelUnservedQuantity` | manager or super admin | 200 | Yes | PAY-04, RUN-03 |
+| `POST /venues/{venueId}/orders/{orderId}/refunds` | `requestRefund` | manager or super admin | 202 | Yes | PAY-05, VEN-05 |
+| `GET /venues/{venueId}/orders/{orderId}/refunds` | `listRefunds` | manager or super admin | 200 | — | PAY-05 |
+
+### Venue and menu
+
+| Method and path | Operation ID | Caller | Success | Key | PRD |
+|---|---|---|---:|---|---|
+| `GET /venues/{venueId}/settings` | `readSettings` | manager or super admin | 200 | — | VEN-01 |
+| `PUT /venues/{venueId}/settings` | `saveSettings` | super admin | 200 | — | VEN-01, VEN-05 |
+| `PUT /venues/{venueId}/ordering` | `setOrderingPause` | manager or super admin | 200 | — | VEN-06 |
+| `GET /venues/{venueId}/members` | `listMemberships` | manager or super admin | 200 | — | VEN-02 |
+| `POST /venues/{venueId}/members` | `inviteStaff` | manager or super admin | 201 | Yes | VEN-02 |
+| `PATCH /venues/{venueId}/members/{staffId}` | `updateMembership` | manager or super admin | 200 | — | VEN-02 |
+| `GET /venues/{venueId}/audit` | `readAudit` | manager or super admin | 200 | — | VEN-05 |
+| `PUT /venues/{venueId}/orders/{orderId}/table` | `transferOrder` | manager or super admin | 200 | — | VEN-04 |
+| `PUT /venues/{venueId}/menu` | `publishMenu` | manager or super admin | 200 | — | MEN-01, MEN-02, MEN-03, VEN-05 |
+| `PATCH /venues/{venueId}/menu/items/{itemId}/availability` | `changeAvailability` | manager or super admin | 200 | — | MEN-03 |
+
+### Kitchen and runner
+
+| Method and path | Operation ID | Caller | Success | Key | PRD |
+|---|---|---|---:|---|---|
+| `GET /venues/{venueId}/service/queue` | `readServiceQueue` | authorised venue staff | 200 | — | KIT-01, KIT-02, KIT-03, RUN-01, RUN-02, QUE-01, QUE-02, QUE-03, QUE-04 |
+| `POST /venues/{venueId}/stations/{stationId}/heartbeat` | `reportStationHeartbeat` | cook | 200 | — | QUE-04 |
+| `PUT /venues/{venueId}/tables/{tableId}/assignment` | `setRunnerAssignment` | manager or super admin | 200 | — | RUN-01 |
+| `POST /venues/{venueId}/service/actions` | `submitServiceActions` | cook or runner | 200 | — | KIT-02, KIT-04, KIT-05, RUN-02, RUN-03, QUE-03 |
+| `GET /venues/{venueId}/service/conflicts` | `listSyncConflicts` | manager or super admin | 200 | — | KIT-05 |
+| `POST /venues/{venueId}/service/conflicts/{conflictId}/resolution` | `resolveSyncConflict` | manager or super admin | 200 | Yes | KIT-05 |
+| `POST /tables/{tableToken}/requests` | `requestTableHelp` | public | 201 | Yes | RUN-04 |
+| `GET /venues/{venueId}/requests` | `readFloorRequests` | authorised venue staff | 200 | — | RUN-04 |
+| `PATCH /venues/{venueId}/requests/{requestId}` | `advanceFloorRequest` | authorised venue staff | 200 | — | RUN-04 |
+
+### Feedback
+
+| Method and path | Operation ID | Caller | Success | Key | PRD |
+|---|---|---|---:|---|---|
+| `POST /feedback/{feedbackToken}/cases` | `submitFeedback` | public | 201 | Yes | FB-01, FB-02 |
+| `GET /venues/{venueId}/feedback` | `listFeedback` | manager or super admin | 200 | — | FB-02, FB-03, FB-04 |
+| `PATCH /venues/{venueId}/feedback/{reference}` | `updateFeedbackCase` | manager or super admin | 200 | — | FB-03, FB-04 |
+| `POST /venues/{venueId}/feedback/{reference}/notification-retries` | `retryNotification` | manager or super admin | 202 | Yes | FB-02 |
+
+## Handling errors
+
+Error responses include `code`, `message` and `requestId`. Where applicable, `affectedItemIds` and `currentRevision` help the caller recover.
+
+| HTTP | Contract meaning |
+|---:|---|
+| 400 | Malformed request or invalid signature |
+| 401 | Authentication required |
+| 403 | Role or assignment disallows action |
+| 404 | Resource unavailable within caller scope |
+| 409 | Stale version, changed cart, competing action or mismatched retry |
+| 422 | Invalid business input |
+| 503 | Temporarily unavailable; recover operation outcome before retrying |
