@@ -1,0 +1,32 @@
+name: Project checks
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Smoke-test the production home page
+        run: |
+          npm start -- --hostname 127.0.0.1 --port 3000 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 \
+            http://127.0.0.1:3000/ --output "$RUNNER_TEMP/home.html"
+          grep -Fq '<h1>Restaurant Solution</h1>' "$RUNNER_TEMP/home.html"
