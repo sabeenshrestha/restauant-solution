@@ -32,3 +32,14 @@ GitHub Actions installs with `npm ci`, runs the checks, starts the production se
 Read [PROJECT_PROGRESS.md](PROJECT_PROGRESS.md) for the next PRD task. The requirements and contracts live in [DOC](DOC/). App Router pages and route handlers belong under `src/app/`, server-side logic under `src/server/`, and automated tests under `test/`.
 
 Start each feature branch from the latest `develop`. Open its pull request against `develop` and update the tracker with acceptance checks and test evidence. For release, freeze the candidate, complete QA against that revision, then merge `develop` into `main` through a release pull request.
+
+## Staff sign-in and venue entry (VEN-02)
+
+Open **Staff sign-in** on the home page or visit `/staff`. For a live walkthrough:
+
+1. Register a confidential web client with your managed OpenID Connect provider. Enable authorization code with S256 PKCE, RS256 ID tokens and client-secret Basic authentication. Register the exact callback URL `<STAFF_APP_URL>/staff/auth/callback`.
+2. Copy `.env.example` to `.env.local`. Fill in the issuer exactly as supplied by the provider, client credentials, a 32-byte base64 session key, and the MongoDB connection and database name. Use HTTPS for deployed environments. Restart the server after configuration.
+3. Create the required indexes with `node --env-file=.env.local scripts/staff-indexes.mjs`. Provision a venue with an ObjectId, a unique URL-safe string `publicId`, and a name. Create a staff identity with its exact verified `identityIssuer` and `identitySubject`, and a membership referencing the venue and staff ObjectIds, with `active: true`, `version: 1`, and the assigned role.
+4. Sign in with that identity. One active membership opens its workspace. Several display a venue chooser. A person with no active membership can switch accounts. Each workspace request resolves the public venue ID and rechecks the membership. Workspace pages currently show their name and venue.
+
+The sign-in page also works before service configuration and shows a retry message when the provider is unavailable.
