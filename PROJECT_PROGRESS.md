@@ -1,6 +1,6 @@
 # Phase 1 project progress
 
-Updated 11 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. This file tracks implementation evidence independently of the PRD planning statuses.
+Updated 11 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature.
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
@@ -8,13 +8,13 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 ## Staff entry verification
 
-Feature branch `feature/ven-02-staff-entry`, implementation commit `a407c29`. On 11 December, all nine automated tests, lint and TypeScript checks passed. The callback regression tests verify that revisiting a completed sign-in preserves the session and that an older tab returning first preserves the newer sign-in. The sign-in tests use a simulated identity provider and database. The feature production build is still unverified locally because the MongoDB driver could not be installed. Live sign-in and database verification remain open.
+Merged into `develop` at `e8b4f83`. CI passed the clean install, lint, TypeScript, all nine automated tests, production build and production home-page smoke test. Regression tests cover revisiting a completed sign-in and an older tab returning before the newer one. The sign-in tests used a simulated provider and database. Live verification remains open. [PR #1](https://github.com/sabeenshrestha/restauant-solution/pull/1) · [Passing QA run](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48676555321)
 
 ## Engineering baseline
 
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.
 
-The scaffold is infrastructure. Completed Phase 1 PRD features remain **0 of 35**. Use the scaffold revision on `develop` as the base for the next feature branch.
+The scaffold is infrastructure. Completed Phase 1 PRD features remain **0 of 35**. Start the next feature branch from the latest `develop`.
 
 ## Resume here
 
