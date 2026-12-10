@@ -32,3 +32,27 @@ export async function staffVenueAccess(db, identity, venueId) {
     canViewFeedbackContact: managesVenue,
   };
 }
+
+// Only public venue identifiers cross the server/UI boundary.
+export async function availableVenues(db, identity) {
+  const staff = await db.collection('staffIdentities').findOne({
+    identityIssuer: identity.issuer, identitySubject: identity.subject,
+  }, { projection: { _id: 1 } });
+  if (!staff) return [];
+  const memberships = await db.collection('memberships').find({
+    staffId: staff._id, active: true, role: { $in: [...workspaces.keys()] },
+  }, { projection: { venueId: 1, role: 1 } }).toArray();
+  if (!memberships.length) return [];
+  const venues = await db.collection('venues').find({ _id: { $in: memberships.map(m => m.venueId) } },
+    { projection: { publicId: 1, name: 1 } }).sort({ name: 1, publicId: 1 }).toArray();
+  const roles = new Map(memberships.map(m => [String(m.venueId), m.role]));
+  return venues.filter(v => typeof v.publicId === 'string' && v.publicId.length > 0)
+    .map(v => ({ id: v.publicId, name: v.name, workspace: workspaces.get(roles.get(String(v._id))) }));
+}
+
+export async function workspaceVenue(db, identity, publicId, workspace) {
+  const venue = await db.collection('venues').findOne({ publicId }, { projection: { name: 1 } });
+  if (!venue) return null;
+  const grant = await staffVenueAccess(db, identity, venue._id);
+  return grant?.workspace === workspace ? { name: venue.name, role: grant.role } : null;
+}

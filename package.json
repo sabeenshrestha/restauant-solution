@@ -2,7 +2,9 @@
   "name": "restaurant-solution",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "packageManager": "npm@11.5.1",
   "scripts": {
     "dev": "next dev",
@@ -13,9 +15,11 @@
     "test": "node --test"
   },
   "dependencies": {
+    "jose": "6.2.3",
     "next": "16.2.12",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "mongodb": "6.16.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.9",

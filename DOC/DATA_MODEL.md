@@ -28,7 +28,7 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 | Collection | Principal fields | Access pattern and boundary |
 |---|---|---|
-| venues | name, timeZone, serviceHours, orderingPaused, stations[], floors[], feedbackRecipient, feedbackTokenDigest | Embed small settings read together. Only authorised staff can read the recipient or update settings. |
+| venues | publicId, name, timeZone, serviceHours, orderingPaused, stations[], floors[], feedbackRecipient, feedbackTokenDigest | Embed small settings read together. Only authorised staff can read the recipient or update settings. |
 | diningTables | venueId, floorId, label, orderingTokenDigest, assignedRunnerId?, version | One document per physical table. Clearing an assignment removes assignedRunnerId. Audit transfers and handovers separately. |
 | staffIdentities | identityIssuer, identitySubject, displayName | External identity provider owns credentials. The issuer and subject identify the same person across sign-ins. |
 | memberships | venueId, staffId, role, active, version | Update the single membership when duties change. Keep deactivated memberships so past actions remain attributable. |
@@ -55,7 +55,7 @@ Create indexes using a reviewed deployment migration. Check existing records for
 
 | Collection | Unique indexes | Other query indexes |
 |---|---|---|
-| venues, diningTables | Unique feedback token digest on venues; ordering token digest and (venueId, floorId, label) on diningTables | diningTables (venueId, assignedRunnerId) |
+| venues, diningTables | Unique string publicId and unique feedback token digest on venues; ordering token digest and (venueId, floorId, label) on diningTables | diningTables (venueId, assignedRunnerId) |
 | staffIdentities, memberships, menus | (identityIssuer, identitySubject); (venueId, staffId); venueId on menus | memberships (venueId, active, role) |
 | orders, guestGrants | publicId; (venueId, reference); partial unique tokenDigest on handoff grants | orders (venueId, tableId, createdAt descending); grants (orderId) |
 | paymentAttempts, stripeEvents | (orderId, attemptKey); separate partial unique indexes for populated Stripe session and intent IDs; stripeEventId | paymentAttempts (venueId, status, updatedAt) |

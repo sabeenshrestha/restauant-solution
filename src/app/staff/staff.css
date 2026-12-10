@@ -1,0 +1,60 @@
+body:has(.staff-shell) {
+  margin: 0;
+}
+.staff-shell {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background: #fbf9f6;
+  color: #202623;
+  font:
+    1rem / 1.5 system-ui,
+    sans-serif;
+}
+.staff-card {
+  box-sizing: border-box;
+  width: min(30rem, 100%);
+  padding: clamp(1.5rem, 5vw, 3rem);
+  background: white;
+  border: 1px solid #d7dfdc;
+  border-radius: 0.75rem;
+}
+.staff-card h1 {
+  margin: 0 0 0.75rem;
+  line-height: 1.15;
+}
+.staff-card p {
+  margin: 0.75rem 0 1.5rem;
+}
+.staff-card button,
+.staff-card a {
+  font: inherit;
+}
+.staff-card button {
+  cursor: pointer;
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.8rem 1.25rem;
+  background: #0f5c58;
+  color: white;
+  min-height: 48px;
+}
+.staff-card a {
+  display: inline-block;
+  color: #0f5c58;
+  padding: 0.75rem 0;
+}
+.staff-card :focus-visible {
+  outline: 3px solid #216b8e;
+  outline-offset: 3px;
+}
+.staff-card ul {
+  list-style: none;
+  padding: 0;
+}
+.staff-card li {
+  border-bottom: 1px solid #d7dfdc;
+}
+.staff-card [role="alert"] {
+  color: #852619;
+}
