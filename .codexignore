@@ -1,0 +1,51 @@
+# Dependencies (Node / React / Express)
+node_modules/
+.pnp/
+.pnp.js
+
+# Build & Production Bundles
+build/
+dist/
+out/
+.next/
+.vite/
+.cache/
+
+# Massive Lock & Log Files
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# Database Dumps & Local Uploads
+dump/
+backups/
+*.bson
+*.gz
+uploads/
+public/uploads/
+
+# Testing & Coverage Reports
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
+
+# OS, IDE & Git Bloat
+.git/
+.DS_Store
+.vscode/
+.idea/
+*.min.js
+*.min.css
+*.map
+
+# TypeScript Build Cache
+*.tsbuildinfo
+
+# Verbose OpenAPI Spec (use DOC/API_REFERENCE.md instead)
+DOC/openapi.yaml
+.env

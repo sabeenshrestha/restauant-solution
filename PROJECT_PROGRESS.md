@@ -1,10 +1,14 @@
 # Phase 1 project progress
 
-Updated 9 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. This file tracks implementation evidence independently of the PRD planning statuses.
+Updated 11 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. This file tracks implementation evidence independently of the PRD planning statuses.
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
 | VEN-02 · Individual staff access | In progress | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. Automated tests cover the OIDC exchange and membership checks. | Verify with a real provider and MongoDB, then implement invitations, membership management and enforcement in the future refund and feedback endpoints. |
+
+## Staff entry verification
+
+Feature branch `feature/ven-02-staff-entry`, implementation commit `a407c29`. On 11 December, all seven automated tests, lint and TypeScript checks passed. The sign-in tests use a simulated identity provider and database. The feature production build is still unverified locally because the MongoDB driver could not be installed. Live sign-in and database verification remain open.
 
 ## Engineering baseline
 
