@@ -1,7 +1,7 @@
 # Restaurant Solution — Phase 1 product requirements
 
 **Dine-in service and feedback · Version 1.0 · 8 December 2026**  
-**Delivery stage** Planned · **Pilot** One venue · **Operational sign-off** Venue manager
+**Delivery stage** In progress · **Pilot** One venue · **Operational sign-off** Venue manager
 
 ## Purpose and scope
 
@@ -13,12 +13,16 @@ The baseline is the Phase 1 scope frozen on 4 December 2026, with subsequent dec
 
 Each feature row has a stable ID and an observable acceptance check. Update its build status as work progresses. Use **Planned → In progress → In code review → Ready for QA → In QA → Done**. Ready for QA means review passed and a testable build is available. Done means the acceptance checks passed. Return a feature to In progress if it needs changes. Record blockers beside the current stage. Track deployment independently in **Pilot release** (— until released, then the release date). For a section summary, count Done rows against total rows.
 
+For each feature push, include the affected ID and update its row and the matching entry in [the progress tracker](../PROJECT_PROGRESS.md). After QA, record the tested revision, result, evidence link and outstanding acceptance checks. If QA finishes after merge, push a follow-up tracking change to `develop`. Mark a row Done only when its full acceptance check passes.
+
+**VEN-02 delivery update, 11 December 2026.** Staff sign-in and venue-scoped workspace entry passed automated QA on `develop`. Live sign-in, membership administration and endpoint permission checks remain open. [Merged change](https://github.com/sabeenshrestha/restauant-solution/pull/1) · [QA run](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48676555321)
+
 ## 1. Venue, tables and staff access
 
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
 | VEN-01 | Configure venue | A super admin configures service hours, floors, tables, kitchen/bar stations and one feedback email recipient. Staff at the pilot venue see the configured destinations. | Planned | — |
-| VEN-02 | Individual staff access | Cooks and runners use individual credentials and see their permitted workspace on a device. Managers see only authorised venues. Super admins manage venue access. A runner cannot issue a refund or view feedback contact details. | Planned | — |
+| VEN-02 | Individual staff access | Cooks and runners use individual credentials and see their permitted workspace on a device. Managers see only authorised venues. Super admins manage venue access. A runner cannot issue a refund or view feedback contact details. | In progress | — |
 | VEN-03 | Table ordering QR | Scanning the code for Upstairs Table 12 shows the correct venue, floor and table before checkout. The guest can browse without registering. | Planned | — |
 | VEN-04 | Transfer an order | A manager selects one order and corrects its destination. Kitchen, runner and manager views show the new table, the original table remains in history, and other orders at the old table stay there. | Planned | — |
 | VEN-05 | Audit sensitive actions | A manager can identify who changed a price or setting, cancelled a dish or authorised a refund, when they did it and what changed. Cancellation history includes the reason. | Planned | — |
