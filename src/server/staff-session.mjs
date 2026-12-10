@@ -111,11 +111,15 @@ export async function beginLogin(config) {
   };
 }
 
-export async function finishLogin(config, query, transaction) {
+export async function finishLogin(config, query, jar) {
+  const transaction = jar.get(flowCookie)?.value;
+  if (!transaction) throw new Error('No pending sign-in');
   const flow = await open(config, transactionAudience, transaction);
+  if (flow.state !== query.get('state'))
+    throw new Error('Unrelated sign-in response');
+  jar.set(flowCookie, '', { path: '/staff/auth/callback', maxAge: 0 });
   const code = query.get('code');
-  if (!code || query.get('error') || flow.state !== query.get('state'))
-    throw new Error('Invalid sign-in response');
+  if (!code || query.has('error')) throw new Error('Invalid sign-in response');
   const provider = await metadata(config);
   const encode = (value) =>
     new URLSearchParams({ v: value }).toString().slice(2);
@@ -162,15 +166,22 @@ export async function finishLogin(config, query, transaction) {
     payload.exp - Math.floor(Date.now() / 1000),
   );
   if (seconds < 1) throw new Error('Expired identity');
-  return {
-    session: await seal(
-      config,
-      sessionAudience,
-      { subject: payload.sub, provider: config.issuer },
-      seconds,
-    ),
+  const session = await seal(
+    config,
+    sessionAudience,
+    {
+      subject: payload.sub,
+      provider: config.issuer,
+    },
     seconds,
-  };
+  );
+  jar.set(sessionCookie, session, {
+    httpOnly: true,
+    secure: config.secure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: seconds,
+  });
 }
 
 export async function readIdentity(config, cookie) {

@@ -4,6 +4,8 @@ import { randomBytes, createHash } from 'node:crypto';
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import {
   beginLogin,
+  flowCookie,
+  sessionCookie,
   finishLogin,
   readIdentity,
   settings,
@@ -13,7 +15,7 @@ import {
   workspaceVenue,
 } from '../src/server/staff-access.mjs';
 
-test('hosted sign-in binds state, PKCE, nonce, issuer, and account to the browser session', async (t) => {
+async function loginFixture(t) {
   const issuer = 'https://identity.example.test';
   const config = settings({
     STAFF_ISSUER: issuer,
@@ -52,31 +54,85 @@ test('hosted sign-in binds state, PKCE, nonce, issuer, and account to the browse
       .sign(privateKey);
     return Response.json({ id_token: token });
   });
-  const login = await beginLogin(config);
-  const fields = new URL(login.location).searchParams;
-  nonce = fields.get('nonce');
-  challenge = fields.get('code_challenge');
-  assert.equal(fields.get('prompt'), 'login');
-  const callback = new URLSearchParams({
-    state: fields.get('state'),
-    code: 'code',
-  });
+  const values = new Map();
+  const jar = {
+    get: (name) => (values.has(name) ? { value: values.get(name) } : undefined),
+    set(name, value, options) {
+      if (options.maxAge === 0) values.delete(name);
+      else values.set(name, value);
+    },
+  };
+  async function start() {
+    const login = await beginLogin(config);
+    const fields = new URL(login.location).searchParams;
+    nonce = fields.get('nonce');
+    challenge = fields.get('code_challenge');
+    assert.equal(fields.get('prompt'), 'login');
+    jar.set(flowCookie, login.transaction, { maxAge: 600 });
+    return new URLSearchParams({ state: fields.get('state'), code: 'code' });
+  }
+  return {
+    config,
+    jar,
+    start,
+    changeProviderNonce() {
+      nonce = 'different transaction';
+    },
+  };
+}
+
+test('hosted sign-in binds state, PKCE, nonce, issuer, and account to the browser session', async (t) => {
+  const { config, jar, start, changeProviderNonce } = await loginFixture(t);
+  const callback = await start();
+  const transaction = jar.get(flowCookie).value;
   await assert.rejects(
     finishLogin(
       config,
       new URLSearchParams({ state: 'wrong', code: 'code' }),
-      login.transaction,
+      jar,
     ),
   );
-  const { session } = await finishLogin(config, callback, login.transaction);
+  await finishLogin(config, callback, jar);
+  const session = jar.get(sessionCookie).value;
   assert.deepEqual(await readIdentity(config, session), {
-    issuer,
+    issuer: config.issuer,
     subject: 'staff1',
   });
-  assert.equal(await readIdentity(config, login.transaction), null);
+  assert.equal(await readIdentity(config, transaction), null);
   assert.equal(await readIdentity(config, session.slice(1)), null);
-  nonce = 'different transaction';
-  await assert.rejects(finishLogin(config, callback, login.transaction));
+  const nextCallback = await start();
+  changeProviderNonce();
+  await assert.rejects(finishLogin(config, nextCallback, jar));
+  assert.equal(jar.get(flowCookie), undefined);
+  assert.equal(jar.get(sessionCookie).value, session);
+});
+
+test('revisiting a completed callback preserves the signed-in session', async (t) => {
+  const { config, jar, start } = await loginFixture(t);
+  const callback = await start();
+  await finishLogin(config, callback, jar);
+  const session = jar.get(sessionCookie).value;
+  await assert.rejects(
+    finishLogin(config, callback, jar),
+    /No pending sign-in/,
+  );
+  assert.equal(jar.get(sessionCookie).value, session);
+  assert.equal((await readIdentity(config, session)).subject, 'staff1');
+});
+
+test('an older tab returning first leaves the newer sign-in able to finish', async (t) => {
+  const { config, jar, start } = await loginFixture(t);
+  const older = await start();
+  const newer = await start();
+  const pending = jar.get(flowCookie).value;
+  await assert.rejects(finishLogin(config, older, jar), /Unrelated sign-in/);
+  assert.equal(jar.get(flowCookie).value, pending);
+  await finishLogin(config, newer, jar);
+  assert.equal(jar.get(flowCookie), undefined);
+  assert.equal(
+    (await readIdentity(config, jar.get(sessionCookie).value)).subject,
+    'staff1',
+  );
 });
 
 test('venue selection and protected workspace reads reflect membership changes', async () => {

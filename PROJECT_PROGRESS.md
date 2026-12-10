@@ -8,7 +8,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 ## Staff entry verification
 
-Feature branch `feature/ven-02-staff-entry`, implementation commit `a407c29`. On 11 December, all seven automated tests, lint and TypeScript checks passed. The sign-in tests use a simulated identity provider and database. The feature production build is still unverified locally because the MongoDB driver could not be installed. Live sign-in and database verification remain open.
+Feature branch `feature/ven-02-staff-entry`, implementation commit `a407c29`. On 11 December, all nine automated tests, lint and TypeScript checks passed. The callback regression tests verify that revisiting a completed sign-in preserves the session and that an older tab returning first preserves the newer sign-in. The sign-in tests use a simulated identity provider and database. The feature production build is still unverified locally because the MongoDB driver could not be installed. Live sign-in and database verification remain open.
 
 ## Engineering baseline
 
