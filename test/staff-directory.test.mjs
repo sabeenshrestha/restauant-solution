@@ -27,6 +27,13 @@ test('duplicate directory names show stable venue references independent of row 
   assert.deepEqual(directoryDisplayMembers([...members].reverse()), [...labels].reverse());
 });
 
+test('visually identical internal whitespace receives distinct venue references', () => {
+  const names = ['Alex Chen', 'Alex  Chen', 'Alex\tChen'];
+  const rows = names.map((name, i) => ({ name, venueStaffRef: `staff-${i}` }));
+  assert.deepEqual(directoryDisplayMembers(rows).map(row => row.displayLabel),
+    names.map((name, i) => `${name} · Venue staff ref staff-${i}`));
+});
+
 test('administration roles and unverified identities', async () => {
   assert.deepEqual(assignableRoles('manager'), ['cook', 'runner']);
   assert.deepEqual(assignableRoles('super_admin'), [
@@ -163,7 +170,37 @@ test('venue administration on a MongoDB replica set', {
     );
     await acceptInvitations(db, identity);
     assert.equal(await staffVenueAccess(db, identity, venueId), null);
-    const replacement = await inviteMember(db, manager, 'pilot', body, 'replacement');
+    // A normal invitation offers choices, without creating a pending grant.
+    const requireChoice = async () => {
+      let candidate;
+      await assert.rejects(inviteMember(db, manager, 'pilot', body, 'returning'), error => {
+        assert.equal(error.status, 409);
+        assert.equal(error.returningMembers.length, 1);
+        candidate = error.returningMembers[0];
+        assert.equal(candidate.staffId, invited.staffId);
+        return true;
+      });
+      return candidate;
+    };
+    await requireChoice();
+    assert.equal(await members.countDocuments({pending:true, inviteEmail:body.email}),0);
+    // A pending invite from before the upgrade must also be actionable.
+    const oldInvite = { _id: new ObjectId(), publicId: 'old-invite', venueId,
+      staffId: new ObjectId(), inviteIssuer: 'test', inviteEmail: body.email,
+      role: 'cook', active: false, pending: true, version: 1 };
+    await members.insertOne(oldInvite);
+    await acceptInvitations(db, identity);
+    assert.equal(await staffVenueAccess(db, identity, venueId),null);
+    assert.equal((await listDirectory(db,manager,'pilot')).find(row => row.staffId==='old-invite').reviewEmail, body.email);
+    const returning = await requireChoice();
+    await assert.rejects(changeMember(db, cook, 'pilot', returning.staffId, {active:true}, returning.version), {status:403});
+    const approved = await changeMember(db, manager, 'pilot', returning.staffId, {active:true}, returning.version);
+    assert.equal((await staffVenueAccess(db, identity, venueId)).role,'cook');
+    assert.equal(await members.countDocuments({pending:true, inviteEmail:body.email}),0);
+    await changeMember(db, manager, 'pilot', returning.staffId, {active:false}, approved.version);
+
+    await requireChoice();
+    const replacement = await inviteMember(db, manager, 'pilot', {...body,replacement:true}, 'replacement');
     assert.notEqual(replacement.staffId, invited.staffId);
     await assert.rejects(inviteMember(db, manager, 'pilot', body, 'another-key'), { status: 409 });
     await assert.rejects(members.insertOne({
@@ -218,6 +255,18 @@ test('venue administration on a MongoDB replica set', {
       list.find((row) => row.staffId === invited.staffId).status,
       'Inactive',
     );
+    // A manager may also convert a held legacy invite into a replacement invite.
+    await members.insertOne(oldInvite);
+    await acceptInvitations(db, identity);
+    const converted = await inviteMember(db, manager, 'pilot', {...body,replacement:true}, 'convert');
+    assert.equal(converted.staffId, oldInvite.publicId);
+    await acceptInvitations(db, identity);
+    await acceptInvitations(db, successor);
+    assert.equal(await members.countDocuments({_id:oldInvite._id, pending:true}),1);
+    const newHire = {...identity,subject:'another-replacement'};
+    await acceptInvitations(db, newHire);
+    assert.equal((await staffVenueAccess(db,newHire,venueId)).role,'cook');
+    assert.equal(await staffVenueAccess(db,identity,venueId),null);
   } finally {
     await db.dropDatabase();
     await client.close();

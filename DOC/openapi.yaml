@@ -2512,6 +2512,11 @@ components:
         requestId:
           type: string
           minLength: 1
+        returningMembers:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Membership"
+          description: Present for return_or_replacement conflicts. Contains the inactive memberships this administrator may reactivate.
         affectedItemIds:
           type: array
           items:
@@ -2677,6 +2682,9 @@ components:
           enum: [Invited, Active, Inactive]
         name:
           type: string
+        reviewEmail:
+          type: string
+          description: Pending invitation address requiring an administrator to resolve a returning account.
         version:
           type: integer
           minimum: 0
@@ -2691,6 +2699,10 @@ components:
         email:
           type: string
           format: email
+        replacement:
+          type: boolean
+          const: true
+          description: Explicitly invite a different identity using this address. Existing memberships retain their access state.
         role:
           type: string
           enum:

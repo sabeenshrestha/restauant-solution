@@ -5,6 +5,7 @@ export class DirectoryError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
+    this.returningMembers = undefined;
   }
 }
 const fail = (status, message) => {
@@ -37,6 +38,7 @@ function entry(row) {
     venueStaffRef: row._id.toHexString(),
     role: row.role,
     active: row.active,
+    ...(row.pending && row.returningStaffId ? { reviewEmail: row.inviteEmail } : {}),
     status: row.pending ? 'Invited' : row.active ? 'Active' : 'Inactive',
     name: row.label?.trim() || row.inviteEmail || `Venue staff ref ${row._id.toHexString()}`,
     version: row.version ?? 0,
@@ -46,7 +48,7 @@ function entry(row) {
 // Apply presentation labels after loading all members of the selected venue.
 export function directoryDisplayMembers(members) {
   const counts = new Map();
-  const normalise = (name) => name.trim().normalize('NFC').toLowerCase();
+  const normalise = (name) => name.trim().replace(/\s+/gu, ' ').normalize('NFC').toLowerCase();
   for (const { name } of members) {
     const key = normalise(name);
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -128,7 +130,8 @@ async function audit(db, session, actor, row, action, change) {
 }
 
 export async function inviteMember(db, identity, venue, body, key) {
-  validate(body, ['email', 'role']);
+  validate(body, ['email', 'role', 'replacement']);
+  if (body.replacement !== undefined && body.replacement !== true) fail(400, 'Invalid replacement choice.');
   const email =
     typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
@@ -143,7 +146,7 @@ export async function inviteMember(db, identity, venue, body, key) {
       const hash = (data) =>
         createHash('sha256').update(JSON.stringify(data)).digest('hex');
       const _id = hash(scope),
-        requestDigest = hash([email, body.role]);
+        requestDigest = hash(body.replacement ? [email, body.role, 'replacement'] : [email, body.role]);
       const keys = db.collection('operationKeys');
       const saved = await keys.findOne({ _id }, { session });
       if (saved) {
@@ -157,9 +160,22 @@ export async function inviteMember(db, identity, venue, body, key) {
         inviteIssuer: identity.issuer,
         inviteEmail: email,
       };
-      if (await members.findOne({ ...address, pending: true }, { session }))
+      const pending = await members.findOne({ ...address, pending: true }, { session });
+      const matches = [{ ...address }];
+      if (pending?.returningStaffId) matches.push({ staffId: pending.returningStaffId });
+      const previous = await directoryRows(db, {
+        venueId: actor.venueId, active: false, pending: { $ne: true },
+        unclaimed: { $ne: true }, $or: matches,
+      }, session).toArray();
+      if (previous.length && !body.replacement) {
+        const error = new DirectoryError(409, 'This address belongs to a previous venue membership. Choose how to proceed.');
+        error.returningMembers = previous.filter(row => assignableRoles(actor.role).includes(row.role)).map(entry);
+        throw error;
+      }
+      if (pending && !(body.replacement && !pending.replacement && previous.length))
         fail(409, 'This email already has a pending invitation.');
-      const row = {
+      if (pending) checkRole(actor, pending.role);
+      const row = pending ? { ...pending, role: body.role, replacement: true, version: pending.version + 1 } : {
         ...address,
         _id: new ObjectId(),
         publicId: randomUUID(),
@@ -167,10 +183,17 @@ export async function inviteMember(db, identity, venue, body, key) {
         role: body.role,
         active: false,
         pending: true,
+        replacement: body.replacement === true,
         version: 1,
       };
+      delete row.returningStaffId;
       try {
-        await members.insertOne(row, { session });
+        if (pending) {
+          await members.updateOne({ _id: pending._id }, {
+            $set: { replacement: true, role: row.role, version: row.version },
+            $unset: { returningStaffId: '' },
+          }, { session });
+        } else await members.insertOne(row, { session });
       } catch (error) {
         if (error.code === 11000)
           fail(409, 'This invitation already exists. Refresh the directory.');
@@ -189,7 +212,7 @@ export async function inviteMember(db, identity, venue, body, key) {
         },
         { session },
       );
-      await audit(db, session, actor, row, 'staff-invited', { role: row.role });
+      await audit(db, session, actor, row, pending ? 'replacement-confirmed' : 'staff-invited', { role: row.role });
       return outcome;
     }),
   );
@@ -243,6 +266,18 @@ export async function changeMember(
         if (error.code === 11000 && next.pending) fail(409, 'This email already has a pending invitation.');
         throw error;
       }
+      if (!row.active && next.active) {
+        const linked = [{ returningStaffId: row.staffId }];
+        if (row.inviteEmail) linked.push({ inviteIssuer: row.inviteIssuer, inviteEmail: row.inviteEmail, returningStaffId: { $exists: false } });
+        const obsolete = await members.find({
+          venueId: row.venueId, pending: true, replacement: { $ne: true },
+          role: { $in: assignableRoles(actor.role) }, $or: linked,
+        }, { session }).toArray();
+        for (const invitation of obsolete) {
+          await members.deleteOne({ _id: invitation._id }, { session });
+          await audit(db, session, actor, invitation, 'invitation-closed-on-reactivation', { role: invitation.role });
+        }
+      }
       await audit(db, session, actor, row, 'membership-updated', {
         before: {
           role: row.role,
@@ -271,7 +306,7 @@ export async function acceptInvitations(db, identity) {
     await db.client.withSession((session) =>
       session.withTransaction(async () => {
         const row = await members.findOne({ _id, ...query }, { session });
-        if (!row) return;
+        if (!row || row.returningStaffId) return;
         const staff = await db.collection('staffIdentities').findOneAndUpdate(
           {
             identityIssuer: identity.issuer,
@@ -285,7 +320,12 @@ export async function acceptInvitations(db, identity) {
           { session },
         );
         // A former employee must not consume an invitation intended for their replacement.
-        if (existing && !existing.active) return;
+        if (existing && row.replacement) return;
+        if (existing && !existing.active) {
+          // Older invitations and manually provisioned identities may first match at sign-in.
+          await members.updateOne({ _id }, { $set: { returningStaffId: existing.staffId }, $inc: { version: 1 } }, { session });
+          return;
+        }
         if (existing) {
           // A duplicate invitation never changes a previously provisioned role or restores revoked access.
           await members.deleteOne({ _id }, { session });
