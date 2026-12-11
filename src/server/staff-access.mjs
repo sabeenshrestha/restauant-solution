@@ -7,7 +7,7 @@ const workspaces = new Map([
 ]);
 
 // venueId is the resolved internal venue ObjectId, never a request query object.
-export async function staffVenueAccess(db, identity, venueId) {
+export async function staffVenueAccess(db, identity, venueId, session = undefined) {
   if (venueId?._bsontype !== 'ObjectId') return null;
   if (![identity?.issuer, identity?.subject].every(
     value => typeof value === 'string' && value.trim().length > 0
@@ -16,12 +16,12 @@ export async function staffVenueAccess(db, identity, venueId) {
   const staff = await db.collection('staffIdentities').findOne({
     identityIssuer: identity.issuer,
     identitySubject: identity.subject,
-  }, { projection: { _id: 1 } });
+  }, { projection: { _id: 1 }, session });
   if (!staff) return null;
 
   const membership = await db.collection('memberships').findOne({
     staffId: staff._id, venueId, active: true,
-  }, { projection: { role: 1 } });
+  }, { projection: { role: 1 }, session });
   const workspace = workspaces.get(membership?.role);
   if (!workspace) return null;
 

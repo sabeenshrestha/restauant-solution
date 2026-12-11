@@ -64,3 +64,13 @@ body:has(.staff-shell) {
 .directory input:not([type=checkbox]), .directory select { box-sizing: border-box; display: block; width: 100%; min-height: 44px; padding: .5rem; font: inherit; }
 .directory li { padding: 1rem 0; }
 .directory li > button { margin-top: .5rem; }
+.staff-card:has(.venue-settings) { width: min(56rem, 100%); }
+.venue-settings { display: grid; gap: 1rem; }
+.venue-settings fieldset { min-inline-size: 0; border: 1px solid #d7dfdc; border-radius: .5rem; padding: 1rem; }
+.venue-settings legend { font-weight: 700; }
+.venue-settings label { display: block; flex: 1 1 8rem; margin-bottom: .5rem; }
+.venue-settings input, .venue-settings select { display: block; box-sizing: border-box; min-height: 44px; width: 100%; padding: .5rem; font: inherit; }
+.venue-settings-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: .5rem; }
+.venue-settings-row button { margin-bottom: .5rem; }
+.venue-settings button:disabled { cursor: not-allowed; opacity: .55; }
+.venue-settings p { margin: 0 0 .5rem; }
