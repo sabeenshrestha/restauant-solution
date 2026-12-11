@@ -5,6 +5,7 @@ import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 import { workspaceVenue } from '../../../../../../server/staff-access.mjs';
 import {
   assignableRoles,
+  directoryDisplayMembers,
   listDirectory,
 } from '../../../../../../server/staff-directory.mjs';
 import Directory from './directory';
@@ -29,7 +30,7 @@ export default async function StaffDirectory({
       <p>{grant.name}</p>
       <Directory
         venue={venue}
-        members={members}
+        members={directoryDisplayMembers(members)}
         roles={assignableRoles(grant.role)}
       />
     </>
