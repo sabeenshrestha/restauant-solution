@@ -8,6 +8,7 @@ import {
   directoryDisplayMembers,
   inviteMember,
   listDirectory,
+  reviewInvitation,
 } from '../src/server/staff-directory.mjs';
 import { migrateInvitationIndex } from '../scripts/invitation-index.mjs';
 import { staffVenueAccess } from '../src/server/staff-access.mjs';
@@ -202,7 +203,12 @@ test('venue administration on a MongoDB replica set', {
     await requireChoice();
     const replacement = await inviteMember(db, manager, 'pilot', {...body,replacement:true}, 'replacement');
     assert.notEqual(replacement.staffId, invited.staffId);
-    await assert.rejects(inviteMember(db, manager, 'pilot', body, 'another-key'), { status: 409 });
+    for (const duplicate of [body, { ...body, replacement: true }]) {
+      await assert.rejects(inviteMember(db, manager, 'pilot', duplicate, 'another-key'),
+        error => error.status === 409 && !error.returningMembers && /Cancel it/.test(error.message));
+    }
+    await assert.rejects(changeMember(db, manager, 'pilot', returning.staffId, {active:true}, approved.version + 1),
+      error => error.status === 409 && /Cancel it/.test(error.message));
     await assert.rejects(members.insertOne({
       venueId, staffId: new ObjectId(), pending: true, inviteIssuer: identity.issuer, inviteEmail: body.email,
     }), {code: 11000});
@@ -258,7 +264,8 @@ test('venue administration on a MongoDB replica set', {
     // A manager may also convert a held legacy invite into a replacement invite.
     await members.insertOne(oldInvite);
     await acceptInvitations(db, identity);
-    const converted = await inviteMember(db, manager, 'pilot', {...body,replacement:true}, 'convert');
+    const held = await reviewInvitation(db, manager, 'pilot', {id:oldInvite.publicId, version:2});
+    const converted = await inviteMember(db, manager, 'pilot', {...body,replacement:true, review:held.review}, 'convert');
     assert.equal(converted.staffId, oldInvite.publicId);
     await acceptInvitations(db, identity);
     await acceptInvitations(db, successor);
@@ -267,6 +274,35 @@ test('venue administration on a MongoDB replica set', {
     await acceptInvitations(db, newHire);
     assert.equal((await staffVenueAccess(db,newHire,venueId)).role,'cook');
     assert.equal(await staffVenueAccess(db,identity,venueId),null);
+    // Two managers view the same manually provisioned employee with no invitation email on their membership.
+    const secondManager = await seed('manager2','manager');
+    const manual = await seed('manual-return','cook');
+    const staff = await db.collection('staffIdentities').findOne({identitySubject:manual.subject});
+    const former = staff._id.toHexString();
+    await changeMember(db, manager, 'pilot', former, {active:false}, 1);
+    const address = {role:'cook',email:'manual@example.test'};
+    const newInvite = await inviteMember(db,manager,'pilot',address,'manual-invite');
+    await acceptInvitations(db,{...manual, verifiedEmail:address.email});
+    const review = {id:newInvite.staffId,version:2};
+    const beforeCancel = await reviewInvitation(db,manager,'pilot',review);
+    assert.equal(beforeCancel.returningMembers[0].staffId,former);
+    await changeMember(db,secondManager,'pilot',newInvite.staffId,{active:false},review.version);
+    await assert.rejects(reviewInvitation(db,manager,'pilot',review),{status:409});
+    await assert.rejects(inviteMember(db,manager,'pilot',{...address,replacement:true,review},'stale-review'),{status:409});
+    await assert.rejects(changeMember(db,manager,'pilot',former,{active:true,review},2),{status:409});
+    assert.equal(await members.countDocuments({inviteEmail:address.email}),1);
+    assert.equal(await members.countDocuments({inviteEmail:address.email,pending:true}),0);
+    assert.equal(await staffVenueAccess(db,manual,venueId),null);
+
+    const fresh = await inviteMember(db,manager,'pilot',address,'new-invite');
+    await acceptInvitations(db,{...manual, verifiedEmail:address.email});
+    const current = await reviewInvitation(db,manager,'pilot',{id:fresh.staffId,version:2});
+    const confirmed = await inviteMember(db,secondManager,'pilot',{...address,replacement:true,review:current.review},'confirm-manual');
+    await assert.rejects(reviewInvitation(db,manager,'pilot',current.review),{status:409});
+    await assert.rejects(changeMember(db,manager,'pilot',former,{active:true},2), /Cancel it/);
+    await changeMember(db,secondManager,'pilot',confirmed.staffId,{active:false},confirmed.version);
+    await changeMember(db,manager,'pilot',former,{active:true},2);
+    assert.equal((await staffVenueAccess(db,manual,venueId)).role,'cook');
   } finally {
     await db.dropDatabase();
     await client.close();

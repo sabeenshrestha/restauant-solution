@@ -1103,6 +1103,30 @@ paths:
           application/json:
             schema:
               "$ref": "#/components/schemas/Invite"
+  "/venues/{venueId}/members/{staffId}/review":
+    get:
+      operationId: reviewStaffInvitation
+      summary: Load invitation decision options at the displayed version
+      security: [{staffSession: []}]
+      parameters:
+      - {name: venueId, in: path, required: true, schema: {type: string}}
+      - {name: staffId, in: path, required: true, schema: {type: string}}
+      - {name: version, in: query, required: true, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: Current invitation and eligible returning employees
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  review: {$ref: '#/components/schemas/InvitationReview'}
+                  role: {type: string}
+                  email: {type: string}
+                  returningMembers:
+                    type: array
+                    items: {$ref: '#/components/schemas/Membership'}
+        '409': {$ref: '#/components/responses/Conflict'}
   "/venues/{venueId}/members/{staffId}":
     patch:
       operationId: updateMembership
@@ -1163,6 +1187,7 @@ paths:
             schema:
               type: object
               properties:
+                review: {$ref: '#/components/schemas/InvitationReview'}
                 active:
                   type: boolean
                 role:
@@ -2512,6 +2537,7 @@ components:
         requestId:
           type: string
           minLength: 1
+        review: {$ref: '#/components/schemas/InvitationReview'}
         returningMembers:
           type: array
           items:
@@ -2682,6 +2708,9 @@ components:
           enum: [Invited, Active, Inactive]
         name:
           type: string
+        pendingReplacement:
+          type: boolean
+          description: A confirmed replacement invitation is outstanding and may be cancelled by an authorised administrator.
         reviewEmail:
           type: string
           description: Pending invitation address requiring an administrator to resolve a returning account.
@@ -2693,12 +2722,19 @@ components:
       - staffId
       - role
       - active
+    InvitationReview:
+      type: object
+      required: [id, version]
+      properties:
+        id: {type: string, minLength: 1}
+        version: {type: integer, minimum: 0}
     Invite:
       type: object
       properties:
         email:
           type: string
           format: email
+        review: {$ref: '#/components/schemas/InvitationReview'}
         replacement:
           type: boolean
           const: true

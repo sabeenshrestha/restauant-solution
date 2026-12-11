@@ -7,6 +7,7 @@ import {
   changeMember,
   inviteMember,
   listDirectory,
+  reviewInvitation,
 } from './staff-directory.mjs';
 
 export async function directoryRequest(
@@ -21,6 +22,12 @@ export async function directoryRequest(
     const config = settings();
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new DirectoryError(401, 'Sign in to continue.');
+    if (req.method === 'GET' && staffId !== undefined) {
+      const version = new URL(req.url).searchParams.get('version');
+      if (!version || !/^\d+$/.test(version)) throw new DirectoryError(400, 'An invitation version is required.');
+      return Response.json(await reviewInvitation(await staffDatabase(), identity, venue,
+        { id: staffId, version: Number(version) }), { headers });
+    }
     if (req.method === 'GET')
       return Response.json(
         await listDirectory(await staffDatabase(), identity, venue),
@@ -68,7 +75,7 @@ export async function directoryRequest(
             ? 'return_or_replacement'
             : `membership_${status}`,
         ...(error instanceof DirectoryError && error.returningMembers
-          ? { returningMembers: error.returningMembers }
+          ? { returningMembers: error.returningMembers, review: error.review }
           : {}),
         message:
           error instanceof DirectoryError

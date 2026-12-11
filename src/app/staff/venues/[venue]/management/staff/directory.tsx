@@ -10,7 +10,14 @@ type Member = {
   displayLabel: string;
   version: number;
   reviewEmail?: string;
+  pendingReplacement?: boolean;
 };
+type Review = { id: string; version: number };
+type Candidate = Member & { name: string; venueStaffRef: string };
+function candidates(rows: Candidate[]) {
+  return rows.map(row => ({ ...row, displayLabel: `${row.name} · Venue staff ref ${row.venueStaffRef}` }));
+}
+
 export default function Directory({
   venue,
   members,
@@ -26,23 +33,45 @@ export default function Directory({
     email: string;
     role: string;
     candidates: Member[];
+    review?: Review;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const retry = useRef({ payload: '', key: '' });
   const base = `/api/v1/venues/${encodeURIComponent(venue)}/members`;
+  async function loadReview(member: Member) {
+    setBusy(true);
+    setChoice(null);
+    setMessage('');
+    try {
+      const response = await fetch(`${base}/${encodeURIComponent(member.staffId)}/review?version=${member.version}`, { cache: 'no-store' });
+      const result = await response.json();
+      if (!response.ok) {
+        setMessage(result.message || 'Could not load the invitation.');
+        router.refresh();
+        return;
+      }
+      setChoice({ email: result.email, role: result.role, review: result.review, candidates: candidates(result.returningMembers) });
+    } catch {
+      setMessage('Could not load the invitation. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(
     fields: FormData,
     member?: Member,
     replacement = false,
+    review?: Review,
   ) {
     const payload = JSON.stringify(
       member
-        ? { active: fields.get('enabled') === 'on', role: fields.get('role') }
+        ? { active: fields.get('enabled') === 'on', role: fields.get('role'), review }
         : {
             email: fields.get('email'),
             role: fields.get('role'),
+            review,
             ...(replacement ? { replacement: true } : {}),
           },
     );
@@ -51,7 +80,7 @@ export default function Directory({
       member.status !== 'Inactive' &&
       !fields.has('enabled') &&
       !window.confirm(
-        `Deactivate venue access for ${member.displayLabel} (${member.role})?`,
+        member.pendingReplacement ? `Cancel the replacement invitation for ${member.displayLabel}?` : `Deactivate venue access for ${member.displayLabel} (${member.role})?`,
       )
     )
       return;
@@ -74,23 +103,11 @@ export default function Directory({
       const result = await response.json();
       if (!response.ok) {
         if (result.code === 'return_or_replacement') {
-          const candidates = result.returningMembers.map(
-            (row: {
-              staffId: string;
-              name: string;
-              venueStaffRef: string;
-              role: string;
-              version: number;
-              status: string;
-            }) => ({
-              ...row,
-              displayLabel: `${row.name} · Venue staff ref ${row.venueStaffRef}`,
-            }),
-          );
           setChoice({
             email: String(fields.get('email')),
             role: String(fields.get('role')),
-            candidates,
+            candidates: candidates(result.returningMembers),
+            review: result.review,
           });
           setMessage(result.message);
           return;
@@ -163,7 +180,7 @@ export default function Directory({
                 const fields = new FormData();
                 fields.set('enabled', 'on');
                 fields.set('role', choice.role);
-                void submit(fields, member);
+                void submit(fields, member, false, choice.review);
               }}
             >
               Reactivate {member.displayLabel} as {choice.role}
@@ -178,7 +195,7 @@ export default function Directory({
               const fields = new FormData();
               fields.set('email', choice.email);
               fields.set('role', choice.role);
-              void submit(fields, undefined, true);
+              void submit(fields, undefined, true, choice.review);
             }}
           >
             Invite a replacement as {choice.role}
@@ -196,19 +213,20 @@ export default function Directory({
           <li key={member.staffId}>
             <strong>{member.displayLabel}</strong>
             <div>
-              {member.role} · {member.status}
+              {member.role} · {member.pendingReplacement ? 'Replacement invitation pending' : member.status}
             </div>
+            {member.pendingReplacement && roles.includes(member.role) && (
+              <button type="button" disabled={busy} onClick={() => {
+                const fields = new FormData();
+                fields.set('role', member.role);
+                void submit(fields, member);
+              }}>Cancel replacement invitation</button>
+            )}
             {member.reviewEmail && roles.includes(member.role) && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  const fields = new FormData();
-                  if (!member.reviewEmail) return;
-                  fields.set('email', member.reviewEmail);
-                  fields.set('role', member.role);
-                  void submit(fields);
-                }}
+                onClick={() => void loadReview(member)}
               >
                 Review returning employee or replacement
               </button>
