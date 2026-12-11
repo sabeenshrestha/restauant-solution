@@ -37,7 +37,7 @@ export default function Directory({
       member &&
       member.status !== 'Inactive' &&
       !fields.has('enabled') &&
-      !window.confirm('Deactivate this staff member’s access to this venue?')
+      !window.confirm(`Deactivate venue access for ${member.name} (${member.role})?`)
     )
       return;
     const headers: Record<string, string> = {

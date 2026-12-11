@@ -12,7 +12,7 @@ This document defines how a single-venue pilot persists orders, payments, dish q
 | A manager confirms the refund after cancelling a dish. | Cancellation changes service quantities and records a suggested amount. Confirmation creates a refund and a Stripe job in a separate transaction. |
 | A cancellation specifies the source stage and quantity. | Match the ticket version and selected stage balance on write. A stale selection returns a conflict for the manager to review. |
 | Runner assignment belongs to the physical table. | The assignment persists across parties until changed or cleared. Each order and help request has its own lifecycle. Staff close outstanding requests at turnover. |
-| Each staff member has one active role per venue. | A unique membership stores the current role. Historical actions retain the role used at the time. Pending invitations reserve an unbound staff ID and remain inactive until a verified email and issuer match at venue entry. |
+| Each staff member has one active role per venue. | A unique membership stores the current role. Historical actions retain the role used at the time. Only pending invitations reserve an email address per venue and issuer. Pending invitations reserve an unbound staff ID and remain inactive until a verified email and issuer match at venue entry. |
 | Offline actions belong to the original staff member. | Store the reporting identity separately from the manager who later reconciles a disputed or stranded action. |
 | Close feedback with a manager-reviewed anonymised summary. | Remove the original free text, contact information and identifying links on closure. Keep the case reference, category, timestamps and resolution. |
 
@@ -30,7 +30,7 @@ Field lists below are schema outlines. All mutable records include creation and 
 |---|---|---|
 | venues | publicId, name, timeZone, serviceHours, orderingPaused, stations[], floors[], feedbackRecipient, feedbackTokenDigest | Embed small settings read together. Only authorised staff can read the recipient or update settings. |
 | diningTables | venueId, floorId, label, orderingTokenDigest, assignedRunnerId?, version | One document per physical table. Clearing an assignment removes assignedRunnerId. Audit transfers and handovers separately. |
-| staffIdentities | identityIssuer, identitySubject, displayName | External identity provider owns credentials. The issuer and subject identify the same person across sign-ins. |
+| staffIdentities | identityIssuer, identitySubject, displayName | External identity provider owns credentials. The issuer and subject identify the same person across sign-ins. Manual provisioning requires a recognisable display name or venue badge label. |
 | memberships | venueId, staffId, role, active, version, publicId?, inviteIssuer?, inviteEmail?, pending?, unclaimed? | Update the single membership when duties change. Keep deactivated memberships so past actions remain attributable. |
 | menus | venueId, revision, categories[], items[] | One bounded pilot catalogue per venue. Embed choices, modifier prices, availability windows, stations and deal allocations. Publish against expected revision. Monitor catalogue size as photos and items grow; store photo URLs. |
 | orders | venueId, publicId, reference, tableId, originalTableId, origin, submittedBy?, lines[], currency, totalCents, paymentState | One order per paid round or pending checkout. Embed purchased line IDs, quantities, names, modifiers, notes, prices and preparable components. A transfer changes the destination and writes audit history. |

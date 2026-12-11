@@ -8,6 +8,7 @@ import {
   inviteMember,
   listDirectory,
 } from '../src/server/staff-directory.mjs';
+import { migrateInvitationIndex } from '../scripts/invitation-index.mjs';
 import { staffVenueAccess } from '../src/server/staff-access.mjs';
 
 test('administration roles and unverified identities', async () => {
@@ -68,6 +69,21 @@ test('venue administration on a MongoDB replica set', {
     const cook = await seed('cook1', 'cook');
     await assert.rejects(listDirectory(db, cook, 'pilot'), { status: 403 });
     await assert.rejects(listDirectory(db, manager, 'other'), { status: 403 });
+    const members = db.collection('memberships');
+    await members.createIndex({ venueId: 1, inviteIssuer: 1, inviteEmail: 1 },
+      { unique: true, partialFilterExpression: { inviteEmail: { $type: 'string' } } });
+    await migrateInvitationIndex(members);
+    await migrateInvitationIndex(members);
+    await seed('cook2', 'cook');
+    const cooks = (await listDirectory(db, manager, 'pilot')).filter(row => row.role === 'cook');
+    assert.equal(cooks.length, 2);
+    assert.ok(cooks.every(row => row.name.startsWith('Venue staff ref ')));
+    assert.notEqual(cooks[0].name, cooks[1].name);
+    await db.collection('staffIdentities').updateOne({ _id: new ObjectId(cooks[0].staffId) },
+      { $set: { displayName: 'Alex Chen' } });
+    const edited = await changeMember(db, manager, 'pilot', cooks[0].staffId, { active: true, role: 'runner' }, 1);
+    assert.equal(edited.name, 'Alex Chen');
+    assert.deepEqual(edited, (await listDirectory(db, manager, 'pilot')).find(row => row.staffId === edited.staffId));
     const body = { role: 'cook', email: 'new@example.test' };
     await assert.rejects(
       inviteMember(db, manager, 'pilot', { ...body, role: 'manager' }, 'key'),
@@ -131,6 +147,17 @@ test('venue administration on a MongoDB replica set', {
     );
     await acceptInvitations(db, identity);
     assert.equal(await staffVenueAccess(db, identity, venueId), null);
+    const replacement = await inviteMember(db, manager, 'pilot', body, 'replacement');
+    assert.notEqual(replacement.staffId, invited.staffId);
+    await assert.rejects(inviteMember(db, manager, 'pilot', body, 'another-key'), { status: 409 });
+    await assert.rejects(members.insertOne({
+      venueId, staffId: new ObjectId(), pending: true, inviteIssuer: identity.issuer, inviteEmail: body.email,
+    }), {code: 11000});
+    await acceptInvitations(db, identity);
+    const successor = { ...identity, subject: 'replacement-subject' };
+    await acceptInvitations(db, successor);
+    assert.equal((await staffVenueAccess(db, successor, venueId)).role, 'cook');
+    assert.equal(await staffVenueAccess(db, identity, venueId), null);
     const mgmt = await inviteMember(
       db,
       admin,
@@ -154,7 +181,7 @@ test('venue administration on a MongoDB replica set', {
       await db
         .collection('auditEvents')
         .countDocuments({ action: 'staff-invited' }),
-      2,
+      3,
     );
     const list = await listDirectory(db, manager, 'pilot');
     assert.equal(
