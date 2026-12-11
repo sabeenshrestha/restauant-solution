@@ -5,6 +5,7 @@ import { readWorkspaceDestinations } from '../../../../../server/venue-settings.
 import { staffDatabase } from '../../../../../server/staff-db.mjs';
 import { requireIdentity, workspaceLabels } from '../../../access';
 import { signOut } from '../../../actions';
+import { RunnerAssignmentPanel } from '../runner-assignment-panel';
 
 export default async function Workspace({
   params,
@@ -27,6 +28,7 @@ export default async function Workspace({
       {workspace === 'management' && <nav aria-label="Venue management">
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/staff`}>Staff directory</Link></div>
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/settings`}>Venue settings</Link></div>
+        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/table-assignments`}>Table assignments</Link></div>
         {authorised.role === 'super_admin' && feedbackEnabled() && <div><Link
           href={`/staff/venues/${encodeURIComponent(venue)}/management/feedback-qr`}>Feedback QR code</Link></div>}
       </nav>}
@@ -37,7 +39,8 @@ export default async function Workspace({
             <li key={row.id}>{row.name} ({row.type})</li>)}</ul> : <p>No stations configured.</p>}
         </section>
       )}
-      {workspace !== 'kitchen' && (
+      {workspace === 'runner' && <RunnerAssignmentPanel venue={venue} manage={false} />}
+      {workspace === 'management' && (
         <section aria-label="Table destinations">
           <h2>Table destinations</h2>
           {authorised.floors.length ? <ul>{authorised.floors.map(floor =>

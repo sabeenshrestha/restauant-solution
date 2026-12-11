@@ -53,6 +53,10 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. New tables do not receive a QR token from this feature. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address.
 
+### Runner table assignments (RUN-01)
+
+A table stores one assignedRunnerId, the runner’s venue membership ID and its version, and an independent assignmentVersion. Mutations lock the actor and target membership and update the table and assignment audit event atomically. Renaming a table preserves ownership; retiring it clears ownership and advances the revision so a later reactivation cannot restore an old assignment. If the stored membership is no longer an active Runner at its recorded version, the table is effectively unassigned; Managers can clear or reassign it, and reactivating a runner does not automatically revive the assignment. Delivery writes must later recheck this rule in the same transaction as their ticket changes.
+
 ## Index plan
 
 Create indexes using a reviewed deployment migration. Check existing records for duplicates before adding a unique index. Verify query plans against pilot-sized data before adding further indexes.

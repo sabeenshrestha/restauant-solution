@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
@@ -42,7 +43,7 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings'],
+  tagTypes: ['Directory', 'VenueSettings', 'RunnerAssignments'],
   endpoints: build => ({
     venueSettings: build.query<VenueSettings, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/settings`,
@@ -54,6 +55,18 @@ export const staffApi = createApi({
         headers: { 'If-Match': `"${version}"` },
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
+    }),
+    runnerAssignments: build.query<VenueAssignments, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/tables/assignments`,
+      providesTags: (_result, _error, venue) => [{ type: 'RunnerAssignments', id: venue }],
+    }),
+    assignRunner: build.mutation<{ version: number }, { venue: string; table: string; version: number; body: AssignmentInput }>({
+      query: ({ venue, table, version, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/tables/${encodeURIComponent(table)}/assignment`,
+        method: 'PUT', body, headers: { 'If-Match': `"${version}"` },
+      }),
+      invalidatesTags: (_result, error, { venue }) =>
+        !error || error.status === 409 ? [{ type: 'RunnerAssignments', id: venue }] : [],
     }),
     issueFeedbackQr: build.mutation<{ image: string; version: number }, { venue: string; version: number }>({
       query: ({ venue, version }) => ({

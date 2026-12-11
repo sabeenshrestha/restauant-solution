@@ -175,6 +175,12 @@ Staff invitations create an inactive, pending venue entry. Share the staff sign-
 | `PATCH /venues/{venueId}/requests/{requestId}` | `advanceFloorRequest` | authorised venue staff | 200 | — | RUN-04 |
 | `POST /venues/{venueId}/service/conflicts/import` | `importOfflineReport` | manager or super admin | 200 | Yes | KIT-04, KIT-05 |
 
+### Runner table assignments (RUN-01)
+
+GET /venues/{venueId}/tables/assignments returns active tables and their assignment revisions for the current venue. Managers and Super Admins also receive selectable active runners and their membership revisions. Runner responses contain only the table status (mine, assigned or unassigned), not the other runner’s identity.
+
+PUT /venues/{venueId}/tables/{tableId}/assignment takes a same-origin Manager or Super Admin session and a quoted assignment revision in If-Match. Submit runnerId and runnerVersion from the current roster to assign or hand over, or send both as null to clear. Stale table edits and stale runner membership selections return 409. This updates table ownership only; it does not transfer orders or mark dishes served.
+
 ### Feedback
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |

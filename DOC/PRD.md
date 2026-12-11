@@ -73,10 +73,12 @@ For each feature push, include the affected ID and update its row and the matchi
 
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
-| RUN-01 | Assign or hand over a table | Any signed-in runner can serve an unassigned table. For an assigned table the designated runner records food delivery. A manager can reassign it during a break. The incoming runner sees outstanding dishes. | Planned | — |
+| RUN-01 | Assign or hand over a table | Any signed-in runner can serve an unassigned table. For an assigned table the designated runner records food delivery. A manager can reassign it during a break. The incoming runner sees outstanding dishes. | In progress | — |
 | RUN-02 | Deliver partial quantities | The runner sees the ready quantity, outstanding items and destination. Serving two ready mains reduces the outstanding count by two. A third main still cooking remains visible. | Planned | — |
 | RUN-03 | Simultaneous actions | If a runner serves the last ready dish while a manager cancels it online, accept the first valid action and show the resulting state to the other person. Each quantity has one current stage. | Planned | — |
 | RUN-04 | Request and claim help | A guest can request water, clearing or help before ordering or after payment. The floor team sees table and request time. One staff member claims and completes the request, and open requests stay visible to the manager. Any staff member can fulfil water requests, including at an assigned table. | Planned | — |
+
+**RUN-01 implementation boundary.** Managers and Super Admins can assign, hand over or clear active tables. Runner workspace shows whether a table is theirs, unassigned or assigned to someone else. The actual outstanding dishes and delivery authority still need to be verified when the live queue and delivery actions ship. Do not sign off RUN-01 on assignment UI alone.
 
 ## 7. Manager’s live kitchen queue dashboard
 

@@ -7,6 +7,14 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
+| RUN-01 · Assign or hand over a table | In progress | Managers assign, reassign or clear tables. Runner views show current ownership. | Verify outstanding dishes and enforce assignment on the live delivery write. |
+
+## Runner assignment verification
+
+**Management → Table assignments** supports venue-scoped assignments with stale-edit checks and audit records. The Deliveries workspace shows the runner their tables, tables assigned to another runner, and unassigned tables. A retired table or an invalidated runner membership does not silently recover an obsolete assignment.
+
+Local lint, TypeScript, the production build and all 32 tests passed, including the disposable MongoDB authorization, handover, retirement and staff-reactivation cases. Production-mode Chrome at phone width verified Manager assignment, both Runner views, a rejected stale edit, Super Admin handover, clear, audit and role restrictions. No push or deployment. Sign-off still requires a live ticket queue and server-side delivery enforcement.
+
 
 ## Feedback QR verification
 
