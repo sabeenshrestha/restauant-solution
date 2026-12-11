@@ -15,6 +15,9 @@ try {
     .collection('memberships')
     .createIndex({ venueId: 1, staffId: 1 }, { unique: true });
   await db.collection('memberships').createIndex({ staffId: 1, active: 1 });
+  await db.collection('memberships').createIndex({ venueId: 1, inviteIssuer: 1, inviteEmail: 1 },
+    { unique: true, partialFilterExpression: { inviteEmail: { $type: 'string' } } });
+  await db.collection('memberships').createIndex({ inviteIssuer: 1, inviteEmail: 1, pending: 1 });
   await db.collection('venues').createIndex(
     { publicId: 1 },
     {

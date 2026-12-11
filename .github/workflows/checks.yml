@@ -21,7 +21,18 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - name: Start disposable MongoDB replica set for membership tests
+        run: |
+          docker run --detach --name staff-test-db --publish 127.0.0.1:27017:27017 mongo:8 --replSet rs0 --bind_ip_all
+          for attempt in {1..30}; do
+            docker exec staff-test-db mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' && break
+            sleep 2
+          done
+          docker exec staff-test-db mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+          docker exec staff-test-db mongosh --quiet --eval 'assert.soon(() => db.hello().isWritablePrimary)'
       - run: npm test
+        env:
+          STAFF_TEST_MONGO_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
       - run: npm run build
       - name: Smoke-test the production home page
         run: |
@@ -30,3 +41,5 @@ jobs:
           curl --fail --retry 15 --retry-connrefused --retry-delay 1 \
             http://127.0.0.1:3000/ --output "$RUNNER_TEMP/home.html"
           grep -Fq '<h1>Restaurant Solution</h1>' "$RUNNER_TEMP/home.html"
+          code=$(curl --silent --output "$RUNNER_TEMP/members.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/members)
+          test "$code" = 401

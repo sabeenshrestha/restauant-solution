@@ -43,3 +43,9 @@ Open **Staff sign-in** on the home page or visit `/staff`. For a live walkthroug
 4. Sign in with that identity. One active membership opens its workspace. Several display a venue chooser. A person with no active membership can switch accounts. Each workspace request resolves the public venue ID and rechecks the membership. Workspace pages currently show their name and venue.
 
 The sign-in page also works before service configuration and shows a retry message when the provider is unavailable.
+
+## Venue staff directory
+
+From a management workspace, open **Staff directory**. Managers administer cooks and runners. Super admins may also administer venue managers. Create an invitation and share the staff sign-in link with the invitee. The invitation is bound to the configured issuer and the verified email in its signed ID token. An invited person must sign in with email verification completed. The application creates the membership on venue entry. The first administrator must already have a provisioned membership.
+
+Run the staff index script after upgrading. Membership writes and audit events use transactions and require a MongoDB replica set or Atlas. To run the database integration test, set `STAFF_TEST_MONGO_URI` to a disposable replica set before running `npm test`. The test creates and removes its own randomly named database.

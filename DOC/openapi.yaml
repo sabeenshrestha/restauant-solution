@@ -1150,6 +1150,12 @@ paths:
         schema:
           type: string
           minLength: 1
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+        description: Quoted membership version. A stale edit returns 409.
       requestBody:
         required: true
         content:
@@ -2663,6 +2669,14 @@ components:
           - runner
         active:
           type: boolean
+        status:
+          type: string
+          enum: [Invited, Active, Inactive]
+        name:
+          type: string
+        version:
+          type: integer
+          minimum: 0
       additionalProperties: false
       required:
       - staffId
@@ -2677,7 +2691,6 @@ components:
         role:
           type: string
           enum:
-          - super_admin
           - manager
           - cook
           - runner
@@ -3394,7 +3407,7 @@ components:
     staffSession:
       type: apiKey
       in: cookie
-      name: staff_session
+      name: restaurant_staff
     guestSession:
       type: apiKey
       in: cookie
