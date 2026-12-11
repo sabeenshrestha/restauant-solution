@@ -188,7 +188,13 @@ Staff invitations create an inactive, pending venue entry. Share the staff sign-
 
 Enable only in a test deployment with FEEDBACK_QR_ENABLED=true. An active venue Super Admin sends a same-origin POST to /api/v1/venues/{venueId}/feedback-qr with the quoted QR version in If-Match (0 initially). The 201 response contains the printable PNG data URL, the guest URL and the new version. A stale version is rejected. The public /feedback/{feedbackToken} page shows only the venue name and the form. Replaced and inactive codes stop working.
 
-The anonymous POST to /api/v1/feedback/{feedbackToken}/cases takes a same-origin JSON request and a UUID v4 Idempotency-Key. Send category (food_complaint, service_complaint, suggestion or compliment) and message. Optional fields are contactEmail, tableLabel and orderReference. A successful save returns 201 with received=true only. Retry the same payload with the same key. The endpoint limits body size and returns 429 if the venue’s intake cap is reached. It never echoes the submitted text, contact details or notification recipient. FB-02 adds a guest-visible reference, staff inbox and notifications. FB-04 covers contact access and anonymisation.
+The anonymous POST to /api/v1/feedback/{feedbackToken}/cases takes a same-origin JSON request and a UUID v4 Idempotency-Key. Send category (food_complaint, service_complaint, suggestion or compliment) and message. Optional fields are contactEmail, tableLabel and orderReference. With FB-02, a successful save returns 201 with received=true and a case reference. Repeating the same payload and key returns the same reference. Retry the same payload with the same key. The endpoint limits body size and returns 429 if the venue’s intake cap is reached. It never echoes the submitted text, contact details or notification recipient. FB-04 covers guest contact access and anonymisation.
+
+### Feedback inbox and notifications (FB-02)
+
+An active Manager or Super Admin can GET /venues/{venueId}/feedback for the latest 50 cases at that venue, or filter by the exact reference query parameter. The restricted response includes feedback text and notification state but excludes guest email and the configured notification recipient. A resolved case returns its reviewed summary rather than the original sensitive fields.
+
+POST /venues/{venueId}/feedback/{reference}/notification-retries takes a same-origin staff session and UUID v4 Idempotency-Key. It returns 202 when recorded. Repeating a key for the same case does not queue another retry; using it for another case returns 409. A failed notification stays on the same case. If the provider’s deduplication window expired after an uncertain delivery, or the recipient changed, the case needs manual review. The email contains the reference and protected inbox link only. Sent means accepted by the provider, not delivered to the mailbox.
 
 ## Handling errors
 

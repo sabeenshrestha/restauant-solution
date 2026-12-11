@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import QRCode from 'qrcode';
+import { newFeedbackJob } from './feedback-notifications.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
 
 export class FeedbackError extends Error {
@@ -109,13 +110,13 @@ export async function submitFeedback(db, token, key, input, now = new Date()) {
         const id = new ObjectId(submission.slice(0, 24));
         const cases = db.collection('feedbackCases');
         const previous = await cases.findOne({ _id: id, venueId, submission }, { session,
-          projection: { category: 1, sensitive: 1 } });
+          projection: { category: 1, sensitive: 1, reference: 1 } });
         if (previous) {
           if (previous.sensitive && (previous.category !== payload.category ||
             JSON.stringify(previous.sensitive) !== JSON.stringify(payload.sensitive))) {
             throw new FeedbackError(409, 'This submission has already been used for different feedback.');
           }
-          return { received: true };
+          return { received: true, reference: previous.reference };
         }
         // A venue-wide intake cap bounds writes without collecting guest IP addresses.
         const minute = Math.floor(now.getTime() / 60000);
@@ -126,9 +127,11 @@ export async function submitFeedback(db, token, key, input, now = new Date()) {
         await counters.updateOne({ _id: windowId },
           { $inc: { count: 1 }, $setOnInsert: { expiresAt: new Date((minute + 2) * 60000) } },
           { session, upsert: true });
-        await cases.insertOne({ _id: id, venueId, submission, reference: `FB-${submission.slice(0, 24).toUpperCase()}`,
-          ...payload, state: 'new', receivedAt: now, emailState: 'not_queued' }, { session });
-        return { received: true };
+        const reference = `FB-${submission.slice(0, 24).toUpperCase()}`;
+        await cases.insertOne({ _id: id, venueId, submission, reference,
+          ...payload, state: 'new', receivedAt: now, emailState: 'queued' }, { session });
+        await db.collection('jobs').insertOne(newFeedbackJob(venueId, id, now), { session });
+        return { received: true, reference };
       });
     } catch (error) {
       // Concurrent first intake in a minute can collide on the counter insert.

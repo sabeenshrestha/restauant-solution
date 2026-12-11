@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { FeedbackInbox } from './feedback-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
@@ -42,7 +43,7 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings'],
+  tagTypes: ['Directory', 'VenueSettings', 'FeedbackInbox'],
   endpoints: build => ({
     venueSettings: build.query<VenueSettings, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/settings`,
@@ -54,6 +55,19 @@ export const staffApi = createApi({
         headers: { 'If-Match': `"${version}"` },
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
+    }),
+    feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string }>({
+      query: ({ venue, reference }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback`, params: reference ? { reference } : undefined,
+      }),
+      providesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],
+    }),
+    retryFeedbackNotification: build.mutation<{ accepted: boolean }, { venue: string; reference: string; key: string }>({
+      query: ({ venue, reference, key }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback/${encodeURIComponent(reference)}/notification-retries`,
+        method: 'POST', headers: { 'Idempotency-Key': key },
+      }),
+      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'FeedbackInbox', id: venue }] : [],
     }),
     issueFeedbackQr: build.mutation<{ image: string; version: number }, { venue: string; version: number }>({
       query: ({ venue, version }) => ({

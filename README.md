@@ -53,3 +53,7 @@ Run the staff index script after upgrading and before inviting a replacement at 
 ### Test-only feedback QR (FB-01)
 
 In a disposable test deployment, use the existing application HTTPS origin and MongoDB replica-set configuration. Apply the feedback indexes with node scripts/feedback-indexes.mjs and set FEEDBACK_QR_ENABLED=true only in that test deployment. Sign in as a Super Admin, open Management → Feedback QR code, download the PNG and scan it on a phone. Use synthetic submissions only; the feedback inbox, notifications and anonymisation are not released. Leave feedback intake disabled for public deployments. Do not log raw feedback-link paths or request bodies.
+
+### Feedback notification worker (FB-02)
+
+Run the app and worker against the same isolated test database. Re-run node scripts/feedback-indexes.mjs. Configure the venue’s monitored test mailbox in Venue settings, and give the worker an HTTPS STAFF_APP_URL, a verified sender address in FEEDBACK_EMAIL_FROM and a sending-only RESEND_API_KEY in deployment secrets. Set FEEDBACK_EMAIL_ENABLED=true only for the intended test worker. Run node scripts/feedback-notification-worker.mjs --watch alongside the app, or omit --watch for a bounded one-off drain. With the flag off, the worker exits without sending. The guest form uses its separate FEEDBACK_QR_ENABLED flag; leave it off for real guests until the privacy workflow is ready.

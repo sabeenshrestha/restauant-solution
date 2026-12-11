@@ -7,6 +7,13 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
+| FB-02 · Save case and notify | Ready for QA | Guest reference, venue inbox and notification retry passed with simulated delivery. | Configure a test sender and verify live delivery and retry; no pilot release. |
+
+## Feedback inbox verification
+
+The guest receives a stable case reference. Under **Management → Feedback inbox**, venue Managers and Super Admins can find cases, check notification status, and retry an eligible failure. Email sends only a reference and restricted link. FB-03 owns assignment and resolution; FB-04 owns guest contact access and erasure. Public feedback and the email worker remain off by default.
+
+Local review and QA covered atomic case and job creation, role and venue boundaries, failure without losing a case, duplicate prevention, and a safe stop when prior delivery cannot be established. Production-mode Chrome at phone width verified guest references, the Manager inbox and retry, and the Super Admin link. Fake sender only; no external email went out. Before sign-off, run GitHub Project checks and verify delivery to an approved test mailbox.
 
 ## Feedback QR verification
 
