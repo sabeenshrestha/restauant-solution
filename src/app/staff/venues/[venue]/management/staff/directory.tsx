@@ -11,6 +11,7 @@ type Member = {
   version: number;
   reviewEmail?: string;
   pendingReplacement?: boolean;
+  superseded?: boolean;
   needsReconciliation?: boolean;
   formerEmployee?: boolean;
 };
@@ -215,7 +216,7 @@ export default function Directory({
           <li key={member.staffId}>
             <strong>{member.displayLabel}</strong>
             <div>
-              {member.role} · {member.pendingReplacement ? 'Replacement invitation pending' : member.status}
+              {member.role} · {member.superseded ? 'Superseded invitation' : member.pendingReplacement ? 'Replacement invitation pending' : member.status}
             </div>
             {member.needsReconciliation && <p>Former employee unknown. Confirm the former employee in Edit access before reopening or claiming this invitation.</p>}
             {member.pendingReplacement && roles.includes(member.role) && (
@@ -234,7 +235,7 @@ export default function Directory({
                 Review returning employee or replacement
               </button>
             )}
-            {roles.includes(member.role) &&
+            {!member.superseded && roles.includes(member.role) &&
               (editing === member.staffId ? (
                 <form
                   aria-labelledby={`edit-label-${member.staffId}`}

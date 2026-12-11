@@ -340,6 +340,25 @@ test('venue administration on a MongoDB replica set', {
     await acceptInvitations(db,replacementIdentity);
     assert.equal((await staffVenueAccess(db,replacementIdentity,venueId)).role,'cook');
     assert.equal(await staffVenueAccess(db,manual,venueId),null);
+
+    // The second claim permanently closes the first invitation, even with a current version.
+    const stale = await members.findOne({publicId:confirmed.staffId});
+    assert.equal(stale.supersededBy.toHexString(),legacy._id.toHexString());
+    const assertClosed = async () => {
+      await assert.rejects(changeMember(db,manager,'pilot',confirmed.staffId,{active:true},stale.version),
+        error => error.status === 409 && /already claimed/.test(error.message));
+      const row = await members.findOne({_id:stale._id});
+      assert.equal(row.pending,false);
+      assert.equal(row.active,false);
+      assert.equal(row.version,stale.version);
+      const reassigned = {...replacementIdentity,subject:'later-email-owner'};
+      await acceptInvitations(db,reassigned);
+      assert.equal(await staffVenueAccess(db,reassigned,venueId),null);
+    };
+    await assertClosed();
+    // A claim made before this change only has its existing audit history.
+    await members.updateOne({_id:stale._id},{$unset:{supersededBy:''}});
+    await assertClosed();
   } finally {
     await db.dropDatabase();
     await client.close();

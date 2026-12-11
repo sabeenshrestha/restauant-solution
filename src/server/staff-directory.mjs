@@ -37,6 +37,27 @@ function formerStaffIds(row) {
   return row.replacementForStaffIds ?? (row.replacementForStaffId ? [row.replacementForStaffId] : []);
 }
 
+function invitationAddress(row) {
+  return { venueId: row.venueId, inviteIssuer: row.inviteIssuer, inviteEmail: row.inviteEmail };
+}
+
+// Claims made before supersession was recorded still have an acceptance audit event.
+async function historicallySuperseded(db, row, session) {
+  const events = db.collection('auditEvents');
+  const cancellation = await events.findOne({
+    venueId: row.venueId, resourceId: row._id, action: 'membership-updated',
+    'safeChange.after.unclaimed': true, 'safeChange.after.pending': false,
+  }, { session, sort: { at: 1 }, projection: { at: 1 } });
+  if (!cancellation) return false;
+  const claimed = await db.collection('memberships').distinct('_id', {
+    ...invitationAddress(row), replacement: true, pending: false, unclaimed: false,
+  }, { session });
+  return Boolean(await events.findOne({
+    venueId: row.venueId, resourceId: { $in: claimed }, action: 'invitation-accepted',
+    at: { $gte: cancellation.at },
+  }, { session, projection: { _id: 1 } }));
+}
+
 function membershipTarget(publicId) {
   return /^[a-f0-9]{24}$/.test(publicId)
     ? { staffId: new ObjectId(publicId), publicId: { $exists: false } } : { publicId };
@@ -56,7 +77,8 @@ function entry(row) {
     venueStaffRef: row._id.toHexString(),
     role: row.role,
     active: row.active,
-    ...(row.replacement && (row.pending || row.unclaimed) && !formerStaffIds(row).length ? { needsReconciliation: true } : {}),
+    ...(row.supersededBy ? { superseded: true } : {}),
+    ...(!row.supersededBy && row.replacement && (row.pending || row.unclaimed) && !formerStaffIds(row).length ? { needsReconciliation: true } : {}),
     ...(!row.active && !row.pending && !row.unclaimed ? { formerEmployee: true } : {}),
     ...(row.pending && row.replacement ? { pendingReplacement: true } : {}),
     ...(row.pending && row.returningStaffId ? { reviewEmail: row.inviteEmail } : {}),
@@ -344,6 +366,8 @@ export async function changeMember(
         pending: body.active && pending,
         unclaimed: pending,
       };
+      if (next.pending && (row.supersededBy || (row.unclaimed && await historicallySuperseded(db, row, session))))
+        fail(409, 'A replacement has already claimed this address. Create a fresh invitation.');
       if (body.formerStaffId !== undefined && !(row.replacement && next.pending && !formerStaffIds(row).length))
         fail(409, 'Only an unresolved replacement can be linked to a former employee.');
       if (row.replacement && next.pending) {
@@ -410,7 +434,8 @@ export async function acceptInvitations(db, identity) {
     await db.client.withSession((session) =>
       session.withTransaction(async () => {
         const row = await members.findOne({ _id, ...query }, { session });
-        if (!row || row.returningStaffId) return;
+        if (!row || row.returningStaffId || row.supersededBy) return;
+        if (row.unclaimed && await historicallySuperseded(db, row, session)) return;
         if (row.replacement) {
           const ids = formerStaffIds(row);
           if (!ids.length) return; // Historical invitations require a manager decision.
@@ -455,6 +480,11 @@ export async function acceptInvitations(db, identity) {
             },
             { session },
           );
+          if (row.replacement) {
+            await members.updateMany({
+              ...invitationAddress(row), unclaimed: true, pending: false, supersededBy: { $exists: false },
+            }, { $set: { supersededBy: row._id }, $inc: { version: 1 } }, { session });
+          }
         }
         await audit(
           db,
