@@ -7,6 +7,14 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
+| VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access and feedback QR events are visible in a scoped read-only history. | Add and verify price, cancellation and refund history when those workflows ship. |
+
+## Venue audit verification
+
+**Management → Audit history** lists the current venue’s settings, staff access and feedback QR events. Managers and Super Admins can filter by type and page through events. The view uses the recorded event role and a venue-scoped staff reference; it hides addresses, raw audit fields and QR codes. Apply the audit index migration to a test database before deployment.
+
+Local lint, TypeScript, the production build and all 32 tests passed, including the disposable MongoDB replica-set test for chronology with tied timestamps, role denial, venue isolation, read-only behavior and field allowlisting. Production-mode Chrome at phone width verified the settings and staff summaries, recorded actor and role, QR filter, paging and clearing the view after membership revocation. The test used synthetic identities. No push or deployment. Full acceptance remains open for price, cancellation and refund records.
+
 
 ## Feedback QR verification
 

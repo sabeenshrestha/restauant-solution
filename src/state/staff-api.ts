@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { AuditCategory, AuditPage } from './venue-audit-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
@@ -54,6 +55,12 @@ export const staffApi = createApi({
         headers: { 'If-Match': `"${version}"` },
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
+    }),
+    venueAudit: build.query<AuditPage, { venue: string; category: AuditCategory; cursor: string }>({
+      query: ({ venue, category, cursor }) => ({
+        url: `venues/${encodeURIComponent(venue)}/audit`, params: { category, cursor },
+      }),
+      keepUnusedDataFor: 0,
     }),
     issueFeedbackQr: build.mutation<{ image: string; version: number }, { venue: string; version: number }>({
       query: ({ venue, version }) => ({
