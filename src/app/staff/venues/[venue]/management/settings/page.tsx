@@ -14,7 +14,6 @@ export default async function SettingsPage({ params }: { params: Promise<{ venue
     <>
       <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>Back to management</Link>
       <h1>Venue settings</h1>
-      <p>{grant.name}</p>
       <VenueSettingsEditor venue={venue} editable={grant.role === 'super_admin'} />
     </>
   );

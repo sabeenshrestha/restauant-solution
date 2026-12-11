@@ -4,7 +4,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
-| VEN-01 · Configure venue | In progress | Save/reload, four staff roles, venue isolation and 26 automated tests passed locally. | Fix automatic refresh in Manager view; verify live Auth0 and feature-branch CI. |
+| VEN-01 · Configure venue | In QA | Save/reload, automatic Manager refresh, four staff roles, isolation and 27 automated tests passed locally. | Confirm hosted Auth0 acceptance in a test venue before operational sign-off. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 
 ## Venue configuration verification
@@ -13,9 +13,9 @@ VEN-01 implements the [S04 settings workflow](https://stitch.withgoogle.com/proj
 
 **Reviewed and tested:** `64be5f31a67b9eef39312e3299b6142b61b7cb58`. Lint, types, production build and signed-out smoke checks passed in the implementation pass. Follow-up QA passed all 26 automated tests, including both integration tests on a disposable MongoDB replica set. Local Chrome with synthetic staff sessions verified super-admin save/reload at mobile width, Manager read-only access, Cook and Runner destinations, two-venue isolation, staff-directory navigation, stale-write rejection and recovery, and audit records without the feedback address.
 
-**Review finding (Medium):** The read-only Manager view renders the initial form draft instead of the latest RTK Query response. After a super admin saves, the API returns updated settings when the Manager tab refetches, but the view still shows old values until **Refresh settings** is clicked. Render the fetched values directly for Manager while retaining an independent editable draft for Super Admin. Add a regression test for both behaviours.
+**Manager refresh regression fixed:** The read-only view now renders current query data and no longer shows a duplicate, older venue name. The Super Admin form retains unsaved edits and still rejects stale writes. The added React regression test failed on the prior implementation and passed with the fix. All 27 tests passed, including both MongoDB replica-set tests. A second Chrome walkthrough verified the Manager view updates on refetch and manual refresh still works, alongside the original save, role, venue-isolation, conflict and audit checks.
 
-**Sign-off pending:** Fix and retest Manager refresh, verify through live Auth0 in a disposable test environment, and verify feature-branch CI. No pilot data was used. This review did not change the application code or merge to `develop`.
+**Operational sign-off pending:** Verify the merged build with hosted Auth0 test accounts in a disposable venue. Local browser sessions were synthetic. No pilot data was used.
 
 ## Staff entry verification
 
@@ -53,5 +53,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features remain **1 of 35*
 
 ## Resume here
 
-1. Active feature: VEN-01, Configure venue. Fix and retest the stale Manager view, then verify live Auth0 acceptance with test accounts and CI on the feature branch. Do not use pilot data.
+1. Active feature: VEN-01, Configure venue. Verify hosted Auth0 acceptance with test accounts in a disposable venue before marking Done. Do not use pilot data.
 2. Use the configured destinations for VEN-03 table ordering QR codes. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.

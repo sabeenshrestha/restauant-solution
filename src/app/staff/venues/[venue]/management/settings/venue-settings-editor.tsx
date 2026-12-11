@@ -78,24 +78,26 @@ function SettingsForm({
     }
   }
 
+  // Read-only views have no draft to preserve when the settings query refetches.
+  const published = editable ? draft : editorState(initial);
   if (!editable) return (
     <div className="venue-settings">
       <p>View only. A super admin can change these settings.</p>
       <dl>
-        <dt>Venue name</dt><dd>{draft.name || 'Not configured'}</dd>
-        <dt>Time zone</dt><dd>{draft.timeZone}</dd>
-        <dt>Feedback email</dt><dd>{draft.feedbackRecipient || 'Not configured'}</dd>
+        <dt>Venue name</dt><dd>{published.name || 'Not configured'}</dd>
+        <dt>Time zone</dt><dd>{published.timeZone}</dd>
+        <dt>Feedback email</dt><dd>{published.feedbackRecipient || 'Not configured'}</dd>
       </dl>
       <h2>Service hours</h2>
-      {draft.serviceHours.length ? <ul>{draft.serviceHours.map(row => <li key={row.key}>
+      {published.serviceHours.length ? <ul>{published.serviceHours.map(row => <li key={row.key}>
         {weekDays[row.day]}: {row.opensAt} to {row.closesAt}{row.closesAt < row.opensAt ? ' (next day)' : ''}
       </li>)}</ul> : <p>No service hours configured.</p>}
       <h2>Floors and tables</h2>
-      {draft.floors.length ? <ul>{draft.floors.map(floor => <li key={floor.id}>
-        {floor.name}: {draft.tables.filter(row => row.floorId === floor.id).map(row => row.label).join(', ') || 'No tables'}
+      {published.floors.length ? <ul>{published.floors.map(floor => <li key={floor.id}>
+        {floor.name}: {published.tables.filter(row => row.floorId === floor.id).map(row => row.label).join(', ') || 'No tables'}
       </li>)}</ul> : <p>No floors configured.</p>}
       <h2>Stations</h2>
-      {draft.stations.length ? <ul>{draft.stations.map(row => <li key={row.id}>
+      {published.stations.length ? <ul>{published.stations.map(row => <li key={row.id}>
         {row.name} ({row.type})
       </li>)}</ul> : <p>No stations configured.</p>}
       {status && <p role={status.kind === 'error' ? 'alert' : 'status'}>{status.text}</p>}
