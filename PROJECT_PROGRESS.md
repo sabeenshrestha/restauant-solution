@@ -4,7 +4,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
-| VEN-02 · Individual staff access | In progress | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
+| VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 
 ## Staff entry verification
 
@@ -38,7 +38,7 @@ Production release review remains open. The dependency audit reported seven advi
 
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.
 
-The scaffold is infrastructure. Completed Phase 1 PRD features remain **0 of 35**. Start the next feature branch from the latest `develop`.
+The scaffold is infrastructure. Completed Phase 1 PRD features remain **1 of 35**. Start the next feature branch from the latest `develop`.
 
 ## Resume here
 
