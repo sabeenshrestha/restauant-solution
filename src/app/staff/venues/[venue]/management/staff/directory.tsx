@@ -125,10 +125,10 @@ export default function Directory({
           }}
         >
           <label>
-            Email <input type="email" name="email" required maxLength={254} />
+            Email <input type="email" name="email" disabled={busy} required maxLength={254} />
           </label>
           <label>
-            Venue role <select name="role">{options}</select>
+            Venue role <select name="role" disabled={busy}>{options}</select>
           </label>
           <button type="submit" disabled={busy}>
             Create invitation

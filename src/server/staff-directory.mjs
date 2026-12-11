@@ -244,7 +244,7 @@ export async function inviteMember(db, identity, venue, body, key) {
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     fail(400, 'Enter a valid email address.');
   if (!key || key.length > 256) fail(400, 'An idempotency key is required.');
-  return db.client.withSession((session) =>
+  const result = await db.client.withSession((session) =>
     session.withTransaction(async () => {
       const actor = await authority(db, identity, venue, session);
       checkRole(actor, body.role);
@@ -282,7 +282,8 @@ export async function inviteMember(db, identity, venue, body, key) {
           checkRole(actor, pending.role);
           error.review = { id: pending.publicId, version: pending.version };
         }
-        throw error;
+        // Commit any historical repair before the caller receives the decision prompt.
+        return error;
       }
       if (pending && body.replacement && !body.review) fail(409, 'Refresh and review the pending invitation first.');
       if (pending && !(body.replacement && !pending.replacement && previous.length))
@@ -336,6 +337,8 @@ export async function inviteMember(db, identity, venue, body, key) {
       return outcome;
     }),
   );
+  if (result instanceof DirectoryError) throw result;
+  return result;
 }
 
 export async function changeMember(
