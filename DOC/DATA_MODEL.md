@@ -49,6 +49,10 @@ Field lists below are schema outlines. All mutable records include creation and 
 | operationKeys | scope, operation, key, requestDigest, resourceId, outcome | Scope idempotency to venue and caller or guest checkout context. Replay the prior outcome for the same request. Reject the same key with a changed payload. |
 | stationPresence | venueId, stationId, lastSeenAt | Upsert the latest heartbeat using server time. Derive stale status from lastSeenAt. |
 
+### Venue settings persistence (VEN-01)
+
+Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. New tables do not receive a QR token from this feature. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address.
+
 ## Index plan
 
 Create indexes using a reviewed deployment migration. Check existing records for duplicates before adding a unique index. Verify query plans against pilot-sized data before adding further indexes.

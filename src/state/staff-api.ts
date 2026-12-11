@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
   staffId: string;
@@ -41,8 +42,19 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory'],
+  tagTypes: ['Directory', 'VenueSettings'],
   endpoints: build => ({
+    venueSettings: build.query<VenueSettings, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/settings`,
+      providesTags: (_result, _error, venue) => [{ type: 'VenueSettings', id: venue }],
+    }),
+    saveVenueSettings: build.mutation<VenueSettings, { venue: string; version: number; body: VenueSettingsInput }>({
+      query: ({ venue, version, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/settings`, method: 'PUT', body,
+        headers: { 'If-Match': `"${version}"` },
+      }),
+      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
+    }),
     directory: build.query<Member[], string>({
       query: membersPath,
       providesTags: (_result, _error, venue) => [directoryTag(venue)],

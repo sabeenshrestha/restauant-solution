@@ -21,7 +21,7 @@ For each feature push, include the affected ID and update its row and the matchi
 
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
-| VEN-01 | Configure venue | A super admin configures service hours, floors, tables, kitchen/bar stations and one feedback email recipient. Staff at the pilot venue see the configured destinations. | Planned | — |
+| VEN-01 | Configure venue | A super admin configures service hours, floors, tables, kitchen/bar stations and one feedback email recipient. Staff at the pilot venue see the configured destinations. | In progress | — |
 | VEN-02 | Individual staff access | Cooks and runners use individual credentials and see their permitted workspace on a device. Managers see only authorised venues. Super admins manage venue access. | Done | — |
 | VEN-03 | Table ordering QR | Scanning the code for Upstairs Table 12 shows the correct venue, floor and table before checkout. The guest can browse without registering. | Planned | — |
 | VEN-04 | Transfer an order | A manager selects one order and corrects its destination. Kitchen, runner and manager views show the new table, the original table remains in history, and other orders at the old table stay there. | Planned | — |

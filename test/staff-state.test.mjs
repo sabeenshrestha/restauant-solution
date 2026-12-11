@@ -47,3 +47,50 @@ test('staff directory shares reads, refreshes the changed venue, and isolates st
   assert.equal(reads('pilot'), 3);
   assert.equal(reads('other'), 1);
 });
+
+
+test('venue settings send the current version, isolate the venue cache, and do not refresh over an unaccepted draft', async t => {
+  const identity = { issuer: 'test', subject: 'super-admin' };
+  const scope = staffScope(identity, 'pilot');
+  const store = makeStaffStore(scope);
+  const { venueSettings, saveVenueSettings } = staffApi.endpoints;
+  const requests = [];
+  let rejectSave = false;
+  const NativeRequest = globalThis.Request;
+  globalThis.Request = class extends NativeRequest {
+    constructor(input, init) {
+      super(typeof input === 'string' ? new URL(input, 'https://venue.test') : input, init);
+    }
+  };
+  t.after(() => {
+    globalThis.Request = NativeRequest;
+    store.dispatch(staffApi.util.resetApiState());
+  });
+  t.mock.method(globalThis, 'fetch', async request => {
+    requests.push(request);
+    if (request.method === 'PUT' && rejectSave)
+      return Response.json({ message: 'Version changed.' }, { status: 409 });
+    return Response.json({ version: 4 });
+  });
+  await Promise.all(['pilot', 'pilot', 'other'].map(venue => store.dispatch(venueSettings.initiate(venue)).unwrap()));
+  const reads = venue => requests.filter(req => req.method === 'GET' &&
+    new URL(req.url).pathname.endsWith(`/${venue}/settings`)).length;
+  const settle = () => Promise.all(store.dispatch(staffApi.util.getRunningQueriesThunk()));
+  assert.equal(reads('pilot'), 1);
+  const otherStore = makeStaffStore(staffScope({ ...identity, subject: 'different' }, 'pilot'));
+  assert.equal(venueSettings.select('pilot')(otherStore.getState()).isUninitialized, true);
+  const body = { name: 'Pilot', timeZone: 'Australia/Sydney' };
+  await store.dispatch(saveVenueSettings.initiate({ venue: 'pilot', version: 3, body })).unwrap();
+  await settle();
+  const request = requests.find(req => req.method === 'PUT');
+  assert.equal(request.headers.get('X-Staff-Scope'), scope);
+  assert.equal(request.headers.get('If-Match'), '"3"');
+  assert.equal(request.headers.get('Content-Type'), 'application/json');
+  assert.equal(reads('pilot'), 2);
+  assert.equal(reads('other'), 1);
+  rejectSave = true;
+  await assert.rejects(store.dispatch(saveVenueSettings.initiate({ venue: 'pilot', version: 3, body })).unwrap(),
+    { status: 409 });
+  await settle();
+  assert.equal(reads('pilot'), 2);
+});

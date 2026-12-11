@@ -4,7 +4,14 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
+| VEN-01 · Configure venue | In progress | Management settings editor, venue-scoped save and operational destinations on staff workspaces. | Verify the test venue in Chrome with super admin, manager, cook and runner accounts; confirm persistence and venue isolation. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
+
+## Venue configuration verification
+
+VEN-01 implements the [S04 settings workflow](https://stitch.withgoogle.com/projects/8063786424285650992): super admins can save venue identity, weekly service windows, floors, tables, kitchen/bar stations and one feedback recipient. Managers can review without editing. Cook, Runner and Management show role-appropriate destinations from the selected venue. Saving a stale version shows a conflict instead of overwriting newer settings.
+
+The feature branch passed lint, typecheck, the production build, and 24 local tests in an isolated copy. Two replica-set integration tests were skipped without a disposable MongoDB instance. Production smoke checks confirmed the settings page redirects signed-out staff and that anonymous GET and PUT return 401. **Authenticated QA is still pending:** in a disposable test venue, save a complete setup as Super Admin, reload and verify persistence, confirm Manager is read-only, and verify Cook/Runner destinations and isolation from a second venue. Then check a stale save and the audit event. Do not use pilot data or mark VEN-01 Done until these checks pass.
 
 ## Staff entry verification
 
@@ -42,5 +49,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features remain **1 of 35*
 
 ## Resume here
 
-1. Recommended next feature: VEN-01, Configure venue. Start with a super admin saving the pilot venue’s service hours, floors, tables, kitchen/bar stations and feedback email. Verify persistence and venue isolation through the staff UI.
+1. Active feature: VEN-01, Configure venue. Verify a super admin can save pilot settings and see them after reload, a manager has read-only access, and Cook and Runner see only the destinations relevant to their role and venue. Use a disposable test venue, not pilot data.
 2. Use the configured destinations for VEN-03 table ordering QR codes. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.
