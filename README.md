@@ -53,3 +53,7 @@ Run the staff index script after upgrading and before inviting a replacement at 
 ### Test-only feedback QR (FB-01)
 
 In a disposable test deployment, use the existing application HTTPS origin and MongoDB replica-set configuration. Apply the feedback indexes with node scripts/feedback-indexes.mjs and set FEEDBACK_QR_ENABLED=true only in that test deployment. Sign in as a Super Admin, open Management → Feedback QR code, download the PNG and scan it on a phone. Use synthetic submissions only; the feedback inbox, notifications and anonymisation are not released. Leave feedback intake disabled for public deployments. Do not log raw feedback-link paths or request bodies.
+
+### Reusable QA preview
+
+Use [the disposable QA preview](DOC/QA_PREVIEW.md) to test a committed branch with five synthetic staff roles, sample tables, and QR images. It leaves your checkout and existing database untouched.

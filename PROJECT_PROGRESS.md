@@ -70,6 +70,8 @@ Production release review remains open. The dependency audit reported seven advi
 
 ## Engineering baseline
 
+The [reusable QA preview](DOC/QA_PREVIEW.md) runs a committed revision against a fresh localhost MongoDB replica set and creates separate synthetic staff links and guest QR PNGs. Phone QA can use an explicitly selected HTTPS tunnel to the guest-only listener; it is never enabled automatically. This is shared test tooling, not a Phase 1 feature sign-off. Local QA built develop and feature/men-01-publish-menu, decoded both guest QR types, verified phone-width HTTPS feedback and menu browsing, confirmed scoped staff roles and guest-only access, and checked that shutdown removed the test database and artifacts. No external tunnel was opened.
+
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.
 
 The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Start the next feature branch from the latest `develop`.

@@ -12,7 +12,8 @@
     "start": "next start",
     "lint": "biome lint src test",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --test"
+    "test": "node --test",
+    "qa:preview": "node scripts/qa-preview.mjs"
   },
   "dependencies": {
     "@reduxjs/toolkit": "2.16.0",
