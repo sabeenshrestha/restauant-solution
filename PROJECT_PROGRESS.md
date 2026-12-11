@@ -6,7 +6,8 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 | --- | --- | --- | --- |
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
-| VEN-03 · Table ordering QR | Ready for QA | Super Admin can issue and replace a downloadable QR; guests see only the venue, floor and table. Replaced and retired codes stop working. | Verify on a physical phone in a deployed test venue; verify menu browsing after MEN-01. |
+| VEN-03 · Table ordering QR | Ready for QA | Super Admin can issue and replace a downloadable QR. Local Chrome verified the venue, floor, table and anonymous menu. Replaced and retired codes stop working. | Verify the QR and menu on a physical phone in a deployed test venue. |
+| MEN-01 · Publish the menu | Ready for QA | Managers and Super Admins publish categories, photos, prices, dietary and allergen labels, and venue-local time windows. Guests and assisting staff can browse the same published menu. | Deployed test venue walkthrough and PR checks; no pilot release. |
 
 ## Venue configuration verification
 
@@ -26,7 +27,15 @@ Open **Management → Table ordering QR codes** as a Super Admin, select a table
 
 Local QA on Node 24 passed lint, types, production build and all 29 tests, including the MongoDB-backed issuance/rotation and access test. An isolated Chrome walkthrough decoded the downloaded QR image, opened the correct table anonymously at mobile width, and verified that replaced and retired codes show the unavailable page. The test used synthetic staff sessions and a disposable MongoDB replica set, not pilot data.
 
-Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. Final browse acceptance waits for MEN-01. No deployment or pilot release was made.
+Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. Local guest browsing now passes with MEN-01. No deployment or pilot release was made.
+
+## Publish menu verification
+
+Under **Management → Publish menu**, add category names and dishes with AUD prices, descriptions, optional public HTTPS photo URLs, dietary labels and allergens. Categories can have weekly availability windows at the venue’s local time. Unpublished edits are not visible to diners. Manager and Super Admin can publish; Runner browses from Deliveries. Cook cannot open the staff browse view. Guests see the menu at the table’s QR link with no sign-in. Cart, modifiers, deals, sold-out controls and payment remain separate.
+
+Local lint, TypeScript, the production build and all 32 tests passed (including the disposable MongoDB replica-set tests). The publication tests cover invalid input, weekly windows including overnight and daylight saving, concurrent and stale revisions, venue boundaries, price audit history, and rotated and retired QR rejection. Isolated Chrome QA against the production build confirmed Manager publishing, anonymous browsing at 390 px with a loaded photo and no referrer, Runner browsing, a hidden out-of-window category, role restrictions, stale drafts preserved until reload and rotated QR rejection. Chrome used synthetic staff identities and a disposable database.
+
+Before sign-off: run GitHub checks on the PR, then use a Manager in a deployed test venue to publish a small sample menu. Scan the actual QR from a phone, confirm the table and menu with no sign-in, and verify the scheduled category and photos. This covers the remaining deployed acceptance for both MEN-01 and VEN-03. No deployment or pilot release was made.
 
 ## Staff entry verification
 
@@ -64,5 +73,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features: **2 of 35**. Sta
 
 ## Resume here
 
-1. Active feature: VEN-03. Run the physical-phone scan in a deployed test venue, then verify the browse acceptance after MEN-01.
+1. VEN-03 and MEN-01 are Ready for QA. Verify both together in a deployed test venue: publish a sample menu, then scan the QR on a physical phone.
 2. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.

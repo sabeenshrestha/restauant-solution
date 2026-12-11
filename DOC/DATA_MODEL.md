@@ -57,6 +57,10 @@ Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A 
 
 `diningTables.orderingTokenDigest` stores only the SHA-256 digest of a random 32-byte code. `orderingQrVersion` is independent of the table’s settings version. Issuance, replacement, permission checking and a token-free audit event are atomic. Only the current digest resolves, and only while the venue and table are active and the table has a valid floor. Table or floor renaming does not rotate the code. Deployment must apply a partial unique digest index; do not log raw table-code paths in production access logs.
 
+### Published menu persistence (MEN-01)
+
+The venue ObjectId is both the catalogue _id and its venueId, so the existing primary index enforces one catalogue per venue without a new migration. Publication validates a bounded catalogue (24 categories, 150 items), then checks the active membership, venue and expected revision in a transaction. It stores category time windows and allowlisted item fields, advances the revision and writes a menu-published audit event with price changes in cents. Photo URLs are stored, not files. Editor drafts remain in the browser and are never returned to the guest. The guest lookup resolves the active QR and menu in the same snapshot and filters categories using the venue’s configured local time zone. Modifiers, deals, sold-out actions and cart repricing are not part of this implementation.
+
 ## Index plan
 
 Create indexes using a reviewed deployment migration. Check existing records for duplicates before adding a unique index. Verify query plans against pilot-sized data before adding further indexes.

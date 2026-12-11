@@ -30,7 +30,7 @@ For each feature push, include the affected ID and update its row and the matchi
 
 **VEN-01 signed off on 11 December 2026.** Live Auth0-backed QA passed in a disposable venue at `1b0f1bf`: save and reload, Manager read-only access and tab-return refresh, Cook and Runner destinations, venue isolation, stale-save protection and audit logging. The follow-up merged into `develop` at `7729866` in [PR #16](https://github.com/sabeenshrestha/restauant-solution/pull/16), and [GitHub checks passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48709228038). This is feature sign-off, not pilot release. See the [QA evidence](../PROJECT_PROGRESS.md#venue-configuration-verification).
 
-**VEN-03 implementation boundary.** The first milestone covers issuing, downloading and scanning a table QR, showing the right venue, floor and table without a sign-in, and rejecting replaced or retired codes. The browse portion of VEN-03 is verified once MEN-01 supplies a published menu. Guest checkout and payments remain separate. See the [QR QA checklist](../PROJECT_PROGRESS.md#table-ordering-qr-verification).
+**VEN-03 implementation boundary.** The first milestone covers issuing, downloading and scanning a table QR, showing the right venue, floor and table without a sign-in, and rejecting replaced or retired codes. MEN-01 supplies the published menu, and anonymous QR browsing has passed local Chrome QA. A physical-phone scan in the deployed test venue remains open. Guest checkout and payments remain separate. See the [QR QA checklist](../PROJECT_PROGRESS.md#table-ordering-qr-verification).
 
 **Permissions.** The pilot roles are super admin, venue manager, cook and runner. Manager permissions include table transfers, assignments, cancellations, refunds, pausing orders and managing feedback. A super admin has managerial access for authorised venues. Expediter is a kitchen responsibility with a whole-order view. Guests access only their own orders. Staff-assisted submission uses an authorised staff login.
 
@@ -38,7 +38,7 @@ For each feature push, include the affected ID and update its row and the matchi
 
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
-| MEN-01 | Publish the menu | Guests and assisting staff can browse categories, photos, descriptions, prices, dietary and allergen information. A timed menu is offered during its configured availability window. | Planned | — |
+| MEN-01 | Publish the menu | Guests and assisting staff can browse categories, photos, descriptions, prices, dietary and allergen information. A timed menu is offered during its configured availability window. | Ready for QA | — |
 | MEN-02 | Configure choices and deals | A guest selects size, required choices, extras and quantities. Missing required choices prevent checkout. A deal displays its contents and price and retains each component’s preparation station. | Planned | — |
 | MEN-03 | Change availability and price | Marking an item or modifier sold out updates both ordering paths. A changed price or sold-out choice in a cart is identified before payment. The rest of the cart is preserved and the guest confirms the revised total. | Planned | — |
 

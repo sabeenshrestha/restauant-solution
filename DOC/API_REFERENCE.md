@@ -124,7 +124,7 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 
 ### Table QR implementation (VEN-03)
 
-The printed QR opens `/t/{tableToken}` on the configured application origin. The guest can confirm the venue, floor and table without signing in. The resolver returns only `venueId`, `venueName`, `floorName`, `tableId` and `tableLabel`. Unknown, replaced and retired codes return 404 with the same unavailable message. This is a destination locator, not an order or account credential. Menu browsing is implemented under MEN-01.
+The printed QR opens `/t/{tableToken}` on the configured application origin. The guest can confirm the venue, floor and table without signing in. The resolver returns only `venueId`, `venueName`, `floorName`, `tableId` and `tableLabel`. Unknown, replaced and retired codes return 404 with the same unavailable message. This is a destination locator, not an order or account credential. For menu browsing, see the MEN-01 section below.
 
 `POST /venues/{venueId}/tables/{tableId}/qr` is a same-origin operation for an active Super Admin of that venue. Use the quoted QR revision in `If-Match` (0 before issuance); stale requests return 409. On success it returns 201 with the application URL, the PNG as a data URL, and the new version. Save the PNG when issued. Replacement revokes the previous code, and member access is not broadened. Guest resolution and issuance responses are not cached.
 
@@ -189,6 +189,14 @@ Staff invitations create an inactive, pending venue entry. Share the staff sign-
 | `GET /venues/{venueId}/feedback` | `listFeedback` | manager or super admin | 200 | — | FB-02, FB-03, FB-04 |
 | `PATCH /venues/{venueId}/feedback/{reference}` | `updateFeedbackCase` | manager or super admin | 200 | — | FB-03, FB-04 |
 | `POST /venues/{venueId}/feedback/{reference}/notification-retries` | `retryNotification` | manager or super admin | 202 | Yes | FB-02 |
+
+### Published menu (MEN-01)
+
+- **GET /venues/{venueId}/menu** loads the editor for an active Manager or Super Admin of that venue. It returns {revision, timeZone, categories, items}; revision 0 indicates no published menu.
+- **PUT /venues/{venueId}/menu** publishes a full catalogue in one write. Use the same-origin staff session, JSON and a quoted revision in If-Match (for example, "0" for the first publication). The request contains categories and items. A stale revision returns 409 without changing the published menu. A successful response is the normalized editor representation at the new revision.
+- **Categories** contain id, name and optional windows. Each window contains days (Mon–Sun, abbreviated), start and end (HH:MM, venue local time). Without windows the category is always visible. A window includes its start but not its end. A window that ends before it starts continues into the next day.
+- **Items** include id, categoryId, name and priceCents, plus optional description, photoUrl, dietary and allergens. Prices are integer AUD cents; dietary and allergen values are arrays of labels. Only use public HTTPS image URLs; the diner’s browser loads them directly without a referrer. MEN-02 and MEN-03 add modifiers, deals and sold-out handling separately.
+- **GET /tables/{tableToken}/menu** anonymously returns {revision, currency, categories, items} for a valid current table code. Unpublished menus return revision 0 and empty lists. Outside their time windows, categories and their items are omitted. Replaced, retired and unknown codes return 404. Both reads are no-store; the guest response is also noindex and no-referrer. The guest page and authorised staff browse view both use the same availability rules.
 
 ## Handling errors
 
