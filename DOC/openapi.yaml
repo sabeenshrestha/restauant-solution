@@ -2717,6 +2717,9 @@ components:
         formerEmployee:
           type: boolean
           description: This inactive membership is bound to a staff identity.
+        superseded:
+          type: boolean
+          description: A claimed replacement permanently closed this invitation.
         pendingReplacement:
           type: boolean
           description: A confirmed replacement invitation is outstanding and may be cancelled by an authorised administrator.

@@ -340,6 +340,43 @@ test('venue administration on a MongoDB replica set', {
     await acceptInvitations(db,replacementIdentity);
     assert.equal((await staffVenueAccess(db,replacementIdentity,venueId)).role,'cook');
     assert.equal(await staffVenueAccess(db,manual,venueId),null);
+
+    // The second claim permanently closes the first invitation, even with a current version.
+    const stale = await members.findOne({publicId:confirmed.staffId});
+    assert.equal(stale.supersededBy.toHexString(),legacy._id.toHexString());
+    const assertClosed = async () => {
+      await assert.rejects(changeMember(db,manager,'pilot',confirmed.staffId,{active:true},stale.version),
+        error => error.status === 409 && /already claimed/.test(error.message));
+      const row = await members.findOne({_id:stale._id});
+      assert.equal(row.pending,false);
+      assert.equal(row.active,false);
+      assert.equal(row.version,stale.version);
+      const reassigned = {...replacementIdentity,subject:'later-email-owner'};
+      await acceptInvitations(db,reassigned);
+      assert.equal(await staffVenueAccess(db,reassigned,venueId),null);
+    };
+    await assertClosed();
+    // A claim made before this change only has its existing audit history.
+    await members.updateOne({_id:stale._id},{$unset:{supersededBy:''}});
+    await assertClosed();
+
+    // Exercise both invitations through the manager-facing service on a reused address.
+    const joined = await members.findOne({_id:legacy._id});
+    await changeMember(db,manager,'pilot',joined.publicId,{active:false},joined.version);
+    const offer = {...address,replacement:true};
+    const first = await inviteMember(db,manager,'pilot',offer,'first-offer');
+    await changeMember(db,manager,'pilot',first.staffId,{active:false},first.version);
+    const second = await inviteMember(db,manager,'pilot',offer,'second-offer');
+    const newCook = {...replacementIdentity,subject:'second-offer-cook'};
+    await acceptInvitations(db,newCook);
+    assert.equal((await staffVenueAccess(db,newCook,venueId)).role,'cook');
+    const directory = await listDirectory(db,manager,'pilot');
+    const closed = directory.find(row=>row.staffId===first.staffId);
+    assert.equal(closed.superseded,true);
+    assert.equal(directory.find(row=>row.staffId===second.staffId).active,true);
+    await assert.rejects(changeMember(db,manager,'pilot',first.staffId,{active:true},closed.version),
+      error=>error.status===409 && /already claimed/.test(error.message));
+    assert.equal(await members.countDocuments({publicId:first.staffId,active:false,pending:false}),1);
   } finally {
     await db.dropDatabase();
     await client.close();
