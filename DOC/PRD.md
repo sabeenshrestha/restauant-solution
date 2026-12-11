@@ -32,7 +32,7 @@ For each feature push, include the affected ID and update its row and the matchi
 
 **Permissions.** The pilot roles are super admin, venue manager, cook and runner. Manager permissions include table transfers, assignments, cancellations, refunds, pausing orders and managing feedback. A super admin has managerial access for authorised venues. Expediter is a kitchen responsibility with a whole-order view. Guests access only their own orders. Staff-assisted submission uses an authorised staff login.
 
-**VEN-05 implementation boundary.** Venue Managers and Super Admins have a read-only history for existing venue settings, staff access and feedback QR actions. It shows the actor, role at the time, event time and selected changes without exposing raw audit records. Price, cancellation and refund events will be added once those workflows ship; full sign-off remains open.
+**VEN-05 implementation boundary.** Venue Managers and Super Admins have a read-only history for existing venue settings, staff access and feedback QR actions. It shows the actor, role at the time, event time and selected changes without exposing raw audit records. The read-only slice merged into develop in [PR #18](https://github.com/sabeenshrestha/restauant-solution/pull/18). Price, cancellation and refund events will be added once those workflows ship; full sign-off remains open.
 
 ## 2. Menu and availability
 
