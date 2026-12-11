@@ -303,6 +303,43 @@ test('venue administration on a MongoDB replica set', {
     await changeMember(db,secondManager,'pilot',confirmed.staffId,{active:false},confirmed.version);
     await changeMember(db,manager,'pilot',former,{active:true},2);
     assert.equal((await staffVenueAccess(db,manual,venueId)).role,'cook');
+
+    // Cancelling a replacement and then restoring the former account must close the opposite path.
+    const cancelledVersion = confirmed.version + 1;
+    await assert.rejects(changeMember(db,secondManager,'pilot',confirmed.staffId,{active:true},cancelledVersion),
+      error => error.status === 409 && /must be inactive/.test(error.message));
+    assert.equal(await members.countDocuments({publicId:confirmed.staffId,pending:true}),0);
+    const inactiveAgain = await changeMember(db,manager,'pilot',former,{active:false},3);
+    const concurrent = await Promise.allSettled([
+      changeMember(db,manager,'pilot',former,{active:true},inactiveAgain.version),
+      changeMember(db,secondManager,'pilot',confirmed.staffId,{active:true},cancelledVersion),
+    ]);
+    assert.equal(concurrent.filter(result=>result.status==='fulfilled').length,1);
+    assert.equal(concurrent.find(result=>result.status==='rejected').reason.status,409);
+    const reopened = await members.findOne({publicId:confirmed.staffId});
+    if (reopened.pending) await changeMember(db,manager,'pilot',confirmed.staffId,{active:false},reopened.version);
+    const manualRow = await members.findOne({venueId,staffId:staff._id});
+    if (manualRow.active) await changeMember(db,manager,'pilot',former,{active:false},manualRow.version);
+
+    // PR #7 confirmation removed returningStaffId and wrote no durable predecessor link.
+    const legacy = { _id: new ObjectId(), publicId: 'pr7-confirmed', venueId,
+      staffId: new ObjectId(), inviteIssuer:'test', inviteEmail:address.email, role:'cook',
+      active:false, pending:true, replacement:true, version:3 };
+    await members.insertOne(legacy);
+    const blocked = (await listDirectory(db,manager,'pilot')).find(row=>row.staffId===legacy.publicId);
+    assert.equal(blocked.needsReconciliation,true);
+    const currentFormer = await members.findOne({venueId,staffId:staff._id});
+    await assert.rejects(changeMember(db,manager,'pilot',former,{active:true},currentFormer.version),
+      error=>error.status===409 && /unlinked replacement/.test(error.message));
+    const replacementIdentity = {...manual, subject:'pr7-new-hire', verifiedEmail:address.email};
+    await acceptInvitations(db,replacementIdentity);
+    assert.equal(await staffVenueAccess(db,replacementIdentity,venueId),null);
+    await assert.rejects(changeMember(db,manager,'pilot',legacy.publicId,{active:true},3),{status:409});
+    await changeMember(db,manager,'pilot',legacy.publicId,{active:true,formerStaffId:former},3);
+    await assert.rejects(changeMember(db,secondManager,'pilot',former,{active:true},currentFormer.version),{status:409});
+    await acceptInvitations(db,replacementIdentity);
+    assert.equal((await staffVenueAccess(db,replacementIdentity,venueId)).role,'cook');
+    assert.equal(await staffVenueAccess(db,manual,venueId),null);
   } finally {
     await db.dropDatabase();
     await client.close();

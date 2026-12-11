@@ -33,12 +33,31 @@ function validate(body, allowed) {
     fail(400, 'Invalid membership details.');
 }
 
+function formerStaffIds(row) {
+  return row.replacementForStaffIds ?? (row.replacementForStaffId ? [row.replacementForStaffId] : []);
+}
+
+function membershipTarget(publicId) {
+  return /^[a-f0-9]{24}$/.test(publicId)
+    ? { staffId: new ObjectId(publicId), publicId: { $exists: false } } : { publicId };
+}
+
+// Updating the former memberships serializes this decision with concurrent reactivation.
+async function lockInactiveFormerStaff(members, venueId, ids, session) {
+  const result = await members.updateMany({
+    venueId, staffId: { $in: ids }, active: false, pending: { $ne: true }, unclaimed: { $ne: true },
+  }, { $inc: { administrationSequence: 1 } }, { session });
+  if (result.matchedCount !== ids.length) fail(409, 'The former employee must be inactive before the replacement invitation can be opened.');
+}
+
 function entry(row) {
   return {
     staffId: row.publicId ?? row.staffId.toHexString(),
     venueStaffRef: row._id.toHexString(),
     role: row.role,
     active: row.active,
+    ...(row.replacement && (row.pending || row.unclaimed) && !formerStaffIds(row).length ? { needsReconciliation: true } : {}),
+    ...(!row.active && !row.pending && !row.unclaimed ? { formerEmployee: true } : {}),
     ...(row.pending && row.replacement ? { pendingReplacement: true } : {}),
     ...(row.pending && row.returningStaffId ? { reviewEmail: row.inviteEmail } : {}),
     status: row.pending ? 'Invited' : row.active ? 'Active' : 'Inactive',
@@ -238,12 +257,12 @@ export async function inviteMember(db, identity, venue, body, key) {
         replacement: body.replacement === true,
         version: 1,
       };
-      if (pending?.returningStaffId) row.replacementForStaffId = pending.returningStaffId;
+      if (body.replacement) row.replacementForStaffIds = previous.map(member => member.staffId);
       delete row.returningStaffId;
       try {
         if (pending) {
           await members.updateOne({ _id: pending._id }, {
-            $set: { replacement: true, role: row.role, version: row.version, ...(row.replacementForStaffId ? {replacementForStaffId: row.replacementForStaffId} : {}) },
+            $set: { replacement: true, role: row.role, version: row.version, replacementForStaffIds: row.replacementForStaffIds },
             $unset: { returningStaffId: '' },
           }, { session });
         } else await members.insertOne(row, { session });
@@ -279,7 +298,8 @@ export async function changeMember(
   body,
   version,
 ) {
-  validate(body, ['active', 'role', 'review']);
+  validate(body, ['active', 'role', 'review', 'formerStaffId']);
+  if (body.formerStaffId !== undefined && (typeof body.formerStaffId !== 'string' || !body.formerStaffId)) fail(400, 'Invalid former employee reference.');
   if (body.review !== undefined) validateReview(body.review);
   if (typeof body.active !== 'boolean')
     fail(400, 'An active status is required.');
@@ -287,9 +307,7 @@ export async function changeMember(
     session.withTransaction(async () => {
       const actor = await authority(db, identity, venue, session);
       const members = db.collection('memberships');
-      const target = /^[a-f0-9]{24}$/.test(publicStaffId)
-        ? { staffId: new ObjectId(publicStaffId), publicId: { $exists: false } }
-        : { publicId: publicStaffId };
+      const target = membershipTarget(publicStaffId);
       const row = await members.findOne(
         { venueId: actor.venueId, ...target },
         { session },
@@ -310,10 +328,13 @@ export async function changeMember(
           fail(409, 'The reactivation choices changed. Refresh the directory.');
       }
       if (!row.active && body.active && !row.pending && !row.unclaimed) {
-        const matches = [{ replacementForStaffId: row.staffId }];
-        if (row.inviteEmail) matches.push({ inviteEmail: row.inviteEmail, inviteIssuer: row.inviteIssuer });
-        if (await members.findOne({ venueId: actor.venueId, replacement: true, pending: true, $or: matches }, { session }))
-          fail(409, replacementPending);
+        const matches = [{ replacementForStaffId: row.staffId }, { replacementForStaffIds: row.staffId }];
+        if (row.inviteEmail) matches.push({ inviteEmail: row.inviteEmail, inviteIssuer: row.inviteIssuer, replacementForStaffIds: { $exists: false } });
+        const outstanding = { venueId: actor.venueId, replacement: true, pending: true };
+        if (await members.findOne({ ...outstanding, $or: matches }, { session })) fail(409, replacementPending);
+        if (await members.findOne({ ...outstanding, inviteIssuer: identity.issuer,
+          replacementForStaffId: null, replacementForStaffIds: null }, { session }))
+          fail(409, 'Reconcile or cancel the unlinked replacement invitation at this venue before reactivating staff.');
       }
       // Unclaimed accounts can only return to the invitation state.
       const pending = row.unclaimed === true || row.pending === true;
@@ -323,6 +344,21 @@ export async function changeMember(
         pending: body.active && pending,
         unclaimed: pending,
       };
+      if (body.formerStaffId !== undefined && !(row.replacement && next.pending && !formerStaffIds(row).length))
+        fail(409, 'Only an unresolved replacement can be linked to a former employee.');
+      if (row.replacement && next.pending) {
+        let ids = formerStaffIds(row);
+        if (!ids.length) {
+          if (!body.formerStaffId || version === null) fail(409, 'Select and confirm the former employee or cancel the unlinked replacement.');
+          const former = await members.findOne({ venueId: actor.venueId, ...membershipTarget(body.formerStaffId),
+            active: false, pending: { $ne: true }, unclaimed: { $ne: true } }, { session });
+          if (!former) fail(409, 'Select an inactive employee of this venue.');
+          checkRole(actor, former.role);
+          ids = [former.staffId];
+          next.replacementForStaffIds = ids;
+        }
+        await lockInactiveFormerStaff(members, actor.venueId, ids, session);
+      }
       try {
         await members.updateOne(
           { _id: row._id },
@@ -375,6 +411,14 @@ export async function acceptInvitations(db, identity) {
       session.withTransaction(async () => {
         const row = await members.findOne({ _id, ...query }, { session });
         if (!row || row.returningStaffId) return;
+        if (row.replacement) {
+          const ids = formerStaffIds(row);
+          if (!ids.length) return; // Historical invitations require a manager decision.
+          const inactive = await members.countDocuments({
+            venueId: row.venueId, staffId: { $in: ids }, active: false, pending: { $ne: true }, unclaimed: { $ne: true },
+          }, { session });
+          if (inactive !== ids.length) return;
+        }
         const staff = await db.collection('staffIdentities').findOneAndUpdate(
           {
             identityIssuer: identity.issuer,

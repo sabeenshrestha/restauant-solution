@@ -1188,6 +1188,9 @@ paths:
               type: object
               properties:
                 review: {$ref: '#/components/schemas/InvitationReview'}
+                formerStaffId:
+                  type: string
+                  description: Explicitly identify an inactive former employee when reconciling an unlinked replacement. Requires If-Match.
                 active:
                   type: boolean
                 role:
@@ -2708,6 +2711,12 @@ components:
           enum: [Invited, Active, Inactive]
         name:
           type: string
+        needsReconciliation:
+          type: boolean
+          description: A legacy replacement requires manual identification of the former employee.
+        formerEmployee:
+          type: boolean
+          description: This inactive membership is bound to a staff identity.
         pendingReplacement:
           type: boolean
           description: A confirmed replacement invitation is outstanding and may be cancelled by an authorised administrator.
