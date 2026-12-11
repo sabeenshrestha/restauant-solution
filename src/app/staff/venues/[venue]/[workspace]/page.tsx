@@ -26,6 +26,7 @@ export default async function Workspace({
       {workspace === 'management' && <nav aria-label="Venue management">
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/staff`}>Staff directory</Link></div>
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/settings`}>Venue settings</Link></div>
+        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/ordering`}>Ordering controls</Link></div>
       </nav>}
       {workspace !== 'runner' && (
         <section aria-label="Preparation stations">

@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { OrderingControl } from './ordering-control-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
@@ -42,8 +43,19 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings'],
+  tagTypes: ['Directory', 'VenueSettings', 'OrderingControl'],
   endpoints: build => ({
+    orderingControl: build.query<OrderingControl, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/ordering`,
+      providesTags: (_result, _error, venue) => [{ type: 'OrderingControl', id: venue }],
+    }),
+    updateOrderingControl: build.mutation<OrderingControl, { venue: string; paused: boolean; version: number }>({
+      query: ({ venue, paused, version }) => ({
+        url: `venues/${encodeURIComponent(venue)}/ordering`, method: 'PUT', body: { paused },
+        headers: { 'If-Match': `"${version}"` },
+      }),
+      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'OrderingControl', id: venue }] : [],
+    }),
     venueSettings: build.query<VenueSettings, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/settings`,
       providesTags: (_result, _error, venue) => [{ type: 'VenueSettings', id: venue }],

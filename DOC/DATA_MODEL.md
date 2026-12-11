@@ -53,6 +53,10 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. New tables do not receive a QR token from this feature. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address.
 
+### Venue ordering availability (VEN-06)
+
+orderingPaused defaults to false and orderingPauseVersion defaults to 0. Ordering controls update those fields independently of settingsVersion. A state change checks the active membership and venue, updates the flag and writes an actor-attributed audit event atomically. No migration is required. The derived availability combines the manual flag with weekly service windows in the venue time zone, with absent or invalid hours treated as closed. Paid orders, ticket state and receipt grants are not mutated. Checkout should evaluate the same rule against current venue state inside order admission and protect against concurrent pause and settings changes; do not use the management screen’s cached state to admit orders.
+
 ## Index plan
 
 Create indexes using a reviewed deployment migration. Check existing records for duplicates before adding a unique index. Verify query plans against pilot-sized data before adding further indexes.

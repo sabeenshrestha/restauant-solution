@@ -53,3 +53,8 @@ jobs:
             code=$(curl --silent --request "$method" --output "$RUNNER_TEMP/settings.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/settings)
             test "$code" = 401
           done
+
+          for method in GET PUT; do
+            code=$(curl --silent --request "$method" --output "$RUNNER_TEMP/ordering.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/ordering)
+            test "$code" = 401
+          done

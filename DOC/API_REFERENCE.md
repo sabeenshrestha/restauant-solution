@@ -150,6 +150,12 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 
 If an invitation matches a previously claimed, inactive venue membership, POST returns 409 (`return_or_replacement`) with the eligible records. To approve a returning employee, PATCH the selected membership using its version. To invite a different account, POST with `replacement: true` and a new idempotency key. For a held invitation, GET `/venues/{venueId}/members/{staffId}/review?version=N` and pass the returned `review` reference on the decision. A cancelled or changed invitation returns 409. A confirmed replacement must be cancelled before reactivation. Reopening requires the linked former employees to be inactive. Claiming a replacement permanently closes cancelled invitations for the same venue, issuer and email. For an unlinked legacy replacement, cancel the invitation or select an inactive former employee in Edit access and submit its staffId as formerStaffId with the invitation version. Claims and same-venue, same-issuer reactivation are held until reconciliation or cancellation. A legacy invitation that first encounters a returning account at sign-in flags the directory row for this decision.
 
+### Ordering control implementation (VEN-06)
+
+GET /venues/{venueId}/ordering reports paused, service, acceptingNewOrders, timeZone and version to a Manager or Super Admin of that venue. Service is open, outside_hours or hours_unavailable. The latter covers missing or invalid hours and prevents ordering. Weekly hours use the venue-local clock and may span midnight. Responses are private and no-store.
+
+The same roles can PUT /venues/{venueId}/ordering from the configured origin with JSON containing only paused (boolean) and a quoted version in If-Match. A stale write returns 409. An unchanged command does not advance the version or generate another audit event. Resuming removes only the manual pause, not the hours requirement. Guest/assisted checkout, payment and kitchen enforcement are not part of this endpoint.
+
 ### Venue settings implementation (VEN-01)
 
 The management UI reads `GET /venues/{venueId}/settings` with a staff session. It returns `name`, `timeZone`, `serviceHours`, `floors`, `tables`, `stations`, `feedbackRecipient`, and `version`. A super admin sends the same settings fields, without `version`, in a same-origin JSON PUT and passes the quoted latest version via `If-Match`. A stale version returns 409; load the latest settings before retrying. A manager can read settings but cannot save them.
