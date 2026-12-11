@@ -22,6 +22,8 @@ Directory rows and edit forms distinguish repeated display names (including coll
 
 Directory regression coverage includes two unnamed cooks, consistent names in list and update responses, and a replacement claiming a reused email while the former employee stays inactive. Apply the staff index migration to each deployed database before testing email reuse.
 
+The staff directory uses a venue- and identity-scoped Redux Toolkit store. RTK Query loads the directory and invitation reviews, submits membership changes, and refreshes the affected directory after saves or conflicts. Order drafts, queue filters and durable offline replay belong to the upcoming ordering and queue features.
+
 ## Engineering baseline
 
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.

@@ -5,8 +5,6 @@ import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 import { workspaceVenue } from '../../../../../../server/staff-access.mjs';
 import {
   assignableRoles,
-  directoryDisplayMembers,
-  listDirectory,
 } from '../../../../../../server/staff-directory.mjs';
 import Directory from './directory';
 
@@ -20,7 +18,6 @@ export default async function StaffDirectory({
   const db = await staffDatabase();
   const grant = await workspaceVenue(db, identity, venue, 'management');
   if (!grant) notFound();
-  const members = await listDirectory(db, identity, venue);
   return (
     <>
       <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>
@@ -30,7 +27,6 @@ export default async function StaffDirectory({
       <p>{grant.name}</p>
       <Directory
         venue={venue}
-        members={directoryDisplayMembers(members)}
         roles={assignableRoles(grant.role)}
       />
     </>

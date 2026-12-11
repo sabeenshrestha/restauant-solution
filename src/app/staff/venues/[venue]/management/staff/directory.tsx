@@ -1,36 +1,30 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { staffApi, type Candidate, type Member, type Review } from '../../../../../../state/staff-api';
 
-type Member = {
-  staffId: string;
-  role: string;
-  status: string;
-  displayLabel: string;
-  version: number;
-  reviewEmail?: string;
-  pendingReplacement?: boolean;
-  superseded?: boolean;
-  needsReconciliation?: boolean;
-  formerEmployee?: boolean;
-};
-type Review = { id: string; version: number };
-type Candidate = Member & { name: string; venueStaffRef: string };
+type DirectoryError = { message?: string; code?: string; returningMembers?: Candidate[]; review?: Review };
+function errorDetails(error: unknown): DirectoryError & { status?: unknown } {
+  if (!error || typeof error !== 'object' || !('status' in error)) return {};
+  const data = 'data' in error && error.data && typeof error.data === 'object' ? error.data as DirectoryError : {};
+  return { status: error.status, ...data };
+}
 function candidates(rows: Candidate[]) {
   return rows.map(row => ({ ...row, displayLabel: `${row.name} · Venue staff ref ${row.venueStaffRef}` }));
 }
 
 export default function Directory({
   venue,
-  members,
   roles,
 }: {
   venue: string;
-  members: Member[];
   roles: string[];
 }) {
-  const router = useRouter();
+  const { currentData: members, error, refetch } = staffApi.useDirectoryQuery(venue, { refetchOnMountOrArgChange: true });
+  const [reviewInvitation, reviewState] = staffApi.useLazyInvitationReviewQuery();
+  const [inviteMember, inviteState] = staffApi.useInviteMemberMutation();
+  const [changeMember, changeState] = staffApi.useChangeMemberMutation();
+  const busy = reviewState.isFetching || inviteState.isLoading || changeState.isLoading;
   const [message, setMessage] = useState('');
   const [choice, setChoice] = useState<{
     email: string;
@@ -38,28 +32,18 @@ export default function Directory({
     candidates: Member[];
     review?: Review;
   } | null>(null);
-  const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const retry = useRef({ payload: '', key: '' });
-  const base = `/api/v1/venues/${encodeURIComponent(venue)}/members`;
   async function loadReview(member: Member) {
-    setBusy(true);
     setChoice(null);
     setMessage('');
     try {
-      const response = await fetch(`${base}/${encodeURIComponent(member.staffId)}/review?version=${member.version}`, { cache: 'no-store' });
-      const result = await response.json();
-      if (!response.ok) {
-        setMessage(result.message || 'Could not load the invitation.');
-        router.refresh();
-        return;
-      }
+      const result = await reviewInvitation({ venue, staffId: member.staffId, version: member.version }).unwrap();
       setChoice({ email: result.email, role: result.role, review: result.review, candidates: candidates(result.returningMembers) });
-    } catch {
-      setMessage('Could not load the invitation. Try again.');
-    } finally {
-      setBusy(false);
+    } catch (error) {
+      setMessage(errorDetails(error).message || 'Could not load the invitation. Try again.');
+      void refetch();
     }
   }
   async function submit(
@@ -87,42 +71,12 @@ export default function Directory({
       )
     )
       return;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (member) headers['If-Match'] = `"${member.version}"`;
-    else {
-      if (retry.current.payload !== payload)
-        retry.current = { payload, key: crypto.randomUUID() };
-      headers['Idempotency-Key'] = retry.current.key;
-    }
-    setBusy(true);
+    if (!member && retry.current.payload !== payload)
+      retry.current = { payload, key: crypto.randomUUID() };
     setMessage('');
     try {
-      const response = await fetch(
-        member ? `${base}/${encodeURIComponent(member.staffId)}` : base,
-        { method: member ? 'PATCH' : 'POST', headers, body: payload },
-      );
-      const result = await response.json();
-      if (!response.ok) {
-        if (result.code === 'return_or_replacement') {
-          setChoice({
-            email: String(fields.get('email')),
-            role: String(fields.get('role')),
-            candidates: candidates(result.returningMembers),
-            review: result.review,
-          });
-          setMessage(result.message);
-          return;
-        }
-        setMessage(result.message || 'Unable to save the change.');
-        if (response.status === 409) {
-          setChoice(null);
-          setEditing(null);
-          router.refresh();
-        }
-        return;
-      }
+      if (member) await changeMember({ venue, staffId: member.staffId, version: member.version, payload }).unwrap();
+      else await inviteMember({ venue, payload, key: retry.current.key }).unwrap();
       setMessage(
         member
           ? 'Venue access updated.'
@@ -132,13 +86,23 @@ export default function Directory({
       retry.current = { payload: '', key: '' };
       setEditing(null);
       setInviting(false);
-      router.refresh();
-    } catch {
-      setMessage('Could not confirm the change. Try again.');
-    } finally {
-      setBusy(false);
+    } catch (error) {
+      const result = errorDetails(error);
+      setMessage(result.message || 'Could not confirm the change. Try again.');
+      if (result.code === 'return_or_replacement' && result.returningMembers) {
+        setChoice({ email: String(fields.get('email')), role: String(fields.get('role')),
+          candidates: candidates(result.returningMembers), review: result.review });
+      } else if (result.status === 409) {
+        setChoice(null);
+        setEditing(null);
+      }
     }
   }
+  if (error) return <section role="alert">
+    <p>{errorDetails(error).message || 'Could not load the staff directory.'}</p>
+    <button type="button" onClick={() => void refetch()}>Retry</button>
+  </section>;
+  if (!members) return <p role="status">Loading staff directory…</p>;
   const options = roles.map((role) => <option key={role}>{role}</option>);
   return (
     <section className="directory">
