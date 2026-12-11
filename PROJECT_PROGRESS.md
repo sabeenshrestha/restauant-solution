@@ -12,6 +12,8 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 The FB-01 branch starts from develop independently of the local VEN-03 and MEN-01 branches. Lint, TypeScript, the production build and all 29 tests passed, including the disposable MongoDB tests. Isolated production-mode Chrome decoded the generated PNG and opened the mobile guest form. Checks passed for anonymous and optional contact submissions, manager/runner/cross-venue denial of QR issuance, replay after a lost success response without a duplicate case, and old-code rejection after replacement. No emails were sent.
 
+Follow-up review on 92d2689 found that a successful QR replacement with a lost response left the revoked PNG downloadable. The fix removes the old PNG as soon as replacement starts and requires a full reload before another attempt when the result is uncertain. A component regression test and local Chrome verified the lost-response case and recovery: after reloading, confirming again produces a valid new QR. All 30 automated tests, lint, types and the production build passed locally.
+
 To finish QA, enable FEEDBACK_QR_ENABLED=true only in a test deployment, apply the feedback indexes, issue the QR as a Super Admin and scan it on a physical phone. Submit synthetic feedback and verify the private test database. GitHub Project checks have not run for this local branch. Keep public intake disabled until the inbox and email workflow in FB-02 and privacy lifecycle in FB-04 are ready. Immediate help directs guests to staff until RUN-04.
 
 ## Venue configuration verification
