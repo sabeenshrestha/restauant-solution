@@ -63,7 +63,13 @@ export async function directoryRequest(
     const status = error instanceof DirectoryError ? error.status : 503;
     return Response.json(
       {
-        code: `membership_${status}`,
+        code:
+          error instanceof DirectoryError && error.returningMembers
+            ? 'return_or_replacement'
+            : `membership_${status}`,
+        ...(error instanceof DirectoryError && error.returningMembers
+          ? { returningMembers: error.returningMembers }
+          : {}),
         message:
           error instanceof DirectoryError
             ? error.message

@@ -9,6 +9,7 @@ type Member = {
   status: string;
   displayLabel: string;
   version: number;
+  reviewEmail?: string;
 };
 export default function Directory({
   venue,
@@ -21,23 +22,37 @@ export default function Directory({
 }) {
   const router = useRouter();
   const [message, setMessage] = useState('');
+  const [choice, setChoice] = useState<{
+    email: string;
+    role: string;
+    candidates: Member[];
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const retry = useRef({ payload: '', key: '' });
   const base = `/api/v1/venues/${encodeURIComponent(venue)}/members`;
-  async function submit(form: HTMLFormElement, member?: Member) {
-    const fields = new FormData(form);
+  async function submit(
+    fields: FormData,
+    member?: Member,
+    replacement = false,
+  ) {
     const payload = JSON.stringify(
       member
         ? { active: fields.get('enabled') === 'on', role: fields.get('role') }
-        : { email: fields.get('email'), role: fields.get('role') },
+        : {
+            email: fields.get('email'),
+            role: fields.get('role'),
+            ...(replacement ? { replacement: true } : {}),
+          },
     );
     if (
       member &&
       member.status !== 'Inactive' &&
       !fields.has('enabled') &&
-      !window.confirm(`Deactivate venue access for ${member.displayLabel} (${member.role})?`)
+      !window.confirm(
+        `Deactivate venue access for ${member.displayLabel} (${member.role})?`,
+      )
     )
       return;
     const headers: Record<string, string> = {
@@ -58,8 +73,31 @@ export default function Directory({
       );
       const result = await response.json();
       if (!response.ok) {
+        if (result.code === 'return_or_replacement') {
+          const candidates = result.returningMembers.map(
+            (row: {
+              staffId: string;
+              name: string;
+              venueStaffRef: string;
+              role: string;
+              version: number;
+              status: string;
+            }) => ({
+              ...row,
+              displayLabel: `${row.name} · Venue staff ref ${row.venueStaffRef}`,
+            }),
+          );
+          setChoice({
+            email: String(fields.get('email')),
+            role: String(fields.get('role')),
+            candidates,
+          });
+          setMessage(result.message);
+          return;
+        }
         setMessage(result.message || 'Unable to save the change.');
         if (response.status === 409) {
+          setChoice(null);
           setEditing(null);
           router.refresh();
         }
@@ -70,6 +108,7 @@ export default function Directory({
           ? 'Venue access updated.'
           : 'Invitation saved. Share the staff sign-in link with this person. They must sign in with the invited email.',
       );
+      setChoice(null);
       retry.current = { payload: '', key: '' };
       setEditing(null);
       setInviting(false);
@@ -83,14 +122,22 @@ export default function Directory({
   const options = roles.map((role) => <option key={role}>{role}</option>);
   return (
     <section className="directory">
-      <button type="button" disabled={busy} onClick={() => setInviting(!inviting)}>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setChoice(null);
+          setInviting(!inviting);
+        }}
+      >
         {inviting ? 'Close invitation' : 'Invite staff'}
       </button>
       {inviting && (
         <form
+          onChange={() => setChoice(null)}
           onSubmit={(e) => {
             e.preventDefault();
-            void submit(e.currentTarget);
+            void submit(new FormData(e.currentTarget));
           }}
         >
           <label>
@@ -99,10 +146,48 @@ export default function Directory({
           <label>
             Venue role <select name="role">{options}</select>
           </label>
-          <button type="submit" disabled={busy}>Create invitation</button>
+          <button type="submit" disabled={busy}>
+            Create invitation
+          </button>
         </form>
       )}
       <p role="status">{message}</p>
+      {choice && (
+        <fieldset disabled={busy}>
+          <legend>Access for {choice.email}</legend>
+          {choice.candidates.map((member) => (
+            <button
+              type="button"
+              key={member.staffId}
+              onClick={() => {
+                const fields = new FormData();
+                fields.set('enabled', 'on');
+                fields.set('role', choice.role);
+                void submit(fields, member);
+              }}
+            >
+              Reactivate {member.displayLabel} as {choice.role}
+            </button>
+          ))}
+          {!choice.candidates.length && (
+            <p>A higher-level venue administrator must approve reactivation.</p>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const fields = new FormData();
+              fields.set('email', choice.email);
+              fields.set('role', choice.role);
+              void submit(fields, undefined, true);
+            }}
+          >
+            Invite a replacement as {choice.role}
+          </button>
+          <button type="button" onClick={() => setChoice(null)}>
+            Cancel
+          </button>
+        </fieldset>
+      )}
       {message.startsWith('Invitation saved') && (
         <a href="/staff">Staff sign-in link</a>
       )}
@@ -113,6 +198,21 @@ export default function Directory({
             <div>
               {member.role} · {member.status}
             </div>
+            {member.reviewEmail && roles.includes(member.role) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const fields = new FormData();
+                  if (!member.reviewEmail) return;
+                  fields.set('email', member.reviewEmail);
+                  fields.set('role', member.role);
+                  void submit(fields);
+                }}
+              >
+                Review returning employee or replacement
+              </button>
+            )}
             {roles.includes(member.role) &&
               (editing === member.staffId ? (
                 <form
@@ -120,10 +220,12 @@ export default function Directory({
                   key={member.version}
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void submit(e.currentTarget, member);
+                    void submit(new FormData(e.currentTarget), member);
                   }}
                 >
-                  <p id={`edit-label-${member.staffId}`}>Edit access for <strong>{member.displayLabel}</strong></p>
+                  <p id={`edit-label-${member.staffId}`}>
+                    Edit access for <strong>{member.displayLabel}</strong>
+                  </p>
                   <label>
                     Venue role{' '}
                     <select name="role" defaultValue={member.role}>
@@ -138,7 +240,9 @@ export default function Directory({
                     />{' '}
                     Enable venue access
                   </label>
-                  <button type="submit" disabled={busy}>Save changes</button>{' '}
+                  <button type="submit" disabled={busy}>
+                    Save changes
+                  </button>{' '}
                   <button
                     type="button"
                     disabled={busy}
@@ -148,7 +252,8 @@ export default function Directory({
                   </button>
                 </form>
               ) : (
-                <button type="button"
+                <button
+                  type="button"
                   disabled={busy}
                   aria-label={`Edit access for ${member.displayLabel}`}
                   onClick={() => setEditing(member.staffId)}
