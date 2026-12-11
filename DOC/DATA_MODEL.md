@@ -51,7 +51,11 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 ### Venue settings persistence (VEN-01)
 
-Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. New tables do not receive a QR token from this feature. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address.
+Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. Venue settings do not issue QR codes; Super Admins do that separately in VEN-03. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address.
+
+### Table ordering QR persistence (VEN-03)
+
+`diningTables.orderingTokenDigest` stores only the SHA-256 digest of a random 32-byte code. `orderingQrVersion` is independent of the table’s settings version. Issuance, replacement, permission checking and a token-free audit event are atomic. Only the current digest resolves, and only while the venue and table are active and the table has a valid floor. Table or floor renaming does not rotate the code. Deployment must apply a partial unique digest index; do not log raw table-code paths in production access logs.
 
 ## Index plan
 
