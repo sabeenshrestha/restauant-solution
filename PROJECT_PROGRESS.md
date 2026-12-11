@@ -4,7 +4,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
-| VEN-02 · Individual staff access | In progress | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The feature branch adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Verify assigned roles and changes live and enforce venue permissions in future refund and feedback endpoints. |
+| VEN-02 · Individual staff access | In progress | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Verify assigned roles and changes live and enforce venue permissions in future refund and feedback endpoints. |
 
 ## Staff entry verification
 
@@ -12,7 +12,7 @@ Merged into `develop` at `e8b4f83`. CI passed the clean install, lint, TypeScrip
 
 ## Staff directory verification
 
-Local lint, TypeScript and the production build passed. Tests cover verified email claims and role limits. The CI database suite exercises invitation replay, venue boundaries, stale edits, cancellation and revocation against a disposable MongoDB replica set. A deployed walkthrough requires a provisioned administrator and an invitee with a verified email.
+[PR #3](https://github.com/sabeenshrestha/restauant-solution/pull/3) merged into develop at `6bfdcba`. All 16 tests passed at `cbaaee2`, including the MongoDB replica-set test for invitation replay, venue boundaries, stale edits, cancellation and revocation. Lint, TypeScript, the production build and the HTTP smoke tests passed. [CI run](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48683738667). A deployed walkthrough requires a provisioned administrator and an invitee with a verified email.
 
 ## Engineering baseline
 
