@@ -409,6 +409,19 @@ test('venue administration on a MongoDB replica set', {
     await assertRepaired();
 
     await simulateUpgrade();
+    let candidate;
+    await assert.rejects(inviteMember(db, manager, 'pilot', address, 'post-upgrade-choice'), error => {
+      assert.equal(error.status, 409);
+      candidate = error.returningMembers.find(member => member.staffId === joined.publicId);
+      assert.ok(candidate);
+      return true;
+    });
+    const restored = await changeMember(db, manager, 'pilot', candidate.staffId, { active: true }, candidate.version);
+    assert.equal(restored.active, true);
+    await assertRepaired();
+    await changeMember(db, manager, 'pilot', restored.staffId, { active: false }, restored.version);
+
+    await simulateUpgrade();
     const freshDecision = await inviteMember(db, manager, 'pilot', offer, 'post-upgrade-offer');
     assert.equal(freshDecision.pendingReplacement, true);
     assert.notEqual(freshDecision.staffId, first.staffId);
