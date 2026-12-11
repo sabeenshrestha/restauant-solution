@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { staffApi } from '../../../../../../state/staff-api';
 import {
@@ -231,7 +231,24 @@ function SettingsForm({
 }
 
 export default function VenueSettingsEditor({ venue, editable }: { venue: string; editable: boolean }) {
-  const { currentData, isError, refetch } = staffApi.useVenueSettingsQuery(venue);
+  const { currentData, isError, refetch } = staffApi.useVenueSettingsQuery(venue, { refetchOnFocus: editable });
+  useEffect(() => {
+    if (editable) return;
+    // A tab switch changes the document's visibility even if the window stays focused.
+    // Keep this listener tied to the active Manager view, not the global Redux store.
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible') void refetch();
+    };
+    document.addEventListener('visibilitychange', refreshVisible);
+    window.addEventListener('focus', refreshVisible);
+    // Some browser tab restores deliver neither event. Refresh only while visible.
+    const refreshInterval = window.setInterval(refreshVisible, 10_000);
+    return () => {
+      window.clearInterval(refreshInterval);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      window.removeEventListener('focus', refreshVisible);
+    };
+  }, [editable, refetch]);
   // Do not render previously cached settings after access to this venue is denied.
   if (isError) return <p role="alert">Venue settings couldn’t be loaded. Check your venue access or try again.</p>;
   if (!currentData) return <p role="status">Loading venue settings…</p>;
