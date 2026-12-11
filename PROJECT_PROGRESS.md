@@ -6,7 +6,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 | --- | --- | --- | --- |
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
-| FB-01 · Separate feedback QR | Ready for QA | Super Admin issuance and scoped anonymous intake passed locally, including code rotation, duplicate retry and optional details. | Merged to develop with feedback disabled by default. Verify on a physical phone in a deployed test venue. FB-02 and RUN-04 remain open; do not enable for public use. |
+| FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
 
 ## Feedback QR verification
 
@@ -16,9 +16,9 @@ Follow-up review on 92d2689 found that a successful QR replacement with a lost r
 
 Connected Chrome QA on 11 December 2026 at 468f51e verified QR issuance and actual PNG decoding, anonymous submission saved once, revoked-code rejection, and successful reload and replacement after a simulated lost response. The test used a disposable local venue; it sent no email and did not use a phone camera.
 
-[PR #17](https://github.com/sabeenshrestha/restauant-solution/pull/17) merged into develop at b37bb57 with feedback disabled by default. This is integration only, not feature sign-off or pilot release. [Pre-merge Project checks passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48724608650).
+[PR #17](https://github.com/sabeenshrestha/restauant-solution/pull/17) merged into develop at b37bb57 with feedback disabled by default. Post-merge checks passed. There was no pilot release. [Pre-merge Project checks passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48724608650).
 
-To finish QA, enable FEEDBACK_QR_ENABLED=true only in a test deployment, apply the feedback indexes, issue the QR as a Super Admin and scan it on a physical phone. Submit synthetic feedback and verify the private test database. Keep public intake disabled until the inbox and email workflow in FB-02 and privacy lifecycle in FB-04 are ready. Immediate help directs guests to staff until RUN-04.
+**Signed off on 11 December 2026.** The venue owner confirmed scanning the generated QR with a physical phone camera, opening the temporary HTTPS guest form, and seeing the success message. A separate database check verified the test submission was saved. Test data only; no email was sent. Keep real guest intake disabled until FB-02 and FB-04 are ready. Immediate help stays with staff until RUN-04.
 
 ## Venue configuration verification
 
@@ -64,7 +64,7 @@ Production release review remains open. The dependency audit reported seven advi
 
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.
 
-The scaffold is infrastructure. Completed Phase 1 PRD features: **2 of 35**. Start the next feature branch from the latest `develop`.
+The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Start the next feature branch from the latest `develop`.
 
 ## Resume here
 
