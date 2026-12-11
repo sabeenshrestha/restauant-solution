@@ -37,7 +37,7 @@ function entry(row) {
     role: row.role,
     active: row.active,
     status: row.pending ? 'Invited' : row.active ? 'Active' : 'Inactive',
-    name: row.label || row.inviteEmail || 'Staff member',
+    name: row.label?.trim() || row.inviteEmail || `Venue staff ref ${row._id.toHexString()}`,
     version: row.version ?? 0,
   };
 }
@@ -74,25 +74,21 @@ async function authority(db, identity, publicId, session) {
   return actor;
 }
 
+function directoryRows(db, match, session) {
+  return db.collection('memberships').aggregate([
+    { $match: match },
+    { $lookup: {
+      from: 'staffIdentities', localField: 'staffId', foreignField: '_id', as: 'staff',
+      pipeline: [{ $project: { displayName: 1 } }],
+    } },
+    { $set: { label: { $arrayElemAt: ['$staff.displayName', 0] } } },
+    { $sort: { label: 1, inviteEmail: 1, _id: 1 } },
+  ], { session });
+}
+
 export async function listDirectory(db, identity, venue) {
   const actor = await authority(db, identity, venue);
-  const rows = await db
-    .collection('memberships')
-    .aggregate([
-      { $match: { venueId: actor.venueId } },
-      {
-        $lookup: {
-          from: 'staffIdentities',
-          localField: 'staffId',
-          foreignField: '_id',
-          as: 'staff',
-          pipeline: [{ $project: { displayName: 1 } }],
-        },
-      },
-      { $set: { label: { $arrayElemAt: ['$staff.displayName', 0] } } },
-      { $sort: { label: 1, inviteEmail: 1, _id: 1 } },
-    ])
-    .toArray();
+  const rows = await directoryRows(db, { venueId: actor.venueId }).toArray();
   return rows.map(entry);
 }
 
@@ -144,8 +140,8 @@ export async function inviteMember(db, identity, venue, body, key) {
         inviteIssuer: identity.issuer,
         inviteEmail: email,
       };
-      if (await members.findOne(address, { session }))
-        fail(409, 'This email already has a venue entry.');
+      if (await members.findOne({ ...address, pending: true }, { session }))
+        fail(409, 'This email already has a pending invitation.');
       const row = {
         ...address,
         _id: new ObjectId(),
@@ -220,11 +216,16 @@ export async function changeMember(
         pending: body.active && pending,
         unclaimed: pending,
       };
-      await members.updateOne(
-        { _id: row._id },
-        { $set: next, $inc: { version: 1 } },
-        { session },
-      );
+      try {
+        await members.updateOne(
+          { _id: row._id },
+          { $set: next, $inc: { version: 1 } },
+          { session },
+        );
+      } catch (error) {
+        if (error.code === 11000 && next.pending) fail(409, 'This email already has a pending invitation.');
+        throw error;
+      }
       await audit(db, session, actor, row, 'membership-updated', {
         before: {
           role: row.role,
@@ -233,7 +234,7 @@ export async function changeMember(
         },
         after: next,
       });
-      return entry({ ...row, ...next, version: (row.version ?? 0) + 1 });
+      return entry(await directoryRows(db, { _id: row._id, venueId: actor.venueId }, session).next());
     }),
   );
 }
@@ -266,6 +267,8 @@ export async function acceptInvitations(db, identity) {
           { venueId: row.venueId, staffId: staff._id },
           { session },
         );
+        // A former employee must not consume an invitation intended for their replacement.
+        if (existing && !existing.active) return;
         if (existing) {
           // A duplicate invitation never changes a previously provisioned role or restores revoked access.
           await members.deleteOne({ _id }, { session });
