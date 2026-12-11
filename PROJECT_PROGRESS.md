@@ -1,12 +1,12 @@
 # Phase 1 project progress
 
-Updated 11 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature.
+Updated 11 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature. For the full history of bugs fixed by each PR, see the [pull request fix history](DOC/PR_FIX_HISTORY.md). Update that ledger after each merge with the symptom, fix and verification.
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
-| FB-01 · Separate feedback QR | Ready for QA | Super Admin issuance and scoped anonymous intake passed locally, including code rotation, duplicate retry and optional details. | Connected Chrome passed. Verify on a physical phone in a deployed test venue. FB-02 and RUN-04 remain open; do not enable for public use. |
+| FB-01 · Separate feedback QR | Ready for QA | Super Admin issuance and scoped anonymous intake passed locally, including code rotation, duplicate retry and optional details. | Merged to develop with feedback disabled by default. Verify on a physical phone in a deployed test venue. FB-02 and RUN-04 remain open; do not enable for public use. |
 
 ## Feedback QR verification
 
@@ -16,7 +16,9 @@ Follow-up review on 92d2689 found that a successful QR replacement with a lost r
 
 Connected Chrome QA on 11 December 2026 at 468f51e verified QR issuance and actual PNG decoding, anonymous submission saved once, revoked-code rejection, and successful reload and replacement after a simulated lost response. The test used a disposable local venue; it sent no email and did not use a phone camera.
 
-To finish QA, enable FEEDBACK_QR_ENABLED=true only in a test deployment, apply the feedback indexes, issue the QR as a Super Admin and scan it on a physical phone. Submit synthetic feedback and verify the private test database. Require passing GitHub Project checks for this PR before merging. Keep public intake disabled until the inbox and email workflow in FB-02 and privacy lifecycle in FB-04 are ready. Immediate help directs guests to staff until RUN-04.
+[PR #17](https://github.com/sabeenshrestha/restauant-solution/pull/17) merged into develop at b37bb57 with feedback disabled by default. This is integration only, not feature sign-off or pilot release. [Pre-merge Project checks passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48724608650).
+
+To finish QA, enable FEEDBACK_QR_ENABLED=true only in a test deployment, apply the feedback indexes, issue the QR as a Super Admin and scan it on a physical phone. Submit synthetic feedback and verify the private test database. Keep public intake disabled until the inbox and email workflow in FB-02 and privacy lifecycle in FB-04 are ready. Immediate help directs guests to staff until RUN-04.
 
 ## Venue configuration verification
 
