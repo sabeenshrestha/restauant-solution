@@ -1,4 +1,5 @@
-import { randomBytes, createHash } from 'node:crypto';
+import { staffRevisionCookie } from '../state/staff-session-revision.ts';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { EncryptJWT, jwtDecrypt, jwtVerify, createRemoteJWKSet } from 'jose';
 
 const sessionAudience = 'restaurant-staff';
@@ -111,6 +112,10 @@ export async function beginLogin(config) {
   };
 }
 
+export function rotateStaffRevision(jar, secure, maxAge) {
+  jar.set(staffRevisionCookie, randomUUID(), { path: '/staff', sameSite: 'lax', secure, maxAge });
+}
+
 export async function finishLogin(config, query, jar) {
   const transaction = jar.get(flowCookie)?.value;
   if (!transaction) throw new Error('No pending sign-in');
@@ -183,6 +188,7 @@ export async function finishLogin(config, query, jar) {
     path: '/',
     maxAge: seconds,
   });
+  rotateStaffRevision(jar, config.secure, seconds);
 }
 
 export async function readIdentity(config, cookie) {

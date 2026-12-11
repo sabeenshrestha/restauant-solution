@@ -6,12 +6,14 @@ import {
   beginLogin,
   flowCookie,
   sessionCookie,
+  rotateStaffRevision,
   settings,
 } from '../../server/staff-session.mjs';
 
 export async function signIn() {
   const jar = await cookies();
   jar.delete(sessionCookie);
+  rotateStaffRevision(jar, process.env.NODE_ENV === 'production', 8 * 3600);
   jar.set(flowCookie, '', { path: '/staff/auth/callback', maxAge: 0 });
   let destination: string;
   try {
@@ -34,6 +36,7 @@ export async function signIn() {
 export async function signOut() {
   const jar = await cookies();
   jar.delete(sessionCookie);
+  rotateStaffRevision(jar, process.env.NODE_ENV === 'production', 8 * 3600);
   jar.set(flowCookie, '', { path: '/staff/auth/callback', maxAge: 0 });
   redirect('/staff');
 }
