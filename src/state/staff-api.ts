@@ -55,6 +55,12 @@ export const staffApi = createApi({
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
     }),
+    issueFeedbackQr: build.mutation<{ image: string; version: number }, { venue: string; version: number }>({
+      query: ({ venue, version }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback-qr`, method: 'POST',
+        headers: { 'If-Match': `"${version}"` },
+      }),
+    }),
     directory: build.query<Member[], string>({
       query: membersPath,
       providesTags: (_result, _error, venue) => [directoryTag(venue)],

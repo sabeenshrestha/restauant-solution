@@ -1,0 +1,8 @@
+.feedback { box-sizing: border-box; max-width: 36rem; margin: 2rem auto; padding: 1.25rem; line-height: 1.5; }
+.feedback fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.feedback legend { font-weight: 700; }
+.feedback label { display: block; margin: .75rem 0; }
+.feedback input, .feedback select, .feedback textarea { box-sizing: border-box; display: block; width: 100%; padding: .6rem; min-height: 44px; font: inherit; }
+.feedback button { min-height: 44px; padding: .5rem 1rem; font: inherit; }
+.feedback :focus-visible { outline: 3px solid #216b8e; outline-offset: 2px; }
+.feedback [role="alert"] { color: #902818; }
