@@ -15,7 +15,7 @@ import {
   workspaceVenue,
 } from '../src/server/staff-access.mjs';
 
-async function loginFixture(t) {
+async function loginFixture(t, claims = {}) {
   const issuer = 'https://identity.example.test';
   const config = settings({
     STAFF_ISSUER: issuer,
@@ -44,7 +44,7 @@ async function loginFixture(t) {
         .digest('base64url'),
       challenge,
     );
-    const token = await new SignJWT({ nonce })
+    const token = await new SignJWT({ ...claims, nonce })
       .setProtectedHeader({ alg: 'RS256', kid: 'test' })
       .setIssuer(issuer)
       .setSubject('staff1')
@@ -133,6 +133,17 @@ test('an older tab returning first leaves the newer sign-in able to finish', asy
     (await readIdentity(config, jar.get(sessionCookie).value)).subject,
     'staff1',
   );
+});
+
+test('only a verified provider email is carried into the staff session', async t => {
+  for (const verified of [true, false, 'true']) {
+    await t.test(`${String(verified)} (${typeof verified})`, async subtest => {
+      const {config, jar, start} = await loginFixture(subtest, {email: 'New@Example.Test', email_verified: verified});
+      await finishLogin(config, await start(), jar);
+      const identity = await readIdentity(config, jar.get(sessionCookie).value);
+      assert.equal(identity.verifiedEmail, verified === true ? 'new@example.test' : undefined);
+    });
+  }
 });
 
 test('venue selection and protected workspace reads reflect membership changes', async () => {

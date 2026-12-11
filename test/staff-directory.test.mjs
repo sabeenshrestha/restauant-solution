@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MongoClient, ObjectId } from 'mongodb';
+import {
+  acceptInvitations,
+  assignableRoles,
+  changeMember,
+  inviteMember,
+  listDirectory,
+} from '../src/server/staff-directory.mjs';
+import { staffVenueAccess } from '../src/server/staff-access.mjs';
+
+test('administration roles and unverified identities', async () => {
+  assert.deepEqual(assignableRoles('manager'), ['cook', 'runner']);
+  assert.deepEqual(assignableRoles('super_admin'), [
+    'cook',
+    'runner',
+    'manager',
+  ]);
+  for (const role of ['cook', 'runner', undefined])
+    assert.deepEqual(assignableRoles(role), []);
+  await acceptInvitations(null, { issuer: 'test', subject: 'member' });
+  await assert.rejects(
+    inviteMember(null, {}, 'a', { role: 'cook', email: 'invalid' }, 'key'),
+    { status: 400 },
+  );
+  await assert.rejects(
+    changeMember(
+      null,
+      {},
+      'a',
+      'member',
+      { role: 'manager', active: 'true' },
+      1,
+    ),
+    { status: 400 },
+  );
+});
+
+test('venue administration on a MongoDB replica set', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`staff_directory_test_${new ObjectId().toHexString()}`);
+  try {
+    const venueId = new ObjectId(),
+      otherVenue = new ObjectId();
+    await db.collection('venues').insertMany([
+      { _id: venueId, publicId: 'pilot' },
+      { _id: otherVenue, publicId: 'other' },
+    ]);
+    const seed = async (subject, role) => {
+      const staffId = new ObjectId();
+      await db
+        .collection('staffIdentities')
+        .insertOne({
+          _id: staffId,
+          identityIssuer: 'test',
+          identitySubject: subject,
+        });
+      await db
+        .collection('memberships')
+        .insertOne({ venueId, staffId, role, active: true, version: 1 });
+      return { issuer: 'test', subject };
+    };
+    const manager = await seed('manager1', 'manager'),
+      admin = await seed('admin', 'super_admin');
+    const cook = await seed('cook1', 'cook');
+    await assert.rejects(listDirectory(db, cook, 'pilot'), { status: 403 });
+    await assert.rejects(listDirectory(db, manager, 'other'), { status: 403 });
+    const body = { role: 'cook', email: 'new@example.test' };
+    await assert.rejects(
+      inviteMember(db, manager, 'pilot', { ...body, role: 'manager' }, 'key'),
+      { status: 403 },
+    );
+    const results = await Promise.all(
+      [1, 2].map(() => inviteMember(db, manager, 'pilot', body, 'invite1')),
+    );
+    assert.deepEqual(results[0], results[1]);
+    const invited = results[0];
+    assert.equal(invited.status, 'Invited');
+    await assert.rejects(
+      inviteMember(
+        db,
+        manager,
+        'pilot',
+        { ...body, role: 'runner' },
+        'invite1',
+      ),
+      { status: 409 },
+    );
+    const identity = {
+      issuer: 'test',
+      subject: 'guest',
+      verifiedEmail: body.email,
+    };
+    await acceptInvitations(db, { ...identity, issuer: 'other' });
+    assert.equal(await staffVenueAccess(db, identity, venueId), null);
+    await acceptInvitations(db, identity);
+    assert.equal((await staffVenueAccess(db, identity, venueId)).role, 'cook');
+    await assert.rejects(
+      changeMember(
+        db,
+        manager,
+        'pilot',
+        invited.staffId,
+        { active: true, role: 'runner' },
+        1,
+      ),
+      { status: 409 },
+    );
+    const changed = await changeMember(
+      db,
+      manager,
+      'pilot',
+      invited.staffId,
+      { active: true, role: 'runner' },
+      2,
+    );
+    assert.equal(
+      (await staffVenueAccess(db, identity, venueId)).role,
+      'runner',
+    );
+    await changeMember(
+      db,
+      manager,
+      'pilot',
+      invited.staffId,
+      { active: false },
+      changed.version,
+    );
+    await acceptInvitations(db, identity);
+    assert.equal(await staffVenueAccess(db, identity, venueId), null);
+    const mgmt = await inviteMember(
+      db,
+      admin,
+      'pilot',
+      { ...body, email: 'manager@example.test', role: 'manager' },
+      'second',
+    );
+    await assert.rejects(
+      changeMember(db, manager, 'pilot', mgmt.staffId, { active: false }, 1),
+      { status: 403 },
+    );
+    await changeMember(db, admin, 'pilot', mgmt.staffId, { active: false }, 1);
+    const revoked = {
+      ...identity,
+      subject: 'revoked',
+      verifiedEmail: 'manager@example.test',
+    };
+    await acceptInvitations(db, revoked);
+    assert.equal(await staffVenueAccess(db, revoked, venueId), null);
+    assert.equal(
+      await db
+        .collection('auditEvents')
+        .countDocuments({ action: 'staff-invited' }),
+      2,
+    );
+    const list = await listDirectory(db, manager, 'pilot');
+    assert.equal(
+      list.find((row) => row.staffId === invited.staffId).status,
+      'Inactive',
+    );
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});

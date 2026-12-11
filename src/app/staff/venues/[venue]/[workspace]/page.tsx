@@ -23,6 +23,7 @@ export default async function Workspace({
     <>
       <h1>{workspaceLabels[workspace]}</h1>
       <p>{authorised.name}</p>
+      {workspace === "management" && <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/staff`}>Staff directory</Link></div>}
       <Link href="/staff/venues">Venue access</Link>
       <form action={signOut}>
         <button type="submit">Sign out</button>

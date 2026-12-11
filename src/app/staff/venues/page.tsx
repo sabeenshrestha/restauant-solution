@@ -1,3 +1,4 @@
+import { acceptInvitations } from '../../../server/staff-directory.mjs';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { availableVenues } from '../../../server/staff-access.mjs';
@@ -7,7 +8,9 @@ import { signOut } from '../actions';
 
 export default async function Venues() {
   const identity = await requireIdentity();
-  const venues = await availableVenues(await staffDatabase(), identity);
+  const db = await staffDatabase();
+  await acceptInvitations(db, identity);
+  const venues = await availableVenues(db, identity);
   const url = (v: { id: string; workspace: string }) =>
     `/staff/venues/${encodeURIComponent(v.id)}/${v.workspace}`;
   if (venues.length === 1) redirect(url(venues[0]));

@@ -148,6 +148,8 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 | `PUT /venues/{venueId}/menu` | `publishMenu` | manager or super admin | 200 | — | MEN-01, MEN-02, MEN-03, VEN-05 |
 | `PATCH /venues/{venueId}/menu/items/{itemId}/availability` | `changeAvailability` | manager or super admin | 200 | — | MEN-03 |
 
+Staff invitations create an inactive, pending venue entry. Share the staff sign-in URL with the invitee. A matching verified provider email and issuer activate that entry at venue entry. Membership responses include the display name, status and version. The directory sends the quoted version in `If-Match` when editing and reloads after a conflict. Browser writes require the configured app origin.
+
 ### Kitchen and runner
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |

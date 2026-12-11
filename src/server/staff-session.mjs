@@ -92,7 +92,7 @@ export async function beginLogin(config) {
     client_id: config.clientId,
     redirect_uri: config.callback,
     response_type: 'code',
-    scope: 'openid',
+    scope: 'openid email',
     prompt: 'login',
     state,
     nonce,
@@ -172,6 +172,7 @@ export async function finishLogin(config, query, jar) {
     {
       subject: payload.sub,
       provider: config.issuer,
+      ...(payload.email_verified === true && typeof payload.email === 'string' ? { verifiedEmail: payload.email.trim().toLowerCase() } : {}),
     },
     seconds,
   );
@@ -191,7 +192,7 @@ export async function readIdentity(config, cookie) {
     return p.provider === config.issuer &&
       typeof p.subject === 'string' &&
       p.subject
-      ? { issuer: p.provider, subject: p.subject }
+      ? { issuer: p.provider, subject: p.subject, ...(p.verifiedEmail ? { verifiedEmail: p.verifiedEmail } : {}) }
       : null;
   } catch {
     return null;

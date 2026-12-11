@@ -1,0 +1,76 @@
+import { cookies } from 'next/headers';
+import { randomUUID } from 'node:crypto';
+import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
+import { staffDatabase } from './staff-db.mjs';
+import {
+  DirectoryError,
+  changeMember,
+  inviteMember,
+  listDirectory,
+} from './staff-directory.mjs';
+
+export async function directoryRequest(
+  req: Request,
+  venue: string,
+  staffId?: string,
+) {
+  const headers = { 'Cache-Control': 'private, no-store' };
+  try {
+    const cookie = (await cookies()).get(sessionCookie)?.value;
+    if (!cookie) throw new DirectoryError(401, 'Sign in to continue.');
+    const config = settings();
+    const identity = await readIdentity(config, cookie);
+    if (!identity) throw new DirectoryError(401, 'Sign in to continue.');
+    if (req.method === 'GET')
+      return Response.json(
+        await listDirectory(await staffDatabase(), identity, venue),
+        { headers },
+      );
+    if (req.headers.get('origin') !== config.origin)
+      throw new DirectoryError(403, 'A same-origin request is required.');
+    if (req.headers.get('content-type')?.split(';')[0] !== 'application/json')
+      throw new DirectoryError(400, 'Send JSON membership details.');
+    const body = await req.json().catch(() => {
+      throw new DirectoryError(400, 'Invalid JSON.');
+    });
+    const db = await staffDatabase();
+    if (staffId === undefined)
+      return Response.json(
+        await inviteMember(
+          db,
+          identity,
+          venue,
+          body,
+          req.headers.get('idempotency-key'),
+        ),
+        { status: 201, headers },
+      );
+    const match = req.headers.get('if-match');
+    if (match !== null && !/^"[0-9]+"$/.test(match))
+      throw new DirectoryError(400, 'Invalid membership version.');
+    return Response.json(
+      await changeMember(
+        db,
+        identity,
+        venue,
+        staffId,
+        body,
+        match === null ? null : Number(match.slice(1, -1)),
+      ),
+      { headers },
+    );
+  } catch (error) {
+    const status = error instanceof DirectoryError ? error.status : 503;
+    return Response.json(
+      {
+        code: `membership_${status}`,
+        message:
+          error instanceof DirectoryError
+            ? error.message
+            : 'Staff directory is temporarily unavailable.',
+        requestId: randomUUID(),
+      },
+      { status, headers },
+    );
+  }
+}

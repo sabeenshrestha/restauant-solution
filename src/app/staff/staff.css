@@ -58,3 +58,9 @@ body:has(.staff-shell) {
 .staff-card [role="alert"] {
   color: #852619;
 }
+.staff-card:has(.directory) { width: min(44rem, 100%); }
+.directory form { display: grid; gap: .75rem; margin: 1rem 0; }
+.directory label { display: block; }
+.directory input:not([type=checkbox]), .directory select { box-sizing: border-box; display: block; width: 100%; min-height: 44px; padding: .5rem; font: inherit; }
+.directory li { padding: 1rem 0; }
+.directory li > button { margin-top: .5rem; }
