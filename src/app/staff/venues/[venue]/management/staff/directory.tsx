@@ -11,6 +11,8 @@ type Member = {
   version: number;
   reviewEmail?: string;
   pendingReplacement?: boolean;
+  needsReconciliation?: boolean;
+  formerEmployee?: boolean;
 };
 type Review = { id: string; version: number };
 type Candidate = Member & { name: string; venueStaffRef: string };
@@ -67,7 +69,7 @@ export default function Directory({
   ) {
     const payload = JSON.stringify(
       member
-        ? { active: fields.get('enabled') === 'on', role: fields.get('role'), review }
+        ? { active: fields.get('enabled') === 'on', role: fields.get('role'), review, ...(fields.get('formerStaffId') && fields.has('enabled') ? { formerStaffId: fields.get('formerStaffId') } : {}) }
         : {
             email: fields.get('email'),
             role: fields.get('role'),
@@ -215,6 +217,7 @@ export default function Directory({
             <div>
               {member.role} · {member.pendingReplacement ? 'Replacement invitation pending' : member.status}
             </div>
+            {member.needsReconciliation && <p>Former employee unknown. Confirm the former employee in Edit access before reopening or claiming this invitation.</p>}
             {member.pendingReplacement && roles.includes(member.role) && (
               <button type="button" disabled={busy} onClick={() => {
                 const fields = new FormData();
@@ -250,6 +253,13 @@ export default function Directory({
                       {options}
                     </select>
                   </label>
+                  {member.needsReconciliation && <label>Confirm former employee
+                    <select name="formerStaffId" defaultValue="">
+                      <option value="">Select an inactive employee</option>
+                      {members.filter(candidate => candidate.formerEmployee && roles.includes(candidate.role)).map(candidate =>
+                        <option key={candidate.staffId} value={candidate.staffId}>{candidate.displayLabel} · {candidate.role}</option>)}
+                    </select>
+                  </label>}
                   <label>
                     <input
                       type="checkbox"
