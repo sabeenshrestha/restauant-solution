@@ -4,7 +4,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
-| VEN-02 · Individual staff access | In progress | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Verify assigned roles and changes live and enforce venue permissions in future refund and feedback endpoints. |
+| VEN-02 · Individual staff access | In progress | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 
 ## Staff entry verification
 
@@ -26,6 +26,14 @@ Directory regression coverage includes two unnamed cooks, consistent names in li
 
 The staff directory uses a venue- and identity-scoped Redux Toolkit store. RTK Query loads the directory and invitation reviews, submits membership changes, and refreshes the affected directory after saves or conflicts. Order drafts, queue filters and durable offline replay belong to the upcoming ordering and queue features.
 
+## Staff access sign-off · 11 December 2026
+
+[PR #14](https://github.com/sabeenshrestha/restauant-solution/pull/14) merged into `develop` at `5de1e55`. Functional QA signed off on the implemented staff-access and membership workflows at `b8ea925`. CI passed, including MongoDB replica-set tests. The invitation fixes commit stale-row repairs before asking the manager to choose and lock the invitation fields while a request is pending.
+
+Live Chrome checks covered Cook, Runner and Manager routing, multi-venue access and two-tab account switching. At Shrestha Family QA 2, a temporary super admin changed a synthetic Cook to Manager and then deactivated the membership. Both audit events recorded the expected actor and before-and-after values. After revocation the directory returned 404, the QA venue had zero active memberships, and the original venue's Manager membership was still active.
+
+Production release review remains open. The dependency audit reported seven advisories, including two critical. Assess exposure and remediation before release.
+
 ## Engineering baseline
 
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.
@@ -34,5 +42,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features remain **0 of 35*
 
 ## Resume here
 
-1. Verify runner, multi-venue manager, deactivated membership and switch-account journeys.
-2. From the management workspace, open Staff directory, invite a test user, then check role changes, deactivation and audit records. Record verification evidence before closing VEN-02.
+1. Recommended next feature: VEN-01, Configure venue. Start with a super admin saving the pilot venue’s service hours, floors, tables, kitchen/bar stations and feedback email. Verify persistence and venue isolation through the staff UI.
+2. Use the configured destinations for VEN-03 table ordering QR codes. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.
