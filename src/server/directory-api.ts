@@ -1,9 +1,11 @@
 import { cookies } from 'next/headers';
 import { randomUUID } from 'node:crypto';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
+import { staffScope } from './staff-scope.mjs';
 import { staffDatabase } from './staff-db.mjs';
 import {
   DirectoryError,
+  directoryDisplayMembers,
   changeMember,
   inviteMember,
   listDirectory,
@@ -22,6 +24,10 @@ export async function directoryRequest(
     const config = settings();
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new DirectoryError(401, 'Sign in to continue.');
+    const expectedScope = req.headers.get('X-Staff-Scope');
+    if (expectedScope !== null && expectedScope !== staffScope(identity, venue))
+      return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed. Reloading the directory.' },
+        { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     if (req.method === 'GET' && staffId !== undefined) {
       const version = new URL(req.url).searchParams.get('version');
       if (!version || !/^\d+$/.test(version)) throw new DirectoryError(400, 'An invitation version is required.');
@@ -30,7 +36,7 @@ export async function directoryRequest(
     }
     if (req.method === 'GET')
       return Response.json(
-        await listDirectory(await staffDatabase(), identity, venue),
+        directoryDisplayMembers(await listDirectory(await staffDatabase(), identity, venue)),
         { headers },
       );
     if (req.headers.get('origin') !== config.origin)

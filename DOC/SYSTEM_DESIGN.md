@@ -23,6 +23,14 @@ flowchart TD
   R --> I["Monitored company mailbox"]
 ```
 
+### Frontend state management
+
+Use **Redux Toolkit (RTK)** for client state that multiple components share, such as an order draft used by the menu and cart, or the queue filters shared by a toolbar and ticket list. Keep form inputs and controls used by only one component in local React state.
+
+Use **RTK Query**, the data-fetching and caching API included in Redux Toolkit, for client-side requests to the Next.js route handlers. Queue screens with the same venue and query parameters share a cached result. After a successful ticket update, invalidate the affected ticket and venue queue so subscribed screens refresh. Use the foreground polling and reconnect rules in *Live service and offline recovery*. MongoDB holds the authoritative ticket state, and route handlers enforce venue access and validate each update.
+
+Create the Redux store in a client provider scoped to the current app session. A server-rendered request must never share a mutable store with another request. Reset staff state and the RTK Query cache when the signed-in identity or venue changes. IndexedDB retains the original staff member’s pending offline actions across that reset. On reconnect, replay eligible actions through the existing sync flow and refresh the affected queries after server acknowledgement.
+
 ## Records and ownership
 
 | Collection or record | Fields and invariants |
