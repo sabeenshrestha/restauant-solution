@@ -4,6 +4,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import {
   acceptInvitations,
   assignableRoles,
+  backfillSupersededInvitations,
   changeMember,
   directoryDisplayMembers,
   inviteMember,
@@ -377,6 +378,41 @@ test('venue administration on a MongoDB replica set', {
     await assert.rejects(changeMember(db,manager,'pilot',first.staffId,{active:true},closed.version),
       error=>error.status===409 && /already claimed/.test(error.message));
     assert.equal(await members.countDocuments({publicId:first.staffId,active:false,pending:false}),1);
+
+    // Before the upgrade a cancelled invitation could be reopened after the second cook joined.
+    const atUpgrade = { pending: true, version: closed.version + 1 };
+    const simulateUpgrade = () => members.updateOne({ publicId: first.staffId },
+      { $unset: { supersededBy: '' }, $set: atUpgrade });
+    const assertRepaired = async () => {
+      const row = await members.findOne({ publicId: first.staffId });
+      assert.equal(row.pending, false);
+      assert.equal(row.active, false);
+      assert.equal(row.supersededBy.toHexString(), second.venueStaffRef);
+      assert.equal(row.version, atUpgrade.version + 1);
+    };
+    await simulateUpgrade();
+    await backfillSupersededInvitations(db);
+    await backfillSupersededInvitations(db);
+    await assertRepaired();
+
+    await simulateUpgrade();
+    const laterOwner = { ...newCook, subject: 'post-upgrade-email-owner' };
+    await acceptInvitations(db, laterOwner);
+    assert.equal(await staffVenueAccess(db, laterOwner, venueId), null);
+    await assertRepaired();
+
+    await simulateUpgrade();
+    const repairedDirectory = await listDirectory(db, manager, 'pilot');
+    const repaired = repairedDirectory.find(row => row.staffId === first.staffId);
+    assert.equal(repaired.superseded, true);
+    assert.equal(repaired.pendingReplacement, undefined);
+    await assertRepaired();
+
+    await simulateUpgrade();
+    const freshDecision = await inviteMember(db, manager, 'pilot', offer, 'post-upgrade-offer');
+    assert.equal(freshDecision.pendingReplacement, true);
+    assert.notEqual(freshDecision.staffId, first.staffId);
+    await assertRepaired();
   } finally {
     await db.dropDatabase();
     await client.close();

@@ -1,3 +1,4 @@
+import { backfillSupersededInvitations } from '../src/server/staff-directory.mjs';
 import { MongoClient } from 'mongodb';
 import { migrateInvitationIndex } from './invitation-index.mjs';
 
@@ -25,6 +26,7 @@ try {
       partialFilterExpression: { publicId: { $type: 'string' } },
     },
   );
+  await backfillSupersededInvitations(db);
 } finally {
   await client.close();
 }

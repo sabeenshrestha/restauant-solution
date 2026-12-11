@@ -42,20 +42,44 @@ function invitationAddress(row) {
 }
 
 // Claims made before supersession was recorded still have an acceptance audit event.
-async function historicallySuperseded(db, row, session) {
+async function historicalReplacementId(db, row, session) {
   const events = db.collection('auditEvents');
   const cancellation = await events.findOne({
     venueId: row.venueId, resourceId: row._id, action: 'membership-updated',
     'safeChange.after.unclaimed': true, 'safeChange.after.pending': false,
   }, { session, sort: { at: 1 }, projection: { at: 1 } });
-  if (!cancellation) return false;
+  if (!cancellation) return null;
   const claimed = await db.collection('memberships').distinct('_id', {
     ...invitationAddress(row), replacement: true, pending: false, unclaimed: false,
   }, { session });
-  return Boolean(await events.findOne({
+  const acceptance = await events.findOne({
     venueId: row.venueId, resourceId: { $in: claimed }, action: 'invitation-accepted',
     at: { $gte: cancellation.at },
-  }, { session, projection: { _id: 1 } }));
+  }, { session, sort: { at: 1, _id: 1 }, projection: { resourceId: 1 } });
+  return acceptance?.resourceId ?? null;
+}
+
+async function closeHistoricalInvitation(db, row, session) {
+  if (!row?.unclaimed) return false;
+  const supersededBy = row.supersededBy ?? await historicalReplacementId(db, row, session);
+  if (!supersededBy) return false;
+  const result = await db.collection('memberships').updateOne({
+    _id: row._id, unclaimed: true, version: row.version ?? { $exists: false },
+    $or: [{ pending: true }, { supersededBy: null }],
+  }, { $set: { pending: false, supersededBy }, $inc: { version: 1 } }, { session });
+  return result.modifiedCount === 1;
+}
+
+export async function backfillSupersededInvitations(db, scope = {}) {
+  const candidates = db.collection('memberships').find({
+    ...scope, unclaimed: true, $or: [{ pending: true }, { supersededBy: null }],
+  }, { projection: { _id: 1 } });
+  for await (const { _id } of candidates) {
+    await db.client.withSession(session => session.withTransaction(async () => {
+      const row = await db.collection('memberships').findOne({ _id, ...scope }, { session });
+      if (row && (row.pending || !row.supersededBy)) await closeHistoricalInvitation(db, row, session);
+    }));
+  }
 }
 
 function membershipTarget(publicId) {
@@ -150,6 +174,7 @@ function directoryRows(db, match, session) {
 
 export async function listDirectory(db, identity, venue) {
   const actor = await authority(db, identity, venue);
+  await backfillSupersededInvitations(db, { venueId: actor.venueId, pending: true });
   const rows = await directoryRows(db, { venueId: actor.venueId }).toArray();
   return rows.map(entry);
 }
@@ -242,7 +267,8 @@ export async function inviteMember(db, identity, venue, body, key) {
         inviteIssuer: identity.issuer,
         inviteEmail: email,
       };
-      const pending = await members.findOne({ ...address, pending: true }, { session });
+      let pending = await members.findOne({ ...address, pending: true }, { session });
+      if (await closeHistoricalInvitation(db, pending, session)) pending = null;
       if (pending?.replacement) fail(409, replacementPending);
       if (body.review) {
         const reviewed = await reviewedInvitation(db, actor, identity.issuer, body.review, session);
@@ -366,7 +392,7 @@ export async function changeMember(
         pending: body.active && pending,
         unclaimed: pending,
       };
-      if (next.pending && (row.supersededBy || (row.unclaimed && await historicallySuperseded(db, row, session))))
+      if (next.pending && (row.supersededBy || (row.unclaimed && await historicalReplacementId(db, row, session))))
         fail(409, 'A replacement has already claimed this address. Create a fresh invitation.');
       if (body.formerStaffId !== undefined && !(row.replacement && next.pending && !formerStaffIds(row).length))
         fail(409, 'Only an unresolved replacement can be linked to a former employee.');
@@ -434,8 +460,8 @@ export async function acceptInvitations(db, identity) {
     await db.client.withSession((session) =>
       session.withTransaction(async () => {
         const row = await members.findOne({ _id, ...query }, { session });
-        if (!row || row.returningStaffId || row.supersededBy) return;
-        if (row.unclaimed && await historicallySuperseded(db, row, session)) return;
+        if (!row || await closeHistoricalInvitation(db, row, session)) return;
+        if (row.returningStaffId || row.supersededBy) return;
         if (row.replacement) {
           const ids = formerStaffIds(row);
           if (!ids.length) return; // Historical invitations require a manager decision.
