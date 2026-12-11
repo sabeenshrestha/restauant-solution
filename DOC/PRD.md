@@ -101,10 +101,13 @@ Outstanding dish quantity is the sum of the four stages. Count each preparable u
 
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
-| FB-01 | Separate feedback QR | Guests can report food or service complaints, suggestions or compliments anonymously. Contact, table and order details are optional. Guests needing immediate help can reach the floor-service request flow. | Planned | — |
+| FB-01 | Separate feedback QR | Guests can report food or service complaints, suggestions or compliments anonymously. Contact, table and order details are optional. Guests needing immediate help can reach the floor-service request flow. | Ready for QA | — |
 | FB-02 | Save case and notify | A saved submission gets a reference, including anonymous submissions. Email the configured recipient. If email fails, retain the case in the manager inbox, expose the failure and allow notification retry against the same case. | Planned | — |
 | FB-03 | Assign and resolve | Cases move from New to Assigned to Resolved. Assigned identifies a responsible person. The manager can locate a case by its reference and follow up personally when contact details were supplied. | Planned | — |
 | FB-04 | Close and anonymise | Only the venue manager and authorised higher roles can view guest contact details while open. Verify the feedback endpoint withholds contact details from a runner. On resolution remove guest contact details and retain anonymised case history. Verify closure using a case with identifying details in free text as well as contact fields. Notification emails can direct staff to the restricted inbox without copying guest contact details. | Planned | — |
+
+**FB-01 implementation boundary.** The separate QR and guest form can be tested with synthetic data. Guests without a sign-in can submit four feedback types, with optional email, table and order details. The form saves intake without sending email or displaying a case reference. FB-02 adds the manager inbox, visible reference and notifications; RUN-04 adds the digital help handoff. Until then, the form directs guests needing immediate help to speak to staff. Keep the QR disabled outside the test environment.
+
 
 ## Handoffs for system design
 

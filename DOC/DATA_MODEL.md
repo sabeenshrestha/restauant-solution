@@ -101,6 +101,10 @@ Persist an offline report in IndexedDB before acknowledging it locally. Partitio
 
 If the original runner signs out, hide their pending work from the next user. A manager who takes over recovery on the same device explicitly imports the stranded report as a reconciliation case under their own authenticated session. Retain the original reporter and the resolving manager separately. The server cannot list a report that exists only on a disconnected device. Data lost before upload is a manual reconciliation case.
 
+### Standalone feedback QR and intake (FB-01)
+
+A random venue feedback code is stored only as a SHA-256 digest with an independent feedbackQrVersion, separate from the ordering QR and settings version. Issue or replace it in a venue-scoped transaction with an audit event containing no raw code. Store original guest text and optional contact, table and order fields only under the restricted sensitive subdocument. No public or staff read endpoint for cases ships with this feature. The transaction replays duplicate submission keys without storing a second case. It also enforces a per-venue cap of 60 new cases per minute using a short-lived counter document; no guest IP is stored by the intake handler. The feedback index migration creates the digest and reference constraints and removes expired counters via a TTL index. Cases remain not_queued until the FB-02 delivery workflow is implemented.
+
 ### Feedback closure and restore
 
 The separate feedback QR accepts anonymous or contactable submissions. Insert the case and notification job atomically. Resend uses the monitored address from venue settings. Email the case reference and restricted inbox link. On failure the manager can retry the same case.

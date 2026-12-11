@@ -94,7 +94,7 @@ Use `asOf` and station connectivity to show stale data. Connected foreground scr
 
 ## Feedback and follow-up
 
-The separate feedback QR accepts anonymous cases and returns a reference. Resend delivers notifications to the monitored company address. If delivery fails, retry the notification against the saved case. Managers and authorised super admins can assign or resolve the case. Resolution removes contact details and anonymises identifying free text.
+The Phase 1 feedback workflow accepts anonymous cases and returns a reference. Resend delivers notifications to the monitored company address. If delivery fails, retry the notification against the saved case. Managers and authorised super admins can assign or resolve the case. Resolution removes contact details and anonymises identifying free text.
 
 ## Checkout revisions, cancellations and recovery
 
@@ -183,6 +183,12 @@ Staff invitations create an inactive, pending venue entry. Share the staff sign-
 | `GET /venues/{venueId}/feedback` | `listFeedback` | manager or super admin | 200 | — | FB-02, FB-03, FB-04 |
 | `PATCH /venues/{venueId}/feedback/{reference}` | `updateFeedbackCase` | manager or super admin | 200 | — | FB-03, FB-04 |
 | `POST /venues/{venueId}/feedback/{reference}/notification-retries` | `retryNotification` | manager or super admin | 202 | Yes | FB-02 |
+
+### Feedback QR and intake implementation (FB-01)
+
+Enable only in a test deployment with FEEDBACK_QR_ENABLED=true. An active venue Super Admin sends a same-origin POST to /api/v1/venues/{venueId}/feedback-qr with the quoted QR version in If-Match (0 initially). The 201 response contains the printable PNG data URL, the guest URL and the new version. A stale version is rejected. The public /feedback/{feedbackToken} page shows only the venue name and the form. Replaced and inactive codes stop working.
+
+The anonymous POST to /api/v1/feedback/{feedbackToken}/cases takes a same-origin JSON request and a UUID v4 Idempotency-Key. Send category (food_complaint, service_complaint, suggestion or compliment) and message. Optional fields are contactEmail, tableLabel and orderReference. A successful save returns 201 with received=true only. Retry the same payload with the same key. The endpoint limits body size and returns 429 if the venue’s intake cap is reached. It never echoes the submitted text, contact details or notification recipient. FB-02 adds a guest-visible reference, staff inbox and notifications. FB-04 covers contact access and anonymisation.
 
 ## Handling errors
 

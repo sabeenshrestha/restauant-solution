@@ -53,3 +53,8 @@ jobs:
             code=$(curl --silent --request "$method" --output "$RUNNER_TEMP/settings.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/settings)
             test "$code" = 401
           done
+
+          code=$(curl --silent --request POST --output "$RUNNER_TEMP/feedback-qr.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/feedback-qr)
+          test "$code" = 401
+          code=$(curl --silent --request POST --output "$RUNNER_TEMP/feedback.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/feedback/bad-code/cases)
+          test "$code" = 404

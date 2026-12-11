@@ -6,6 +6,13 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 | --- | --- | --- | --- |
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
+| FB-01 · Separate feedback QR | Ready for QA | Super Admin issuance and scoped anonymous intake passed locally, including code rotation, duplicate retry and optional details. | Verify on a physical phone in a deployed test venue. FB-02 and RUN-04 remain open; do not enable for public use. |
+
+## Feedback QR verification
+
+The FB-01 branch starts from develop independently of the local VEN-03 and MEN-01 branches. Lint, TypeScript, the production build and all 29 tests passed, including the disposable MongoDB tests. Isolated production-mode Chrome decoded the generated PNG and opened the mobile guest form. Checks passed for anonymous and optional contact submissions, manager/runner/cross-venue denial of QR issuance, replay after a lost success response without a duplicate case, and old-code rejection after replacement. No emails were sent.
+
+To finish QA, enable FEEDBACK_QR_ENABLED=true only in a test deployment, apply the feedback indexes, issue the QR as a Super Admin and scan it on a physical phone. Submit synthetic feedback and verify the private test database. GitHub Project checks have not run for this local branch. Keep public intake disabled until the inbox and email workflow in FB-02 and privacy lifecycle in FB-04 are ready. Immediate help directs guests to staff until RUN-04.
 
 ## Venue configuration verification
 
