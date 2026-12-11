@@ -5,11 +5,27 @@ import {
   acceptInvitations,
   assignableRoles,
   changeMember,
+  directoryDisplayMembers,
   inviteMember,
   listDirectory,
 } from '../src/server/staff-directory.mjs';
 import { migrateInvitationIndex } from '../scripts/invitation-index.mjs';
 import { staffVenueAccess } from '../src/server/staff-access.mjs';
+
+test('duplicate directory names show stable venue references independent of row order', () => {
+  const members = [
+    { staffId: 'former', name: 'kitchen@example.test', role: 'cook', status: 'Inactive', venueStaffRef: 'pilot-1' },
+    { staffId: 'successor', name: 'Kitchen@example.test', role: 'cook', status: 'Inactive', venueStaffRef: 'pilot-2' },
+    { staffId: 'manager', name: 'Alex Chen', venueStaffRef: 'pilot-3' },
+  ];
+  const labels = directoryDisplayMembers(members);
+  assert.deepEqual(labels.map(m => m.displayLabel), [
+    'kitchen@example.test · Venue staff ref pilot-1',
+    'Kitchen@example.test · Venue staff ref pilot-2',
+    'Alex Chen',
+  ]);
+  assert.deepEqual(directoryDisplayMembers([...members].reverse()), [...labels].reverse());
+});
 
 test('administration roles and unverified identities', async () => {
   assert.deepEqual(assignableRoles('manager'), ['cook', 'runner']);
@@ -142,7 +158,7 @@ test('venue administration on a MongoDB replica set', {
       manager,
       'pilot',
       invited.staffId,
-      { active: false },
+      { active: false, role: 'cook' },
       changed.version,
     );
     await acceptInvitations(db, identity);
@@ -156,6 +172,20 @@ test('venue administration on a MongoDB replica set', {
     await acceptInvitations(db, identity);
     const successor = { ...identity, subject: 'replacement-subject' };
     await acceptInvitations(db, successor);
+    assert.equal((await staffVenueAccess(db, successor, venueId)).role, 'cook');
+    assert.equal(await staffVenueAccess(db, identity, venueId), null);
+    const disabled = await changeMember(db, manager, 'pilot', replacement.staffId, { active: false }, 2);
+    const coworkers = directoryDisplayMembers(await listDirectory(db, manager, 'pilot'))
+      .filter(member => member.name === body.email);
+    assert.equal(coworkers.length, 2);
+    for (const member of coworkers) {
+      assert.equal(member.role, 'cook');
+      assert.equal(member.status, 'Inactive');
+      assert.equal(member.displayLabel, `${body.email} · Venue staff ref ${member.venueStaffRef}`);
+    }
+    assert.notEqual(invited.venueStaffRef, disabled.venueStaffRef);
+    const selected = coworkers.find(member => member.venueStaffRef === disabled.venueStaffRef);
+    await changeMember(db, manager, 'pilot', selected.staffId, { active: true }, selected.version);
     assert.equal((await staffVenueAccess(db, successor, venueId)).role, 'cook');
     assert.equal(await staffVenueAccess(db, identity, venueId), null);
     const mgmt = await inviteMember(

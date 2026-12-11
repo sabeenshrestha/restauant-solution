@@ -34,12 +34,29 @@ function validate(body, allowed) {
 function entry(row) {
   return {
     staffId: row.publicId ?? row.staffId.toHexString(),
+    venueStaffRef: row._id.toHexString(),
     role: row.role,
     active: row.active,
     status: row.pending ? 'Invited' : row.active ? 'Active' : 'Inactive',
     name: row.label?.trim() || row.inviteEmail || `Venue staff ref ${row._id.toHexString()}`,
     version: row.version ?? 0,
   };
+}
+
+// Apply presentation labels after loading all members of the selected venue.
+export function directoryDisplayMembers(members) {
+  const counts = new Map();
+  const normalise = (name) => name.trim().normalize('NFC').toLowerCase();
+  for (const { name } of members) {
+    const key = normalise(name);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return members.map((member) => ({
+    ...member,
+    displayLabel: counts.get(normalise(member.name)) > 1
+      ? `${member.name} · Venue staff ref ${member.venueStaffRef}`
+      : member.name,
+  }));
 }
 
 async function authority(db, identity, publicId, session) {

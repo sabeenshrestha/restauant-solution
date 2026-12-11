@@ -7,7 +7,7 @@ type Member = {
   staffId: string;
   role: string;
   status: string;
-  name: string;
+  displayLabel: string;
   version: number;
 };
 export default function Directory({
@@ -37,7 +37,7 @@ export default function Directory({
       member &&
       member.status !== 'Inactive' &&
       !fields.has('enabled') &&
-      !window.confirm(`Deactivate venue access for ${member.name} (${member.role})?`)
+      !window.confirm(`Deactivate venue access for ${member.displayLabel} (${member.role})?`)
     )
       return;
     const headers: Record<string, string> = {
@@ -109,19 +109,21 @@ export default function Directory({
       <ul>
         {members.map((member) => (
           <li key={member.staffId}>
-            <strong>{member.name}</strong>
+            <strong>{member.displayLabel}</strong>
             <div>
               {member.role} · {member.status}
             </div>
             {roles.includes(member.role) &&
               (editing === member.staffId ? (
                 <form
+                  aria-labelledby={`edit-label-${member.staffId}`}
                   key={member.version}
                   onSubmit={(e) => {
                     e.preventDefault();
                     void submit(e.currentTarget, member);
                   }}
                 >
+                  <p id={`edit-label-${member.staffId}`}>Edit access for <strong>{member.displayLabel}</strong></p>
                   <label>
                     Venue role{' '}
                     <select name="role" defaultValue={member.role}>
@@ -148,6 +150,7 @@ export default function Directory({
               ) : (
                 <button type="button"
                   disabled={busy}
+                  aria-label={`Edit access for ${member.displayLabel}`}
                   onClick={() => setEditing(member.staffId)}
                 >
                   Edit access

@@ -2660,6 +2660,9 @@ components:
         staffId:
           type: string
           minLength: 1
+        venueStaffRef:
+          type: string
+          description: Stable reference for the membership at this venue, used to distinguish staff with the same display name.
         role:
           type: string
           enum:
