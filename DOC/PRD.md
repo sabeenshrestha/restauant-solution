@@ -28,6 +28,8 @@ For each feature push, include the affected ID and update its row and the matchi
 | VEN-05 | Audit sensitive actions | A manager can identify who changed a price or setting, cancelled a dish or authorised a refund, when they did it and what changed. Cancellation history includes the reason. | Planned | — |
 | VEN-06 | Pause and resume orders | A manager pauses new ordering. An existing cart shows the pause before payment, while a paid guest can access confirmation and staff can finish service. Resuming admits new orders during service hours. | Planned | — |
 
+**VEN-01 review and QA (11 December 2026, `64be5f3`).** Local Chrome QA and 26 automated tests passed the core save, access and persistence checks. The Manager view can keep showing old settings after fresh data arrives; fix and retest before sign-off. Live Auth0 acceptance and feature-branch CI remain unverified. See the [QA evidence](../PROJECT_PROGRESS.md#venue-configuration-verification).
+
 **Permissions.** The pilot roles are super admin, venue manager, cook and runner. Manager permissions include table transfers, assignments, cancellations, refunds, pausing orders and managing feedback. A super admin has managerial access for authorised venues. Expediter is a kitchen responsibility with a whole-order view. Guests access only their own orders. Staff-assisted submission uses an authorised staff login.
 
 ## 2. Menu and availability
