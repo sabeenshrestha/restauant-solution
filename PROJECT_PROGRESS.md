@@ -8,7 +8,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 ## Staff entry verification
 
-Merged into `develop` at `e8b4f83`. CI passed the clean install, lint, TypeScript, all nine automated tests, production build and production home-page smoke test. Regression tests cover revisiting a completed sign-in and an older tab returning before the newer one. The sign-in tests used a simulated provider and database. Live QA on 11 December 2026 at `404bfc6` passed Auth0 sign-in, the callback and session persistence on reload. The venue page showed “No active venue access”. All ten current automated tests passed. [PR #1](https://github.com/sabeenshrestha/restauant-solution/pull/1) · [Passing QA run](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48676555321)
+Merged into `develop` at `e8b4f83`. CI passed the clean install, lint, TypeScript, all nine automated tests, production build and production home-page smoke test. Regression tests cover revisiting a completed sign-in and an older tab returning before the newer one. The sign-in tests used a simulated provider and database. Live QA on 11 December 2026 at `404bfc6` passed Auth0 sign-in, the callback and session persistence on reload. The venue page showed “No active venue access”. An active cook membership subsequently routed the same live session to Kitchen for the assigned test venue. All ten current automated tests passed. [PR #1](https://github.com/sabeenshrestha/restauant-solution/pull/1) · [Passing QA run](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48676555321)
 
 ## Staff directory verification
 
@@ -22,5 +22,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features remain **0 of 35*
 
 ## Resume here
 
-1. Provision a test membership for the authenticated account, then verify single-venue, multi-venue, deactivated and switch-account journeys.
+1. Verify runner, multi-venue manager, deactivated membership and switch-account journeys.
 2. From the management workspace, open Staff directory, invite a test user, then check role changes, deactivation and audit records. Record verification evidence before closing VEN-02.
