@@ -359,6 +359,24 @@ test('venue administration on a MongoDB replica set', {
     // A claim made before this change only has its existing audit history.
     await members.updateOne({_id:stale._id},{$unset:{supersededBy:''}});
     await assertClosed();
+
+    // Exercise both invitations through the manager-facing service on a reused address.
+    const joined = await members.findOne({_id:legacy._id});
+    await changeMember(db,manager,'pilot',joined.publicId,{active:false},joined.version);
+    const offer = {...address,replacement:true};
+    const first = await inviteMember(db,manager,'pilot',offer,'first-offer');
+    await changeMember(db,manager,'pilot',first.staffId,{active:false},first.version);
+    const second = await inviteMember(db,manager,'pilot',offer,'second-offer');
+    const newCook = {...replacementIdentity,subject:'second-offer-cook'};
+    await acceptInvitations(db,newCook);
+    assert.equal((await staffVenueAccess(db,newCook,venueId)).role,'cook');
+    const directory = await listDirectory(db,manager,'pilot');
+    const closed = directory.find(row=>row.staffId===first.staffId);
+    assert.equal(closed.superseded,true);
+    assert.equal(directory.find(row=>row.staffId===second.staffId).active,true);
+    await assert.rejects(changeMember(db,manager,'pilot',first.staffId,{active:true},closed.version),
+      error=>error.status===409 && /already claimed/.test(error.message));
+    assert.equal(await members.countDocuments({publicId:first.staffId,active:false,pending:false}),1);
   } finally {
     await db.dropDatabase();
     await client.close();
