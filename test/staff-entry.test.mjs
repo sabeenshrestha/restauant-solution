@@ -1,3 +1,4 @@
+import { currentStaffRevision, staffRevisionCookie } from '../src/state/staff-session-revision.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, createHash } from 'node:crypto';
@@ -112,11 +113,18 @@ test('revisiting a completed callback preserves the signed-in session', async (t
   const callback = await start();
   await finishLogin(config, callback, jar);
   const session = jar.get(sessionCookie).value;
+  const revision = jar.get(staffRevisionCookie).value;
+  assert.ok(revision);
+  assert.equal(currentStaffRevision(`theme=light; ${staffRevisionCookie}=${revision}`), revision);
+  assert.equal(currentStaffRevision('theme=light'), null);
   await assert.rejects(
     finishLogin(config, callback, jar),
     /No pending sign-in/,
   );
   assert.equal(jar.get(sessionCookie).value, session);
+  assert.equal(jar.get(staffRevisionCookie).value, revision);
+  await finishLogin(config, await start(), jar);
+  assert.notEqual(jar.get(staffRevisionCookie).value, revision);
   assert.equal((await readIdentity(config, session)).subject, 'staff1');
 });
 
