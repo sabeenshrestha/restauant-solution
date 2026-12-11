@@ -21,14 +21,14 @@ For each feature push, include the affected ID and update its row and the matchi
 
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
-| VEN-01 | Configure venue | A super admin configures service hours, floors, tables, kitchen/bar stations and one feedback email recipient. Staff at the pilot venue see the configured destinations. | In QA | — |
+| VEN-01 | Configure venue | A super admin configures service hours, floors, tables, kitchen/bar stations and one feedback email recipient. Staff at the pilot venue see the configured destinations. | Done | — |
 | VEN-02 | Individual staff access | Cooks and runners use individual credentials and see their permitted workspace on a device. Managers see only authorised venues. Super admins manage venue access. | Done | — |
 | VEN-03 | Table ordering QR | Scanning the code for Upstairs Table 12 shows the correct venue, floor and table before checkout. The guest can browse without registering. | Planned | — |
 | VEN-04 | Transfer an order | A manager selects one order and corrects its destination. Kitchen, runner and manager views show the new table, the original table remains in history, and other orders at the old table stay there. | Planned | — |
 | VEN-05 | Audit sensitive actions | A manager can identify who changed a price or setting, cancelled a dish or authorised a refund, when they did it and what changed. Cancellation history includes the reason. | Planned | — |
 | VEN-06 | Pause and resume orders | A manager pauses new ordering. An existing cart shows the pause before payment, while a paid guest can access confirmation and staff can finish service. Resuming admits new orders during service hours. | Planned | — |
 
-**VEN-01 review and QA (11 December 2026).** The Manager view now shows refreshed settings without a manual reload, while Super Admin edits are preserved. Local Chrome QA and all 27 automated tests passed. The follow-up fix passed the live Auth0-backed Chrome tab-return check in a disposable venue. Keep VEN-01 in QA until the follow-up is integrated and its checks pass. See the [QA evidence](../PROJECT_PROGRESS.md#venue-configuration-verification).
+**VEN-01 signed off on 11 December 2026.** Live Auth0-backed QA passed in a disposable venue at `1b0f1bf`: save and reload, Manager read-only access and tab-return refresh, Cook and Runner destinations, venue isolation, stale-save protection and audit logging. The follow-up merged into `develop` at `7729866` in [PR #16](https://github.com/sabeenshrestha/restauant-solution/pull/16), and [GitHub checks passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48709228038). This is feature sign-off, not pilot release. See the [QA evidence](../PROJECT_PROGRESS.md#venue-configuration-verification).
 
 **Permissions.** The pilot roles are super admin, venue manager, cook and runner. Manager permissions include table transfers, assignments, cancellations, refunds, pausing orders and managing feedback. A super admin has managerial access for authorised venues. Expediter is a kitchen responsibility with a whole-order view. Guests access only their own orders. Staff-assisted submission uses an authorised staff login.
 

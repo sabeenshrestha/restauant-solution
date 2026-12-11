@@ -4,7 +4,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
-| VEN-01 · Configure venue | In QA | Save/reload, automatic Manager refresh, four staff roles, isolation and 27 automated tests passed locally. | Integrate the follow-up fix and verify its GitHub checks before sign-off. |
+| VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 
 ## Venue configuration verification
@@ -17,7 +17,7 @@ VEN-01 implements the [S04 settings workflow](https://stitch.withgoogle.com/proj
 
 **Live Auth0 follow-up:** The hosted Auth0-backed session passed saving, persistence, Manager read-only access, Cook/Runner destinations, venue isolation, stale-write recovery and audit logging. Returning to the open Manager tab initially still left the old data. The follow-up adds Manager-only visibility/focus refetching and a ten-second fallback while the tab is visible; it also types the settings route parameters explicitly. The refetch test verifies a real GET on tab return, fallback behaviour, no hidden-tab requests, listener cleanup and preservation of unsaved Super Admin edits. The latest settings appeared without manual refresh during the live Chrome tab-switch retest; temporary QA access was revoked afterward. The production build, TypeScript and all 27 tests passed, and VS Code reported no route errors. No pilot data was used.
 
-**Operational sign-off pending:** Integrate the follow-up and verify its GitHub checks before marking Done.
+**Signed off on 11 December 2026.** The reviewed follow-up `1b0f1bf` merged in [PR #16](https://github.com/sabeenshrestha/restauant-solution/pull/16) at `7729866`. [Project checks on develop](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48709228038) passed after merge, including both replica-set integration tests and production smoke checks. No pilot release was made.
 
 ## Staff entry verification
 
@@ -51,9 +51,9 @@ Production release review remains open. The dependency audit reported seven advi
 
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.
 
-The scaffold is infrastructure. Completed Phase 1 PRD features remain **1 of 35**. Start the next feature branch from the latest `develop`.
+The scaffold is infrastructure. Completed Phase 1 PRD features: **2 of 35**. Start the next feature branch from the latest `develop`.
 
 ## Resume here
 
-1. Active feature: VEN-01, Configure venue. Integrate the Manager refresh and route typing follow-up, then verify its GitHub checks before marking Done. Do not use pilot data.
-2. Use the configured destinations for VEN-03 table ordering QR codes. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.
+1. Next feature: VEN-03, table ordering QR codes. Use the configured venue, floor and table destinations.
+2. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.
