@@ -6,6 +6,7 @@ export class DirectoryError extends Error {
     super(message);
     this.status = status;
     this.returningMembers = undefined;
+    this.review = undefined;
   }
 }
 const fail = (status, message) => {
@@ -38,6 +39,7 @@ function entry(row) {
     venueStaffRef: row._id.toHexString(),
     role: row.role,
     active: row.active,
+    ...(row.pending && row.replacement ? { pendingReplacement: true } : {}),
     ...(row.pending && row.returningStaffId ? { reviewEmail: row.inviteEmail } : {}),
     status: row.pending ? 'Invited' : row.active ? 'Active' : 'Inactive',
     name: row.label?.trim() || row.inviteEmail || `Venue staff ref ${row._id.toHexString()}`,
@@ -129,8 +131,47 @@ async function audit(db, session, actor, row, action, change) {
     );
 }
 
+const replacementPending = 'A replacement invitation is already pending. Cancel it before reactivating a former employee.';
+
+function validateReview(review) {
+  if (!review || typeof review.id !== 'string' || !review.id ||
+      !Number.isSafeInteger(review.version) || review.version < 0) fail(400, 'Invalid invitation reference or version.');
+}
+
+async function reviewedInvitation(db, actor, issuer, review, session) {
+  validateReview(review);
+  const row = await db.collection('memberships').findOne({
+    venueId: actor.venueId, inviteIssuer: issuer, publicId: review.id, version: review.version,
+    pending: true, replacement: { $ne: true },
+  }, { session });
+  if (!row) fail(409, 'This invitation changed or was cancelled. Refresh the directory.');
+  checkRole(actor, row.role);
+  return row;
+}
+
+function previousMembers(db, address, pending, session) {
+  const matches = [address];
+  if (pending?.returningStaffId) matches.push({ staffId: pending.returningStaffId });
+  return directoryRows(db, {
+    venueId: address.venueId, active: false, pending: { $ne: true },
+    unclaimed: { $ne: true }, $or: matches,
+  }, session).toArray();
+}
+
+export async function reviewInvitation(db, identity, venue, review) {
+  const actor = await authority(db, identity, venue);
+  const row = await reviewedInvitation(db, actor, identity.issuer, review);
+  const previous = await previousMembers(db, {
+    venueId: actor.venueId, inviteIssuer: row.inviteIssuer, inviteEmail: row.inviteEmail,
+  }, row);
+  if (!previous.length) fail(409, 'The available choices changed. Refresh the directory.');
+  return { review, email: row.inviteEmail, role: row.role,
+    returningMembers: previous.filter(member => assignableRoles(actor.role).includes(member.role)).map(entry) };
+}
+
 export async function inviteMember(db, identity, venue, body, key) {
-  validate(body, ['email', 'role', 'replacement']);
+  validate(body, ['email', 'role', 'replacement', 'review']);
+  if (body.review !== undefined) validateReview(body.review);
   if (body.replacement !== undefined && body.replacement !== true) fail(400, 'Invalid replacement choice.');
   const email =
     typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -146,7 +187,7 @@ export async function inviteMember(db, identity, venue, body, key) {
       const hash = (data) =>
         createHash('sha256').update(JSON.stringify(data)).digest('hex');
       const _id = hash(scope),
-        requestDigest = hash(body.replacement ? [email, body.role, 'replacement'] : [email, body.role]);
+        requestDigest = hash([email, body.role, ...(body.replacement ? ['replacement'] : []), ...(body.review ? [body.review.id, body.review.version] : [])]);
       const keys = db.collection('operationKeys');
       const saved = await keys.findOne({ _id }, { session });
       if (saved) {
@@ -161,20 +202,31 @@ export async function inviteMember(db, identity, venue, body, key) {
         inviteEmail: email,
       };
       const pending = await members.findOne({ ...address, pending: true }, { session });
-      const matches = [{ ...address }];
-      if (pending?.returningStaffId) matches.push({ staffId: pending.returningStaffId });
-      const previous = await directoryRows(db, {
-        venueId: actor.venueId, active: false, pending: { $ne: true },
-        unclaimed: { $ne: true }, $or: matches,
-      }, session).toArray();
+      if (pending?.replacement) fail(409, replacementPending);
+      if (body.review) {
+        const reviewed = await reviewedInvitation(db, actor, identity.issuer, body.review, session);
+        if (!pending?._id.equals(reviewed._id)) fail(409, 'Invitation details changed. Refresh the directory.');
+      }
+      const previous = await previousMembers(db, address, pending, session);
       if (previous.length && !body.replacement) {
         const error = new DirectoryError(409, 'This address belongs to a previous venue membership. Choose how to proceed.');
         error.returningMembers = previous.filter(row => assignableRoles(actor.role).includes(row.role)).map(entry);
+        if (pending) {
+          checkRole(actor, pending.role);
+          error.review = { id: pending.publicId, version: pending.version };
+        }
         throw error;
       }
+      if (pending && body.replacement && !body.review) fail(409, 'Refresh and review the pending invitation first.');
       if (pending && !(body.replacement && !pending.replacement && previous.length))
         fail(409, 'This email already has a pending invitation.');
       if (pending) checkRole(actor, pending.role);
+      if (body.replacement) {
+        if (!previous.length) fail(409, 'The former membership changed. Refresh the directory.');
+        // A concurrent reactivation must be ordered against the replacement decision.
+        await members.updateMany({ _id: { $in: previous.map(row => row._id) } },
+          { $inc: { administrationSequence: 1 } }, { session });
+      }
       const row = pending ? { ...pending, role: body.role, replacement: true, version: pending.version + 1 } : {
         ...address,
         _id: new ObjectId(),
@@ -186,11 +238,12 @@ export async function inviteMember(db, identity, venue, body, key) {
         replacement: body.replacement === true,
         version: 1,
       };
+      if (pending?.returningStaffId) row.replacementForStaffId = pending.returningStaffId;
       delete row.returningStaffId;
       try {
         if (pending) {
           await members.updateOne({ _id: pending._id }, {
-            $set: { replacement: true, role: row.role, version: row.version },
+            $set: { replacement: true, role: row.role, version: row.version, ...(row.replacementForStaffId ? {replacementForStaffId: row.replacementForStaffId} : {}) },
             $unset: { returningStaffId: '' },
           }, { session });
         } else await members.insertOne(row, { session });
@@ -226,7 +279,8 @@ export async function changeMember(
   body,
   version,
 ) {
-  validate(body, ['active', 'role']);
+  validate(body, ['active', 'role', 'review']);
+  if (body.review !== undefined) validateReview(body.review);
   if (typeof body.active !== 'boolean')
     fail(400, 'An active status is required.');
   return db.client.withSession((session) =>
@@ -248,6 +302,19 @@ export async function changeMember(
         fail(403, 'Another administrator must change your access.');
       if (version !== null && version !== (row.version ?? 0))
         fail(409, 'This entry changed. Refresh and review it again.');
+      if (body.review) {
+        const reviewed = await reviewedInvitation(db, actor, identity.issuer, body.review, session);
+        const linked = reviewed.returningStaffId?.equals(row.staffId) ||
+          (row.inviteEmail === reviewed.inviteEmail && row.inviteIssuer === reviewed.inviteIssuer);
+        if (!linked || row.active || !body.active || row.pending || row.unclaimed)
+          fail(409, 'The reactivation choices changed. Refresh the directory.');
+      }
+      if (!row.active && body.active && !row.pending && !row.unclaimed) {
+        const matches = [{ replacementForStaffId: row.staffId }];
+        if (row.inviteEmail) matches.push({ inviteEmail: row.inviteEmail, inviteIssuer: row.inviteIssuer });
+        if (await members.findOne({ venueId: actor.venueId, replacement: true, pending: true, $or: matches }, { session }))
+          fail(409, replacementPending);
+      }
       // Unclaimed accounts can only return to the invitation state.
       const pending = row.unclaimed === true || row.pending === true;
       const next = {
@@ -271,7 +338,8 @@ export async function changeMember(
         if (row.inviteEmail) linked.push({ inviteIssuer: row.inviteIssuer, inviteEmail: row.inviteEmail, returningStaffId: { $exists: false } });
         const obsolete = await members.find({
           venueId: row.venueId, pending: true, replacement: { $ne: true },
-          role: { $in: assignableRoles(actor.role) }, $or: linked,
+          role: { $in: assignableRoles(actor.role) },
+          ...(body.review ? { publicId: body.review.id } : { $or: linked }),
         }, { session }).toArray();
         for (const invitation of obsolete) {
           await members.deleteOne({ _id: invitation._id }, { session });

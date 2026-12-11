@@ -14,6 +14,8 @@ Merged into `develop` at `e8b4f83`. CI passed the clean install, lint, TypeScrip
 
 [PR #3](https://github.com/sabeenshrestha/restauant-solution/pull/3) merged into develop at `6bfdcba`. All 16 tests passed at `cbaaee2`, including the MongoDB replica-set test for invitation replay, venue boundaries, stale edits, cancellation and revocation. Lint, TypeScript, the production build and the HTTP smoke tests passed. [CI run](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48683738667). A deployed walkthrough requires a provisioned administrator and an invitee with a verified email.
 
+Review loads a specific invitation version without creating a new invitation. Both decisions reject stale reviews. Confirmed replacements require cancellation before reactivation.
+
 Returning employees require explicit administrator approval to reactivate their selected membership. A replacement invitation preserves the former employee’s access state.
 
 Directory rows and edit forms distinguish repeated display names (including collapsed whitespace) by venue membership reference. Regression coverage includes selective reactivation of two inactive cooks with the same work email.
