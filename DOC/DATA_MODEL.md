@@ -51,7 +51,7 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 ### Venue settings persistence (VEN-01)
 
-Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. Venue settings do not issue QR codes; Super Admins do that separately in VEN-03. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address.
+Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. Venue settings do not issue QR codes; Super Admins do that separately in VEN-03. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address. Historical venue renames are detected from the saved names even when a name cannot be displayed; the audit view marks those names as hidden.
 
 ### Table ordering QR persistence (VEN-03)
 
