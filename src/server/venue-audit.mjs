@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { staffVenueAccess } from './staff-access.mjs';
 import { MAX_VENUE_TABLES } from './venue-settings.mjs';
@@ -142,9 +143,27 @@ function layoutChange(out, label, before, after, nameKey, limit = 150) {
     after: a ? `${a.length} configured${details.length ? ` (${details.join(', ')})` : ''}` : 'Not recorded' });
 }
 
-function tableLocationChanges(details, safe) {
-  const table = visibleName(safe?.tableLabel);
+function visibleTableLabel(value) {
+  if (typeof value !== 'string' || value.length > 80 || /\p{Cc}/u.test(value)) return '';
+  const name = value.trim().replace(/\s+/gu, ' ');
+  // Slashes and colons are allowed only as word separators, not in URLs.
+  const text = name.replaceAll(' / ', ' ').replaceAll(': ', ' ');
+  if (!/^[\p{L}\p{N}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier} .,'’&()#?!+–—-]+$/u.test(text) ||
+      /(?:https?\s*:|\bwww\.)/i.test(name) || /[A-Za-z0-9_-]{32,}/.test(name) ||
+      /(?:\d[\s().+-]*){7}/.test(name)) return '';
+  return name;
+}
+
+function tableDisplayRef(venueId, tableId) {
+  const venue = ref(venueId), table = ref(tableId);
+  // The reference is for display only, never looked up or used for access.
+  return venue && table ? createHash('sha256').update(`audit-table:${venue}:${table}`).digest('hex').slice(0, 16) : '';
+}
+
+function tableLocationChanges(details, safe, tableReference) {
+  const table = visibleTableLabel(safe?.tableLabel);
   if (table) details.push({ label: 'Table', after: table });
+  else if (tableReference) details.push({ label: 'Table reference', after: tableReference });
   const floor = visibleName(safe?.tableFloorName);
   const number = safe?.tableFloorNumber;
   if (floor) details.push({ label: 'Floor', after: floor });
@@ -152,7 +171,7 @@ function tableLocationChanges(details, safe) {
     details.push({ label: 'Floor', after: `Floor ${number} (name hidden)` });
 }
 
-export function auditChanges(action, safe) {
+export function auditChanges(action, safe, tableReference = '') {
   const details = [];
   const before = safe?.before, after = safe?.after;
   if (action === 'venue-settings-updated') {
@@ -170,7 +189,7 @@ export function auditChanges(action, safe) {
     change(details, 'Manual ordering pause', paused ? 'Not paused' : 'Paused', paused ? 'Paused' : 'Not paused');
     change(details, 'Ordering version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'runner-assignment-changed') {
-    tableLocationChanges(details, safe);
+    tableLocationChanges(details, safe, tableReference);
     const assignmentChanges = new Map([['assigned', 'Assigned'], ['handed-over', 'Handed over'], ['cleared', 'Cleared'], ['recovered', 'Recovered after unchanged save']]);
     const update = assignmentChanges.get(safe?.assignmentChange);
     if (update) details.push({ label: 'Assignment', after: update });
@@ -178,7 +197,7 @@ export function auditChanges(action, safe) {
   } else if (action === 'menu-published') {
     menuChanges(details, safe);
   } else if (action === 'feedback-qr-issued' || action === 'table-ordering-qr-issued') {
-    if (action === 'table-ordering-qr-issued') tableLocationChanges(details, safe);
+    if (action === 'table-ordering-qr-issued') tableLocationChanges(details, safe, tableReference);
     change(details, 'QR version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'membership-updated') {
     change(details, 'Role', role(before?.role), role(after?.role));
@@ -267,7 +286,8 @@ export async function readVenueAudit(db, identity, publicId, options = {}) {
         actor: row.roleAtAction === 'system' ? 'Assignment repair' : staffLabel(actors.get(ref(row.actorId)), identities),
         role: row.roleAtAction === 'system' ? 'System' : role(row.roleAtAction) || 'Role unavailable',
         ...(row.resourceType === 'membership' && { target: staffLabel(targets.get(ref(row.resourceId)), identities) }),
-        changes: auditChanges(row.action, row.safeChange),
+        changes: auditChanges(row.action, row.safeChange,
+          row.resourceType === 'table' ? tableDisplayRef(venue._id, row.resourceId) : ''),
       })),
     };
   });

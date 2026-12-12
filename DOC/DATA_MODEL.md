@@ -59,7 +59,7 @@ Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A 
 
 ### Audit history (VEN-05)
 
-Audit reads are scoped by internal venue ID and membership. The viewer selects typed fields only and resolves actor and target identities through the same venue, including historic memberships. The role at the time of the event comes from roleAtAction, not the staff member’s current role. The compound (venueId, at descending, _id descending) index supports stable pagination for events sharing a timestamp. Apply node scripts/venue-audit-indexes.mjs in the target database before rollout. The view has no write, export or cross-venue operation.
+Audit reads are scoped by internal venue ID and membership. The viewer selects typed fields only and resolves actor and target identities through the same venue, including historic memberships. The role at the time of the event comes from roleAtAction, not the staff member’s current role. The compound (venueId, at descending, _id descending) index supports stable pagination for events sharing a timestamp. Apply node scripts/venue-audit-indexes.mjs in the target database before rollout. The view has no write, export or cross-venue operation. Table audit events show safe punctuation and emoji in recorded table labels. A missing or hidden label uses a stable venue-scoped display reference derived from the event, not a raw table identifier or credential. The reader never guesses an old label or floor from the current layout.
 
 ### Published menu persistence (MEN-01)
 

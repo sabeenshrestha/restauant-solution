@@ -125,7 +125,10 @@ test('the table QR identifies only an active table, rotates atomically, and leak
       { $unset: { 'safeChange.tableLabel': '', 'safeChange.tableFloorName': '', 'safeChange.tableFloorNumber': '' } });
     const legacyHistory = await readVenueAudit(db, manager, 'pilot', { category: 'qr' });
     assert.equal(legacyHistory.events[1].action, 'Table ordering QR issued');
-    assert.deepEqual(legacyHistory.events[1].changes, [{ label: 'QR version', before: '0', after: '1' }]);
+    const legacyChanges = legacyHistory.events[1].changes;
+    assert.equal(legacyChanges[0].label, 'Table reference');
+    assert.match(legacyChanges[0].after, /^[a-f0-9]{16}$/);
+    assert.deepEqual(legacyChanges.slice(1), [{ label: 'QR version', before: '0', after: '1' }]);
     // Two tables may legitimately share their label on different floors.
     await tables.insertOne({ venueId: first, publicId: 'table12-lower', label: 'Table 12', floorId: 'lower' });
     await issueTableQr(db, admin, 'pilot', 'table12-lower', 0, origin);
