@@ -31,6 +31,7 @@ export default async function Workspace({
         {authorised.role === 'super_admin' && <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/table-qr`}>Table ordering QR codes</Link></div>}
         {authorised.role === 'super_admin' && feedbackEnabled() && <div><Link
           href={`/staff/venues/${encodeURIComponent(venue)}/management/feedback-qr`}>Feedback QR code</Link></div>}
+        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/feedback`}>Feedback inbox</Link></div>
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/audit`}>Audit history</Link></div>
       </nav>}
       {workspace !== 'runner' && (

@@ -70,20 +70,24 @@ test('feedback QR and private intake stay separate and venue-scoped, including r
     assert.ok(!JSON.stringify(venue).includes(token));
 
     const key = randomUUID();
-    assert.deepEqual(await Promise.all([
+    const replay = await Promise.all([
       submitFeedback(db, token, key, anonymous, now), submitFeedback(db, token, key, anonymous, now),
-    ]), [{ received: true }, { received: true }]);
+    ]);
+    assert.deepEqual(replay[0], replay[1]);
+    assert.equal(replay[0].received, true);
+    assert.match(replay[0].reference, /^FB-[A-F0-9]{24}$/);
+    assert.equal(await db.collection('jobs').countDocuments({ venueId: first }), 1);
     assert.equal(await db.collection('feedbackCases').countDocuments({ venueId: first }), 1);
     await assert.rejects(submitFeedback(db, token, key, contactable, now), { status: 409 });
-    assert.deepEqual(await submitFeedback(db, otherToken, key, contactable, now), { received: true });
+    assert.equal((await submitFeedback(db, otherToken, key, contactable, now)).received, true);
     const recorded = await db.collection('feedbackCases').findOne({ venueId: second });
     assert.deepEqual(recorded.sensitive, validateFeedback(contactable).sensitive);
-    assert.equal(recorded.emailState, 'not_queued');
+    assert.equal(recorded.emailState, 'queued');
     assert.equal((await db.collection('feedbackIntakeWindows').findOne({ _id: firstMinute })).count, 1);
     await db.collection('feedbackIntakeWindows').updateOne({ _id: firstMinute }, { $set: { count: 60 } });
     await assert.rejects(submitFeedback(db, token, randomUUID(), anonymous, now), { status: 429 });
-    assert.deepEqual(await submitFeedback(db, token, key, anonymous, now), { received: true });
-    assert.deepEqual(await submitFeedback(db, token, randomUUID(), anonymous, new Date(now.getTime() + 60000)), { received: true });
+    assert.deepEqual(await submitFeedback(db, token, key, anonymous, now), replay[0]);
+    assert.equal((await submitFeedback(db, token, randomUUID(), anonymous, new Date(now.getTime() + 60000))).received, true);
 
     const rotated = tokenFrom((await issueFeedbackQr(db, admin, 'venue-one', 1, origin)).url);
     assert.equal(await resolveFeedbackQr(db, token), null);
@@ -91,7 +95,7 @@ test('feedback QR and private intake stay separate and venue-scoped, including r
     await db.collection('venues').updateOne({ _id: first }, { $set: { active: false } });
     assert.equal(await resolveFeedbackQr(db, rotated), null);
     await assert.rejects(submitFeedback(db, rotated, randomUUID(), anonymous, now), { status: 404 });
-    assert.equal(await db.collection('jobs').countDocuments(), 0);
+    assert.equal(await db.collection('jobs').countDocuments({ kind: 'feedback-email', state: 'queued' }), 3);
     const audit = await db.collection('auditEvents').find({ venueId: first }).toArray();
     assert.equal(audit.length, 2);
     assert.ok(audit.every(event => event.action === 'feedback-qr-issued'));

@@ -6,6 +6,7 @@ import * as menu from '../../../src/server/menu.mjs';
 import * as qr from '../../../src/server/table-qr.mjs';
 import * as feedback from '../../../src/server/feedback.mjs';
 import * as audit from '../../../src/server/venue-audit.mjs';
+import * as inbox from '../../../src/server/feedback-inbox.mjs';
 import { readIdentity } from '../../../src/server/staff-session.mjs';
 import { staffDatabase } from '../../../src/server/staff-db.mjs';
 import { GET as listStaff, POST as inviteStaff } from '../../../src/app/api/v1/venues/[venueId]/members/route';
@@ -13,6 +14,8 @@ import { GET as getReview } from '../../../src/app/api/v1/venues/[venueId]/membe
 import { PATCH as updateStaff } from '../../../src/app/api/v1/venues/[venueId]/members/[staffId]/route';
 import { GET as getSettings, PUT as changeSettings } from '../../../src/app/api/v1/venues/[venueId]/settings/route';
 import { GET as getMenu, PUT as publishMenu } from '../../../src/app/api/v1/venues/[venueId]/menu/route';
+import { GET as getInbox } from '../../../src/app/api/v1/venues/[venueId]/feedback/route';
+import { POST as retryNotification } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/notification-retries/route';
 import { GET as getAudit } from '../../../src/app/api/v1/venues/[venueId]/audit/route';
 import { POST as issueTableQr } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/qr/route';
 import { POST as issueFeedbackQr } from '../../../src/app/api/v1/venues/[venueId]/feedback-qr/route';
@@ -52,10 +55,15 @@ jest.mock('../../../src/server/venue-audit.mjs', () => ({
   readVenueAudit: jest.fn(),
 }));
 
+jest.mock('../../../src/server/feedback-inbox.mjs', () => ({
+  FeedbackInboxError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  readFeedbackInbox: jest.fn(), retryFeedbackNotification: jest.fn(),
+}));
+
 const identity = { subject: 'test-manager' }, db = {};
 const origin = 'https://bistro.example.test';
 const context = (extra = {}) => ({ params: Promise.resolve({ venueId: 'bistro', staffId: 'staff-1',
-  tableId: 'table-12', tableToken: 'test-table-code', feedbackToken: 'test-feedback-code', ...extra }) });
+  tableId: 'table-12', reference: 'FB-000000000000000000000001', tableToken: 'test-table-code', feedbackToken: 'test-feedback-code', ...extra }) });
 function request(method = 'GET', header = {}, body, query = '') {
   const headers = { origin, 'X-Staff-Scope': 'current-venue-scope', 'Content-Type': 'application/json',
     'If-Match': '"2"', ...header };
@@ -83,9 +91,9 @@ afterEach(() => {
   else process.env.STAFF_APP_URL = originalOrigin;
 });
 
-const reads = [listStaff, getReview, getSettings, getMenu, getAudit];
+const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox];
 const writers = [[inviteStaff, 'POST'], [updateStaff, 'PATCH'], [changeSettings, 'PUT'], [publishMenu, 'PUT'],
-  [issueTableQr, 'POST'], [issueFeedbackQr, 'POST']];
+  [issueTableQr, 'POST'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST']];
 
 test.each([...reads.map(handler => [handler, 'GET']), ...writers])('%p denies unsigned requests', async (handler, verb) => {
   cookies.mockResolvedValue({ get: () => undefined });
@@ -192,9 +200,24 @@ test('anonymous feedback stays gated, accepts JSON with a retry key, and publish
   await response(sendFeedback, request('POST'), 400);
   await response(sendFeedback, request('POST', {}, 'not json'), 400);
   await response(sendFeedback, request('POST', {}, JSON.stringify('x'.repeat(16 * 1024))), 413);
-  feedback.submitFeedback.mockResolvedValueOnce({ received: true }).mockRejectedValueOnce(new feedback.FeedbackError(429, 'Try later'));
+  feedback.submitFeedback.mockResolvedValueOnce({ received: true, reference: 'FB-000000000000000000000001' }).mockRejectedValueOnce(new feedback.FeedbackError(429, 'Try later'));
   const res = await response(sendFeedback, request('POST', { 'Idempotency-Key': 'test-retry-key' }, '{"message":"Thanks"}'), 201);
-  expect(await res.json()).toEqual({ received: true });
+  expect(await res.json()).toEqual({ received: true, reference: 'FB-000000000000000000000001' });
   expect(feedback.submitFeedback).toHaveBeenCalledWith(db, 'test-feedback-code', 'test-retry-key', { message: 'Thanks' });
   expect((await response(sendFeedback, request('POST', {}, '{}'), 429)).headers.get('retry-after')).toBe('60');
+});
+
+
+test('feedback inbox uses scoped reads and retries the same reference without echoing server errors', async () => {
+  const reference = 'FB-000000000000000000000001';
+  inbox.readFeedbackInbox.mockResolvedValueOnce({cases:[]}).mockRejectedValueOnce(Error('internal diagnostic'));
+  const found = await response(getInbox,request('GET',{},undefined,'?reference='+reference),200);
+  expect(await found.json()).toEqual({cases:[]});
+  expect(inbox.readFeedbackInbox).toHaveBeenCalledWith(db,identity,'bistro',reference);
+  const unavailable=await response(getInbox,request(),503);
+  expect(await unavailable.json()).not.toHaveProperty('message','internal diagnostic');
+  inbox.retryFeedbackNotification.mockResolvedValueOnce({accepted:true});
+  const queued=await response(retryNotification,request('POST',{'Idempotency-Key':'synthetic-retry'}),202);
+  expect(await queued.json()).toEqual({accepted:true});
+  expect(inbox.retryFeedbackNotification).toHaveBeenCalledWith(db,identity,'bistro',reference,'synthetic-retry');
 });

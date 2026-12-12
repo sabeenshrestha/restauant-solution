@@ -9,6 +9,7 @@ Updated 12 December 2026. The planning baseline is main at eb66486. That revisio
 | VEN-03 · Table ordering QR | Ready for QA | Super Admin can issue and replace a downloadable QR; guests see only the venue, floor and table. Replaced and retired codes stop working. | Verify on a physical phone in a deployed test venue; verify menu browsing after MEN-01. |
 | MEN-01 · Publish the menu | Ready for QA | Managers and Super Admins publish categories, photos, prices, dietary and allergen labels, and venue-local time windows. Guests and assisting staff can browse the same published menu. | Deployed test venue walkthrough; no pilot release. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
+| FB-02 · Save case and notify | Ready for QA | Guest reference, venue inbox, retry and one live Resend delivery verified. | Verify the actual inbox link in a private hosted preview; no pilot release. |
 | VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access, feedback QR events and menu price changes are visible in a scoped read-only history. | Add and verify cancellation and refund history when those workflows ship. |
 
 ## Venue audit verification
@@ -17,6 +18,11 @@ Updated 12 December 2026. The planning baseline is main at eb66486. That revisio
 
 Local lint, TypeScript, the production build and all 32 tests passed, including the disposable MongoDB replica-set test for chronology with tied timestamps, role denial, venue isolation, read-only behavior and field allowlisting. Production-mode Chrome at phone width verified the settings and staff summaries, recorded actor and role, QR filter, paging and clearing the view after membership revocation. The test used synthetic identities. [PR #18](https://github.com/sabeenshrestha/restauant-solution/pull/18) merged to develop at bc5fb15 after GitHub Project checks passed. No deployment. Full acceptance remains open for price, cancellation and refund records.
 
+## Feedback inbox verification
+
+The guest receives a stable case reference. Under **Management → Feedback inbox**, venue Managers and Super Admins can find cases, check notification status, and retry an eligible failure. Email sends only a reference and restricted link. FB-03 owns assignment and resolution; FB-04 owns guest contact access and erasure. Public feedback and the email worker remain off by default.
+
+Local review and QA covered atomic case and job creation, role and venue boundaries, failure without losing a case, duplicate prevention, and a safe stop when prior delivery cannot be established. Production-mode Chrome at phone width verified guest references, the Manager inbox and retry, and the Super Admin link. The original browser pass used a fake sender. On 12 December 2026, one synthetic case on the original FB-02 branch was retried after a simulated failure and delivered to the approved test mailbox through Resend. The email contained only the reference and a placeholder HTTPS sign-in link. Both temporary keys were revoked; hosted sign-in and link verification remain open.
 
 ## Feedback QR verification
 

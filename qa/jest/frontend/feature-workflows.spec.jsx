@@ -101,10 +101,11 @@ test('feedback retry uses the same key until the guest changes the submission', 
   const previous = globalThis.fetch;
   const fetch = jest.fn().mockRejectedValueOnce(Error('network interruption'))
     .mockResolvedValueOnce({ ok: false, json: async () => ({ message: 'Please try again' }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ received: true }) });
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ received: true, reference: 'FB-000000000000000000000001' }) });
   globalThis.fetch = fetch;
   try {
     render(<FeedbackForm token="sample-table-code" />);
+    expect(screen.queryByLabelText(/Email for follow-up/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Feedback type'), { target: { value: 'suggestion' } });
     const message = screen.getByLabelText('Feedback', { exact: true });
     const send = screen.getByRole('button', { name: 'Send feedback' });
@@ -116,6 +117,7 @@ test('feedback retry uses the same key until the guest changes the submission', 
     fireEvent.change(message, { target: { value: 'More vegan options please' } });
     fireEvent.click(send);
     expect(await screen.findByRole('status')).toHaveTextContent('Your feedback was received');
+    expect(screen.getByRole('status')).toHaveTextContent('FB-000000000000000000000001');
     const keys = fetch.mock.calls.map(([, request]) => request.headers['Idempotency-Key']);
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[1]);

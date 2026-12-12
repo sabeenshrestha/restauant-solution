@@ -65,6 +65,11 @@ jobs:
           code=$(curl --silent --request POST --output "$RUNNER_TEMP/feedback.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/feedback/bad-code/cases)
           test "$code" = 404
 
+          code=$(curl --silent --output "$RUNNER_TEMP/feedback-inbox.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/feedback)
+          test "$code" = 401
+          code=$(curl --silent --request POST --output "$RUNNER_TEMP/feedback-retry.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/feedback/FB-REFERENCE/notification-retries)
+          test "$code" = 401
+
           code=$(curl --silent --output "$RUNNER_TEMP/audit.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/audit)
           test "$code" = 401
 
