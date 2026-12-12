@@ -60,7 +60,7 @@ test('venue settings use the verified user, enforce scope and never return priva
   const db = {
     client: { withSession: run => run({ withTransaction: runTransaction => runTransaction() }) },
     collection(name) {
-      if (name === 'venues') return { findOne: ({ publicId }) => publicId === 'pilot' ? venue : null };
+      if (name === 'venues') return { findOne: query => query.publicId === 'pilot' || query._id === venueId ? venue : null };
       if (name === 'staffIdentities') return { findOne: match => match.identityIssuer === identity.issuer &&
         match.identitySubject === identity.subject ? { _id: staffId } : null };
       if (name === 'memberships') return { findOne: match => match.active === true &&
@@ -148,6 +148,17 @@ test('venue settings persist atomically, preserve tables, and reject stale and c
     assert.ok(audits.every(row => row.roleAtAction === 'super_admin' &&
       row.action === 'venue-settings-updated' && typeof row.safeChange.feedbackRecipientChanged === 'boolean'));
     assert.doesNotMatch(JSON.stringify(audits), /@example\.test/);
+    const venues = db.collection('venues');
+    await venues.updateOne({ _id: pilot }, { $set: { active: false } });
+    await assert.rejects(readVenueSettings(db, manager, 'pilot'), { status: 403 });
+    await assert.rejects(readVenueSettings(db, admin, 'pilot'), { status: 403 });
+    await assert.rejects(saveVenueSettings(db, admin, 'pilot', update, 2), { status: 403 });
+    assert.equal(await readWorkspaceDestinations(db, cook, 'pilot', 'kitchen'), null);
+    assert.equal((await venues.findOne({ _id: pilot })).settingsVersion, 2);
+    assert.equal(await db.collection('auditEvents').countDocuments({ venueId: pilot }), 2);
+    assert.equal((await readVenueSettings(db, otherAdmin, 'other')).version, 0);
+    await venues.updateOne({ _id: pilot }, { $set: { active: true } });
+    assert.equal((await readVenueSettings(db, manager, 'pilot')).version, 2);
   } finally {
     await db.dropDatabase();
     await client.close();

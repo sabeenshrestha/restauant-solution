@@ -171,7 +171,7 @@ test('venue selection and protected workspace reads reflect membership changes',
       const match = (q) =>
         rows[name].filter((row) =>
           Object.entries(q).every(([k, v]) =>
-            v?.$in ? v.$in.includes(row[k]) : row[k] === v,
+            v?.$in ? v.$in.includes(row[k]) : v?.$ne === false ? row[k] !== false : row[k] === v,
           ),
         );
       return {
@@ -206,6 +206,13 @@ test('venue selection and protected workspace reads reflect membership changes',
     { id: 'harbour', name: 'Harbour', workspace: 'kitchen' },
     { id: 'market', name: 'Market', workspace: 'runner' },
   ]);
+  venue.active = false;
+  assert.deepEqual(await availableVenues(db, identity), [
+    { id: 'market', name: 'Market', workspace: 'runner' },
+  ]);
+  assert.equal(await workspaceVenue(db, identity, 'harbour', 'kitchen'), null);
+  venue.active = true;
+  assert.equal((await workspaceVenue(db, identity, 'harbour', 'kitchen')).role, 'cook');
   secondMembership.active = false;
   member.active = false;
   assert.deepEqual(await availableVenues(db, identity), []);

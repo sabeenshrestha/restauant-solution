@@ -174,6 +174,8 @@ Service windows use `{ day, opensAt, closesAt }`, where Monday is 0 and times ar
 
 The response contains no provider credentials or QR secrets. Staff workspaces show role-appropriate destinations without the feedback address. Guest QR creation and live ordering are tracked separately.
 
+An inactive venue is omitted from staff venue selection. Its settings and staff directory are unavailable, and existing invitations remain pending until the venue is active again.
+
 Staff invitations create an inactive, pending venue entry. Share the staff sign-in URL with the invitee. A matching verified provider email and issuer activate that entry at venue entry. Membership responses include the display name, status and version. The directory sends the quoted version in `If-Match` when editing and reloads after a conflict. Re-saving unchanged active access returns the existing membership without advancing its version or recording a change. Browser writes require the configured app origin.
 
 ### Kitchen and runner

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
+import { activeVenue } from './staff-access.mjs';
 
 export class DirectoryError extends Error {
   constructor(status, message) {
@@ -128,11 +129,21 @@ export function directoryDisplayMembers(members) {
   }));
 }
 
+// A transaction must touch the venue itself to serialize staff writes with deactivation.
+async function lockActiveVenue(db, venueId, session) {
+  const { matchedCount } = await db.collection('venues').updateOne(
+    { _id: venueId, active: activeVenue },
+    { $inc: { staffAdministrationSequence: 1 } },
+    { session },
+  );
+  return matchedCount === 1;
+}
+
 async function authority(db, identity, publicId, session) {
   const options = { session };
   const venue = await db
     .collection('venues')
-    .findOne({ publicId }, { ...options, projection: { _id: 1 } });
+    .findOne({ publicId, active: activeVenue }, { ...options, projection: { _id: 1 } });
   const staff = await db.collection('staffIdentities').findOne(
     {
       identityIssuer: identity.issuer,
@@ -156,7 +167,8 @@ async function authority(db, identity, publicId, session) {
         options,
       )
     : await members.findOne(query, options);
-  if (!actor) fail(403, 'Venue administration access required.');
+  if (!actor || (session && !(await lockActiveVenue(db, venue._id, session))))
+    fail(403, 'Venue administration access required.');
   return actor;
 }
 
@@ -468,7 +480,8 @@ export async function acceptInvitations(db, identity) {
     await db.client.withSession((session) =>
       session.withTransaction(async () => {
         const row = await members.findOne({ _id, ...query }, { session });
-        if (!row || await closeHistoricalInvitation(db, row, session)) return;
+        if (!row || !(await lockActiveVenue(db, row.venueId, session))) return;
+        if (await closeHistoricalInvitation(db, row, session)) return;
         if (row.returningStaffId || row.supersededBy) return;
         if (row.replacement) {
           const ids = formerStaffIds(row);

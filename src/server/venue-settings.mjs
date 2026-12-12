@@ -1,4 +1,4 @@
-import { staffVenueAccess } from './staff-access.mjs';
+import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 
 export class VenueSettingsError extends Error {
   constructor(status, message) {
@@ -208,7 +208,7 @@ export async function saveVenueSettings(db, identity, venuePublicId, input, expe
     const { tables, ...venueFields } = next;
     const now = new Date();
     const written = await db.collection('venues').updateOne({
-      _id: venueId, settingsVersion: venue.settingsVersion ?? { $exists: false },
+      _id: venueId, active: activeVenue, settingsVersion: venue.settingsVersion ?? { $exists: false },
     }, { $set: { ...venueFields, settingsVersion: version + 1, updatedAt: now } }, { session });
     if (!written.matchedCount) fail(409, 'Settings changed. Reload the latest version before saving again.');
 
