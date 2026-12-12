@@ -100,6 +100,8 @@ The [reusable QA preview](DOC/QA_PREVIEW.md) runs a committed revision against a
 
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.
 
+The QA preview merged in [PR #23](https://github.com/sabeenshrestha/restauant-solution/pull/23) at `0acaf7c`. The reviewed build passed loopback guest menu and feedback, denied staff routes on the guest listener, and removed the temporary database and artifacts at shutdown. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48976148119) passed. No hosted Atlas, physical phone or external tunnel was used in this check.
+
 The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Start the next feature branch from the latest `develop`.
 
 ## Resume here
