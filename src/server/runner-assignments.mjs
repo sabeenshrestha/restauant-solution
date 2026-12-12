@@ -1,4 +1,4 @@
-import { staffVenueAccess } from './staff-access.mjs';
+import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 
 const active = { $ne: false };
 const managers = ['manager', 'super_admin'];
@@ -22,6 +22,17 @@ async function grantFor(db, identity, publicId, allowed, session) {
   if (!access || !allowed.includes(access.role))
     throw new RunnerAssignmentError(403, 'You do not have access to these table assignments.');
   return { venue, access };
+}
+
+// Include the venue document in the write transaction. A snapshot read alone
+// does not serialize assignment writes with concurrent venue deactivation.
+async function lockAssignmentVenue(db, venueId, floorId, session) {
+  const venue = await db.collection('venues').updateOne(
+    { _id: venueId, active: activeVenue, 'floors.id': floorId },
+    { $inc: { runnerAssignmentSequence: 1 } },
+    { session },
+  );
+  return venue.matchedCount === 1;
 }
 
 const activeRunners = (venueId) => ({ venueId, active: true, role: 'runner',
@@ -124,6 +135,8 @@ export async function updateRunnerAssignment(db, identity, publicId, tableId, in
       { $inc: { administrationSequence: 1 } }, { session });
       if (!target.matchedCount) throw stale();
     }
+    if (!(await lockAssignmentVenue(db, venue._id, table.floorId, session)))
+      throw new RunnerAssignmentError(403, 'This venue is no longer available for assignments.');
     const next = version + 1;
     const set = { assignmentVersion: next, assignmentUpdatedAt: new Date() };
     const changes = selected
@@ -182,6 +195,8 @@ async function repairTable(db, tableId, apply, session) {
   const locked = await members.updateOne({ ...target, version: runner.version },
     { $inc: { administrationSequence: 1 } }, { session });
   if (!locked.matchedCount) throw stale();
+  if (!(await lockAssignmentVenue(db, venueId, table.floorId, session)))
+    throw new RunnerAssignmentError(403, 'This venue is no longer available for assignments.');
   const now = new Date();
   const saved = await tables.updateOne({ _id: tableId, venueId, active, assignmentVersion: version,
     assignedRunnerId: staffId, assignedRunnerMembershipId: memberId, assignedRunnerMembershipVersion: previous },

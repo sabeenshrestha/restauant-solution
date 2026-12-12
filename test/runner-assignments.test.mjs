@@ -75,6 +75,21 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
     assert.deepEqual(blocked.runners,[]);
     assert.ok(!JSON.stringify(blocked).includes(a.ref) && !JSON.stringify(blocked).includes('private@example.test'));
     assert.equal((await db.collection('diningTables').findOne({_id:t12})).orderingQrVersion,7);
+    const venues = db.collection('venues');
+    const firstWrite = await venues.findOne({ _id: venue });
+    assert.equal(firstWrite.runnerAssignmentSequence, 1, 'an assignment must write the authorised venue');
+    assert.deepEqual(await write(manager.identity, 't12', select(a), 1), { version: 1 });
+    assert.equal((await venues.findOne({ _id: venue })).runnerAssignmentSequence, 1, 'no-op does not write the venue');
+    const tableBeforePause = await db.collection('diningTables').findOne({ _id: t12 });
+    const auditsBeforePause = await db.collection('auditEvents').countDocuments({ venueId: venue });
+    await venues.updateOne({ _id: venue }, { $set: { active: false } });
+    await assert.rejects(write(manager.identity, 't12', select(b), 1), { status: 403 });
+    await assert.rejects(write(admin.identity, 't12', clear, 1), { status: 403 });
+    assert.deepEqual(await db.collection('diningTables').findOne({ _id: t12 }), tableBeforePause);
+    assert.equal(await db.collection('auditEvents').countDocuments({ venueId: venue }), auditsBeforePause);
+    assert.equal((await venues.findOne({ _id: venue })).runnerAssignmentSequence, 1);
+    await venues.updateOne({ _id: venue }, { $set: { active: true } });
+
 
     const originalTable = await db.collection('diningTables').findOne({_id:t12});
     const unchanged = await changeMember(db, manager.identity, 'pilot', a.staffId.toHexString(),
@@ -165,7 +180,15 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
     await db.collection('auditEvents').insertOne(historicalSave(2));
     assert.equal((await repairRunnerAssignments(db)).eligible, 1);
     assert.deepEqual(await db.collection('diningTables').findOne({ _id: t13 }), table);
+    const sequenceBeforeRepair = (await venues.findOne({ _id: venue })).runnerAssignmentSequence;
+    await venues.updateOne({ _id: venue }, { $set: { active: false } });
+    assert.equal((await repairRunnerAssignments(db, true)).repaired, 0);
+    assert.deepEqual(await db.collection('diningTables').findOne({ _id: t13 }), table);
+    await venues.updateOne({ _id: venue }, { $set: { active: true } });
     const repairs = await Promise.all([repairRunnerAssignments(db, true), repairRunnerAssignments(db, true)]);
+    assert.equal((await venues.findOne({ _id: venue })).runnerAssignmentSequence, sequenceBeforeRepair + 1,
+      'applied recovery must write the same venue and repeat attempts must not write again');
+
     assert.equal(repairs[0].repaired + repairs[1].repaired, 1);
     assert.equal((await myTable()).status, 'mine');
     assert.equal((await myTable()).version, 2);
