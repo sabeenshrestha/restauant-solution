@@ -48,6 +48,8 @@ Local lint, TypeScript, the production build and all 32 tests passed, including 
 
 [PR #31](https://github.com/sabeenshrestha/restauant-solution/pull/31) merged at `2bf6824`. **Audit History → QR codes** now shows table ordering QR issuance and replacement alongside feedback QR events. Older table events are visible without a label snapshot. Synthetic QA verified that QR credentials stay hidden, and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48983949081) passed. No deployment.
 
+[PR #35](https://github.com/sabeenshrestha/restauant-solution/pull/35) merged at `5848f53`. Audit History counts edits to table labels with punctuation and emoji without exposing the labels. Both targeted regressions and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48987151879) passed. No deployment.
+
 ## Feedback inbox verification
 
 The guest receives a stable case reference. Under **Management → Feedback inbox**, venue Managers and Super Admins can find cases, check notification status, and retry an eligible failure. Email sends only a reference and restricted link. FB-03 owns assignment and resolution; FB-04 owns guest contact access and erasure. Public feedback and the email worker remain off by default.
