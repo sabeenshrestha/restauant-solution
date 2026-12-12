@@ -5,6 +5,8 @@ const accessRoles = ['manager', 'super_admin'];
 const labels = { manager: 'Manager', super_admin: 'Super Admin', cook: 'Cook', runner: 'Runner' };
 const actions = new Map([
   ['venue-settings-updated', { category: 'settings', resource: 'venue', title: 'Venue settings updated' }],
+  ['ordering-paused', { category: 'ordering', resource: 'venue', title: 'Ordering paused' }],
+  ['ordering-resumed', { category: 'ordering', resource: 'venue', title: 'Ordering resumed' }],
   ['staff-invited', { category: 'staff', resource: 'membership', title: 'Staff invitation created' }],
   ['membership-updated', { category: 'staff', resource: 'membership', title: 'Staff access updated' }],
   ['replacement-confirmed', { category: 'staff', resource: 'membership', title: 'Replacement invitation confirmed' }],
@@ -126,6 +128,11 @@ export function auditChanges(action, safe) {
     layoutChange(details, 'Stations', before?.stations, after?.stations, 'name');
     if (safe?.feedbackRecipientChanged === true)
       details.push({ label: 'Feedback recipient', after: 'Changed (address hidden)' });
+  } else if (action === 'ordering-paused' || action === 'ordering-resumed') {
+    // These actions are emitted only for state changes, so no raw snapshot is needed.
+    const paused = action === 'ordering-paused';
+    change(details, 'Manual ordering pause', paused ? 'Not paused' : 'Paused', paused ? 'Paused' : 'Not paused');
+    change(details, 'Ordering version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'menu-published') {
     menuChanges(details, safe);
   } else if (action === 'feedback-qr-issued') {

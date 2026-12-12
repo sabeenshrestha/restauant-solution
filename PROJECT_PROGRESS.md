@@ -19,6 +19,8 @@ Updated 12 December 2026. The planning baseline is main at eb66486. That revisio
 
 Local lint, type check, production build and all 29 automated tests passed with a disposable MongoDB replica set. Local Chrome verified Manager pause and reload at mobile width, stale Super Admin write rejection, resuming outside service hours, and role and venue boundaries. Persisted paid orders, tickets and guest grants were unchanged in integration tests. No GitHub checks or deployed checkout were run for this local branch.
 
+Review found that stored pause/resume events were missing from Manager Audit history. The fix makes both visible under **Audit history → Ordering controls**, including the actor, transition and version.
+
 Before sign-off: connect the availability check to the guest and staff-assisted checkout entry points, test a pause with existing carts and a paid order, and confirm only new checkout is blocked and service can continue. Keep this feature In progress until that full flow is verified.
 
 ## Venue audit verification

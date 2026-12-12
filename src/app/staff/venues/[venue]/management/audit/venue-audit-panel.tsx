@@ -31,6 +31,7 @@ export function VenueAuditPanel({ venue }: { venue: string }) {
         <option value="staff">Staff access</option>
         <option value="qr">Feedback QR codes</option>
         <option value="menu">Menu and prices</option>
+        <option value="ordering">Ordering controls</option>
       </select>
     </label>
     <p>

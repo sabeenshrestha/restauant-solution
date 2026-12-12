@@ -67,7 +67,7 @@ The venue ObjectId is both the catalogue _id and its venueId, so the existing pr
 
 ### Venue ordering availability (VEN-06)
 
-orderingPaused defaults to false and orderingPauseVersion defaults to 0. Ordering controls update those fields independently of settingsVersion. A state change checks the active membership and venue, updates the flag and writes an actor-attributed audit event atomically. No migration is required. The derived availability combines the manual flag with weekly service windows in the venue time zone, with absent or invalid hours treated as closed. Paid orders, ticket state and receipt grants are not mutated. Checkout should evaluate the same rule against current venue state inside order admission and protect against concurrent pause and settings changes; do not use the management screen’s cached state to admit orders.
+orderingPaused defaults to false and orderingPauseVersion defaults to 0. Ordering controls update those fields independently of settingsVersion. A state change checks the active membership and venue, updates the flag and writes an actor-attributed audit event atomically. The venue-scoped audit view shows pauses and resumes with their versions without projecting the raw status snapshots. No migration is required. The derived availability combines the manual flag with weekly service windows in the venue time zone, with absent or invalid hours treated as closed. Paid orders, ticket state and receipt grants are not mutated. Checkout should evaluate the same rule against current venue state inside order admission and protect against concurrent pause and settings changes; do not use the management screen’s cached state to admit orders.
 
 ## Index plan
 

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { orderingAvailability, readOrderingControl, serviceAvailability,
   updateOrderingControl } from '../src/server/ordering-control.mjs';
+import { readVenueAudit } from '../src/server/venue-audit.mjs';
 
 test('venue-local ordering opens and closes precisely, accounting for split shifts, overnight service and DST', () => {
   const hours = [
@@ -91,6 +92,33 @@ test('ordering control is venue-scoped, persists only intentional changes, and l
     assert.deepEqual(events[1].safeChange, { before: true, after: false, previousVersion: 1, version: 2 });
     assert.ok(events.every(event => event.actorId && event.at instanceof Date));
     assert.ok(!JSON.stringify(events).includes('private@example.test'));
+
+    // Review the real persisted records through the scoped Manager audit reader.
+    for (const identity of [manager, admin]) {
+      const history = await readVenueAudit(db, identity, 'pilot', { category: 'ordering' });
+      assert.equal(history.events.length, 2);
+      const byAction = title => history.events.find(event => event.action === title);
+      const pause = byAction('Ordering paused'), resume = byAction('Ordering resumed');
+      assert.match(pause.actor, /Staff ref/);
+      assert.match(resume.actor, /Staff ref/);
+      assert.equal(resume.role, 'Super Admin');
+      assert.deepEqual(pause.changes, [
+        { label: 'Manual ordering pause', before: 'Not paused', after: 'Paused' },
+        { label: 'Ordering version', before: '0', after: '1' },
+      ]);
+      assert.deepEqual(resume.changes, [
+        { label: 'Manual ordering pause', before: 'Paused', after: 'Not paused' },
+        { label: 'Ordering version', before: '1', after: '2' },
+      ]);
+      assert.doesNotMatch(JSON.stringify(history), /private@example\.test|safeChange|actorId/);
+    }
+    const all = await readVenueAudit(db, manager, 'pilot');
+    assert.deepEqual(new Set(all.events.map(event => event.action)), new Set(['Ordering paused', 'Ordering resumed']));
+    assert.deepEqual((await readVenueAudit(db, manager, 'pilot', { category: 'settings' })).events, []);
+    assert.deepEqual((await readVenueAudit(db, outsider, 'other', { category: 'ordering' })).events, []);
+    for (const identity of [cook, runner, outsider]) {
+      await assert.rejects(readVenueAudit(db, identity, 'pilot', { category: 'ordering' }), { status: 403 });
+    }
     assert.equal((await db.collection('venues').findOne({ _id: venue })).settingsVersion, 4);
     assert.deepEqual(await auditFreeSnapshot(), before);
     await db.collection('venues').updateOne({ _id: venue }, { $set: { active: false } });
