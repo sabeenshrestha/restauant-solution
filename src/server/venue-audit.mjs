@@ -97,9 +97,12 @@ function layout(value, label, limit) {
   return value.slice(0, limit).flatMap(row => {
     const id = row?.id;
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return [];
-    const name = visibleName(row?.[label]);
+    // Layout summaries return counts only. Compare stored labels before any
+    // display redaction so punctuation and emoji cannot hide a real edit.
+    const name = row?.[label];
+    const comparableName = typeof name === 'string' && name.length <= 80 && !/\p{Cc}/u.test(name) ? name : '';
     const scope = row?.floorId ?? row?.type;
-    return [[id, name, typeof scope === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(scope) ? scope : '']];
+    return [[id, comparableName, typeof scope === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(scope) ? scope : '']];
   }).sort((a, b) => a[0].localeCompare(b[0]));
 }
 function layoutChange(out, label, before, after, nameKey, limit = 150) {
