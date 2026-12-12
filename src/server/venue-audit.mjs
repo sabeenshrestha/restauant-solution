@@ -1,0 +1,194 @@
+import { ObjectId } from 'mongodb';
+import { staffVenueAccess } from './staff-access.mjs';
+
+const accessRoles = ['manager', 'super_admin'];
+const labels = { manager: 'Manager', super_admin: 'Super Admin', cook: 'Cook', runner: 'Runner' };
+const actions = new Map([
+  ['venue-settings-updated', { category: 'settings', resource: 'venue', title: 'Venue settings updated' }],
+  ['staff-invited', { category: 'staff', resource: 'membership', title: 'Staff invitation created' }],
+  ['membership-updated', { category: 'staff', resource: 'membership', title: 'Staff access updated' }],
+  ['replacement-confirmed', { category: 'staff', resource: 'membership', title: 'Replacement invitation confirmed' }],
+  ['invitation-closed-on-reactivation', { category: 'staff', resource: 'membership', title: 'Invitation closed on reactivation' }],
+  ['duplicate-invitation-closed', { category: 'staff', resource: 'membership', title: 'Duplicate invitation closed' }],
+  ['invitation-accepted', { category: 'staff', resource: 'membership', title: 'Invitation accepted' }],
+  ['feedback-qr-issued', { category: 'qr', resource: 'venue', title: 'Feedback QR issued or replaced' }],
+]);
+const categories = ['settings', 'staff', 'qr'];
+const pageSize = 20;
+const ref = value => value?._bsontype === 'ObjectId' ? value.toHexString() : '';
+const snapshotFields = ['name', 'timeZone', 'serviceHours.day', 'serviceHours.opensAt', 'serviceHours.closesAt',
+  'floors.id', 'floors.name', 'tables.id', 'tables.label', 'tables.floorId', 'stations.id', 'stations.name',
+  'stations.type', 'role', 'active', 'pending'];
+const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourceType: 1, resourceId: 1,
+  'safeChange.feedbackRecipientChanged': 1, 'safeChange.previousVersion': 1, 'safeChange.version': 1, 'safeChange.role': 1,
+  ...Object.fromEntries(['before', 'after'].flatMap(side =>
+    snapshotFields.map(field => [`safeChange.${side}.${field}`, 1]))),
+};
+const validInt = value => Number.isSafeInteger(value) && value >= 0;
+const scheduleClock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const run = (db, work) => db.client.withSession(session =>
+  session.withTransaction(() => work(session), { readConcern: { level: 'snapshot' } }));
+
+export class VenueAuditError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+function visibleName(value) {
+  if (typeof value !== 'string') return '';
+  const name = value.trim().replace(/\s+/gu, ' ');
+  if (!/^[\p{L}\p{N}\p{M} .,'’&()-]{1,100}$/u.test(name) ||
+      /[A-Za-z0-9_-]{32,}/.test(name) || /(?:\d[\s()-]*){7}/.test(name)) return '';
+  return name;
+}
+
+function timeZone(value) {
+  if (typeof value !== 'string' || !/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+)$/.test(value)) return '';
+  try { return new Intl.DateTimeFormat('en-AU', { timeZone: value }).resolvedOptions().timeZone; }
+  catch { return ''; }
+}
+
+const role = value => typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : '';
+const bool = (value, yes, no) => typeof value === 'boolean' ? (value ? yes : no) : '';
+const change = (collection, label, before, after) => {
+  if (before !== after && (before !== '' || after !== '')) collection.push({ label, before: before || 'Not recorded', after: after || 'Not recorded' });
+};
+const integer = value => validInt(value) ? String(value) : '';
+
+function hours(value) {
+  if (!Array.isArray(value) || value.length > 28) return '';
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const parts = value.flatMap(row => {
+    if (!Number.isInteger(row?.day) || row.day < 0 || row.day > 6 ||
+      typeof row.opensAt !== 'string' || !scheduleClock.test(row.opensAt) ||
+      typeof row.closesAt !== 'string' || !scheduleClock.test(row.closesAt)) return [];
+    return [`${days[row.day]} ${row.opensAt}–${row.closesAt}`];
+  });
+  return parts.join('; ') || 'None';
+}
+
+function layout(value, label) {
+  if (!Array.isArray(value)) return null;
+  return value.slice(0, 150).flatMap(row => {
+    const id = row?.id;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return [];
+    const name = visibleName(row?.[label]);
+    const scope = row?.floorId ?? row?.type;
+    return [[id, name, typeof scope === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(scope) ? scope : '']];
+  }).sort((a, b) => a[0].localeCompare(b[0]));
+}
+function layoutChange(out, label, before, after, nameKey) {
+  const b = layout(before, nameKey), a = layout(after, nameKey);
+  if (JSON.stringify(b) === JSON.stringify(a)) return;
+  const previous = b ? new Map(b.map(([id, name, scope]) => [id, JSON.stringify([name, scope])])) : null;
+  const latest = a ? new Map(a.map(([id, name, scope]) => [id, JSON.stringify([name, scope])])) : null;
+  const details = [];
+  if (previous && latest) {
+    const added = [...latest.keys()].filter(id => !previous.has(id)).length;
+    const removed = [...previous.keys()].filter(id => !latest.has(id)).length;
+    const edited = [...latest].filter(([id, item]) => previous.has(id) && previous.get(id) !== item).length;
+    if (added) details.push(`${added} added`);
+    if (removed) details.push(`${removed} removed`);
+    if (edited) details.push(`${edited} edited`);
+  }
+  out.push({ label, before: b ? `${b.length} configured` : 'Not recorded',
+    after: a ? `${a.length} configured${details.length ? ` (${details.join(', ')})` : ''}` : 'Not recorded' });
+}
+
+export function auditChanges(action, safe) {
+  const details = [];
+  const before = safe?.before, after = safe?.after;
+  if (action === 'venue-settings-updated') {
+    change(details, 'Venue name', visibleName(before?.name), visibleName(after?.name));
+    change(details, 'Time zone', timeZone(before?.timeZone), timeZone(after?.timeZone));
+    change(details, 'Service hours', hours(before?.serviceHours), hours(after?.serviceHours));
+    layoutChange(details, 'Floors', before?.floors, after?.floors, 'name');
+    layoutChange(details, 'Tables', before?.tables, after?.tables, 'label');
+    layoutChange(details, 'Stations', before?.stations, after?.stations, 'name');
+    if (safe?.feedbackRecipientChanged === true)
+      details.push({ label: 'Feedback recipient', after: 'Changed (address hidden)' });
+  } else if (action === 'feedback-qr-issued') {
+    change(details, 'QR version', integer(safe?.previousVersion), integer(safe?.version));
+  } else if (action === 'membership-updated') {
+    change(details, 'Role', role(before?.role), role(after?.role));
+    change(details, 'Access', bool(before?.active, 'Active', 'Inactive'), bool(after?.active, 'Active', 'Inactive'));
+    change(details, 'Invitation', bool(before?.pending, 'Pending', 'Not pending'), bool(after?.pending, 'Pending', 'Not pending'));
+  } else if (actions.get(action)?.category === 'staff' && role(safe?.role)) {
+    details.push({ label: 'Role', after: role(safe.role) });
+  }
+  return details;
+}
+
+function cursorFilter(cursor) {
+  if (cursor === undefined || cursor === null || cursor === '') return {};
+  if (typeof cursor !== 'string' || !/^[A-Za-z0-9_-]{20,180}$/.test(cursor))
+    throw new VenueAuditError(400, 'Invalid audit page. Return to the latest events.');
+  try {
+    const data = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (!Array.isArray(data) || data.length !== 2 || typeof data[0] !== 'string' ||
+      typeof data[1] !== 'string' || !/^[a-f0-9]{24}$/.test(data[1])) throw new Error();
+    const at = new Date(data[0]);
+    if (at.toISOString() !== data[0]) throw new Error();
+    return { $or: [{ at: { $lt: at } }, { at, _id: { $lt: new ObjectId(data[1]) } }] };
+  } catch {
+    throw new VenueAuditError(400, 'Invalid audit page. Return to the latest events.');
+  }
+}
+
+async function auditVenue(db, identity, publicId, session) {
+  const venue = await db.collection('venues').findOne({ publicId, active: { $ne: false } },
+    { session, projection: { name: 1, timeZone: 1 } });
+  const grant = venue && await staffVenueAccess(db, identity, venue._id, session);
+  if (!grant || !accessRoles.includes(grant.role)) throw new VenueAuditError(403, 'You do not have access to this audit history.');
+  return venue;
+}
+
+export async function assertVenueAuditAccess(db, identity, publicId) {
+  return run(db, async session => visibleName((await auditVenue(db, identity, publicId, session)).name));
+}
+
+function staffLabel(member, identities) {
+  if (!member) return 'Staff identity unavailable';
+  const label = identities.get(ref(member.staffId));
+  const reference = ref(member._id);
+  return `${label ? `${label} · ` : ''}Staff ref ${reference}`;
+}
+
+/** @param {{ category?: string, cursor?: string | null }} [options] */
+export async function readVenueAudit(db, identity, publicId, options = {}) {
+  const { category = '', cursor } = options;
+  if (category !== '' && !categories.includes(category)) throw new VenueAuditError(400, 'Unknown audit category.');
+  const page = cursorFilter(cursor);
+  return run(db, async session => {
+    const venue = await auditVenue(db, identity, publicId, session);
+    const match = [...actions].flatMap(([action, spec]) => (!category || category === spec.category)
+      ? [{ action, resourceType: spec.resource }] : []);
+    const results = await db.collection('auditEvents').find(
+      { venueId: venue._id, at: { $type: 'date' }, _id: { $type: 'objectId' },
+        $and: [{ $or: match }, page] },
+      { session, projection: eventProjection },
+    ).sort({ at: -1, _id: -1 }).limit(pageSize + 1).toArray();
+    const hasMore = results.length > pageSize;
+    const rows = results.slice(0, pageSize);
+    const staffIds = rows.map(row => row.actorId).filter(x => ref(x));
+    const membershipIds = rows.filter(row => row.resourceType === 'membership').map(row => row.resourceId).filter(x => ref(x));
+    const members = await db.collection('memberships').find({ venueId: venue._id,
+      $or: [{ staffId: { $in: staffIds } }, { _id: { $in: membershipIds } }] },
+    { session, projection: { staffId: 1 } }).toArray();
+    const roster = await db.collection('staffIdentities').find({ _id: { $in: members.map(row => row.staffId).filter(x => ref(x)) } },
+      { session, projection: { displayName: 1 } }).toArray();
+    const identities = new Map(roster.map(row => [ref(row._id), visibleName(row.displayName)]));
+    const actors = new Map(members.map(row => [ref(row.staffId), row]));
+    const targets = new Map(members.map(row => [ref(row._id), row]));
+    const last = rows.at(-1);
+    return {
+      timeZone: timeZone(venue.timeZone) || 'Australia/Sydney',
+      nextCursor: hasMore ? Buffer.from(JSON.stringify([last.at.toISOString(), ref(last._id)])).toString('base64url') : null,
+      events: rows.map(row => ({
+        id: ref(row._id), at: row.at.toISOString(), action: actions.get(row.action).title,
+        actor: staffLabel(actors.get(ref(row.actorId)), identities), role: role(row.roleAtAction) || 'Role unavailable',
+        ...(row.resourceType === 'membership' && { target: staffLabel(targets.get(ref(row.resourceId)), identities) }),
+        changes: auditChanges(row.action, row.safeChange),
+      })),
+    };
+  });
+}

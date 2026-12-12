@@ -5,28 +5,33 @@ import { useState, type FormEvent } from 'react';
 import { staffApi } from '../../../../../../state/staff-api';
 
 type Table = { id: string, label: string, floor: string, revision: number };
-type Issued = { url: string, image: string, version: number };
+type TableQrState = { version: number, code?: { url: string, image: string } };
 
 export default function TableQrPanel({ venue, tables }: { venue: string, tables: Table[] }) {
   const [tableId, setTableId] = useState(tables[0]?.id ?? '');
-  const [issued, setIssued] = useState<Record<string, Issued>>({});
+  const [issued, setIssued] = useState<Record<string, TableQrState>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState('');
   const [conflict, setConflict] = useState(false);
   const [issue, { isLoading }] = staffApi.useIssueTableQrMutation();
   const table = tables.find(row => row.id === tableId);
   if (!table) return <p>Configure at least one floor and table in Venue settings first.</p>;
-  const result = issued[tableId];
-  const revision = result?.version ?? table.revision;
+  const current = issued[tableId];
+  const result = current?.code;
+  const revision = current?.version ?? table.revision;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!table || isLoading || conflict || (revision > 0 && !confirmed)) return;
     setMessage('');
     setConfirmed(false);
+    // Replacement can commit before the response. Preserve the version, not the old links.
+    setIssued(before => ({ ...before, [table.id]: { version: revision } }));
     try {
       const saved = await issue({ venue, table: table.id, revision }).unwrap();
-      setIssued(before => ({ ...before, [table.id]: saved }));
+      setIssued(before => ({ ...before, [table.id]: {
+        version: saved.version, code: { url: saved.url, image: saved.image },
+      } }));
     } catch (error) {
       if (error && typeof error === 'object' && 'status' in error && error.status === 409) {
         setConflict(true);
@@ -56,7 +61,7 @@ export default function TableQrPanel({ venue, tables }: { venue: string, tables:
       </button>
     </form>
     {message && <p role="alert">{message} <button type="button" onClick={() => window.location.reload()}>Reload</button></p>}
-    {result && !conflict && <section aria-label="Issued table code">
+    {result && !isLoading && !conflict && <section aria-label="Issued table code">
       <h2>{table.floor}: {table.label}</h2>
       <Image src={result.image} alt={`Ordering QR for ${table.floor}: ${table.label}`} width={256} height={256} unoptimized />
       <p><a href={result.image} download={`table-${table.id}-qr.png`}>Download QR image</a></p>

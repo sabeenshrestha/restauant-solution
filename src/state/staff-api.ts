@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { AuditCategory, AuditPage } from './venue-audit-types';
 import type { MenuEditorData, MenuInput } from './menu-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
@@ -72,6 +73,18 @@ export const staffApi = createApi({
       query: ({ venue, table, revision }) => ({
         url: `venues/${encodeURIComponent(venue)}/tables/${encodeURIComponent(table)}/qr`,
         method: 'POST', headers: { 'If-Match': `"${revision}"` },
+      }),
+    }),
+    venueAudit: build.query<AuditPage, { venue: string; category: AuditCategory; cursor: string }>({
+      query: ({ venue, category, cursor }) => ({
+        url: `venues/${encodeURIComponent(venue)}/audit`, params: { category, cursor },
+      }),
+      keepUnusedDataFor: 0,
+    }),
+    issueFeedbackQr: build.mutation<{ image: string; version: number }, { venue: string; version: number }>({
+      query: ({ venue, version }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback-qr`, method: 'POST',
+        headers: { 'If-Match': `"${version}"` },
       }),
     }),
     directory: build.query<Member[], string>({
