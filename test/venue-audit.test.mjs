@@ -137,12 +137,22 @@ test('pause and resume history reports the manual pause and its revision only', 
 });
 
 
+test('settings audit counts table label changes without displaying the labels', () => {
+  const before = { id: 't12', floorId: 'main', label: 'Table #12 / Patio' };
+  const after = { ...before, label: 'Table #12: Patio 🪴' };
+  const summarize = (oldTable, newTable) => auditChanges('venue-settings-updated',
+    { before: { tables: [oldTable] }, after: { tables: [newTable] } });
+  assert.deepEqual(summarize(before, after),
+    [{ label: 'Tables', before: '1 configured', after: '1 configured (1 edited)' }]);
+  assert.deepEqual(summarize(after, after), []);
+});
+
 function largeLayout() {
   const tables = Array.from({ length: 300 }, (_, i) => ({
-    id: `t${i + 1}`, floorId: 'main', label: `Table ${i + 1}`,
+    id: `t${i + 1}`, floorId: 'main', label: i === 150 ? 'Table #151 / Patio' : `Table ${i + 1}`,
   }));
   const updated = tables.map((table, i) => {
-    if (i === 150) return { ...table, label: 'Renamed table' };
+    if (i === 150) return { ...table, label: 'Table #151: Patio 🪴' };
     if (i === 298) return { ...table, floorId: 'upstairs' };
     if (i === 299) return { id: 'new-table', floorId: 'upstairs', label: 'New table' };
     return table;
@@ -191,7 +201,7 @@ test('saved large-venue configuration changes appear in the Manager settings his
     const edit = audit.events.find(event => event.changes.some(change => change.before === '300 configured'));
     assert.deepEqual(edit?.changes, [largeTableSummary]);
     assert.equal(edit.role, 'Super Admin');
-    assert.doesNotMatch(JSON.stringify(audit), /hidden@example|Renamed table|New table/);
+    assert.doesNotMatch(JSON.stringify(audit), /hidden@example|Patio|New table/);
   } finally {
     await db.dropDatabase();
     await client.close();
