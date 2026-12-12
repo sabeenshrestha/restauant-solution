@@ -27,6 +27,7 @@ const snapshotFields = ['name', 'timeZone', 'serviceHours.day', 'serviceHours.op
   'stations.type', 'role', 'active', 'pending'];
 const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourceType: 1, resourceId: 1,
   'safeChange.assignmentChange': 1, 'safeChange.tableLabel': 1,
+  'safeChange.tableFloorName': 1, 'safeChange.tableFloorNumber': 1,
   'safeChange.feedbackRecipientChanged': 1, 'safeChange.previousVersion': 1, 'safeChange.version': 1, 'safeChange.role': 1,
   'safeChange.previousRevision': 1, 'safeChange.revision': 1, 'safeChange.priceChanges.itemName': 1,
   'safeChange.priceChanges.beforeCents': 1, 'safeChange.priceChanges.afterCents': 1,
@@ -123,6 +124,16 @@ function layoutChange(out, label, before, after, nameKey, limit = 150) {
     after: a ? `${a.length} configured${details.length ? ` (${details.join(', ')})` : ''}` : 'Not recorded' });
 }
 
+function tableLocationChanges(details, safe) {
+  const table = visibleName(safe?.tableLabel);
+  if (table) details.push({ label: 'Table', after: table });
+  const floor = visibleName(safe?.tableFloorName);
+  const number = safe?.tableFloorNumber;
+  if (floor) details.push({ label: 'Floor', after: floor });
+  else if (Number.isSafeInteger(number) && number >= 1 && number <= 30)
+    details.push({ label: 'Floor', after: `Floor ${number} (name hidden)` });
+}
+
 export function auditChanges(action, safe) {
   const details = [];
   const before = safe?.before, after = safe?.after;
@@ -141,8 +152,7 @@ export function auditChanges(action, safe) {
     change(details, 'Manual ordering pause', paused ? 'Not paused' : 'Paused', paused ? 'Paused' : 'Not paused');
     change(details, 'Ordering version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'runner-assignment-changed') {
-    const table = visibleName(safe?.tableLabel);
-    if (table) details.push({ label: 'Table', after: table });
+    tableLocationChanges(details, safe);
     const assignmentChanges = new Map([['assigned', 'Assigned'], ['handed-over', 'Handed over'], ['cleared', 'Cleared'], ['recovered', 'Recovered after unchanged save']]);
     const update = assignmentChanges.get(safe?.assignmentChange);
     if (update) details.push({ label: 'Assignment', after: update });
@@ -150,10 +160,7 @@ export function auditChanges(action, safe) {
   } else if (action === 'menu-published') {
     menuChanges(details, safe);
   } else if (action === 'feedback-qr-issued' || action === 'table-ordering-qr-issued') {
-    if (action === 'table-ordering-qr-issued') {
-      const table = visibleName(safe?.tableLabel);
-      if (table) details.push({ label: 'Table', after: table });
-    }
+    if (action === 'table-ordering-qr-issued') tableLocationChanges(details, safe);
     change(details, 'QR version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'membership-updated') {
     change(details, 'Role', role(before?.role), role(after?.role));

@@ -1,4 +1,5 @@
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
+import { tableAuditLocation } from './table-audit-location.mjs';
 
 const active = { $ne: false };
 const managers = ['manager', 'super_admin'];
@@ -149,7 +150,7 @@ export async function updateRunnerAssignment(db, identity, publicId, tableId, in
     await db.collection('auditEvents').insertOne({ venueId: venue._id, actorId: access.staffId, roleAtAction: access.role,
       resourceType: 'table', resourceId: table._id, action: 'runner-assignment-changed', at: set.assignmentUpdatedAt,
       safeChange: { before: table.assignedRunnerId ?? null, after: selected?.staffId ?? null, previousVersion: version, version: next,
-        tableLabel: table.label,
+        ...tableAuditLocation(venue, table),
         assignmentChange: selected ? (table.assignedRunnerId && asId(table.assignedRunnerId) !== asId(selected.staffId)
           ? 'handed-over' : 'assigned') : 'cleared' },
     }, { session });
@@ -206,7 +207,7 @@ async function repairTable(db, tableId, apply, session) {
   await events.insertOne({ venueId, actorId: null, roleAtAction: 'system', resourceType: 'table',
     resourceId: tableId, action: 'runner-assignment-changed', at: now,
     safeChange: { before: staffId, after: staffId, previousVersion: version, version: version + 1,
-      tableLabel: table.label, assignmentChange: 'recovered' } }, { session });
+      ...tableAuditLocation(venue, table), assignmentChange: 'recovered' } }, { session });
   return 'repaired';
 }
 

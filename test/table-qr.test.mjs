@@ -104,10 +104,12 @@ test('the table QR identifies only an active table, rotates atomically, and leak
     assert.deepEqual(history.events.map(({ action, role, changes }) => ({ action, role, changes })), [
       { action: 'Table ordering QR replaced', role: 'Super Admin', changes: [
         { label: 'Table', after: 'Table 12' },
+        { label: 'Floor', after: 'Upstairs' },
         { label: 'QR version', before: '1', after: '2' },
       ] },
       { action: 'Table ordering QR issued', role: 'Super Admin', changes: [
         { label: 'Table', after: 'Table 12' },
+        { label: 'Floor', after: 'Upstairs' },
         { label: 'QR version', before: '0', after: '1' },
       ] },
     ]);
@@ -120,10 +122,18 @@ test('the table QR identifies only an active table, rotates atomically, and leak
 
     // Older events have revision numbers but no stored table label.
     await db.collection('auditEvents').updateOne({ venueId: first, 'safeChange.version': 1 },
-      { $unset: { 'safeChange.tableLabel': '' } });
+      { $unset: { 'safeChange.tableLabel': '', 'safeChange.tableFloorName': '', 'safeChange.tableFloorNumber': '' } });
     const legacyHistory = await readVenueAudit(db, manager, 'pilot', { category: 'qr' });
     assert.equal(legacyHistory.events[1].action, 'Table ordering QR issued');
     assert.deepEqual(legacyHistory.events[1].changes, [{ label: 'QR version', before: '0', after: '1' }]);
+    // Two tables may legitimately share their label on different floors.
+    await tables.insertOne({ venueId: first, publicId: 'table12-lower', label: 'Table 12', floorId: 'lower' });
+    await issueTableQr(db, admin, 'pilot', 'table12-lower', 0, origin);
+    const twins = (await readVenueAudit(db, manager, 'pilot', { category: 'qr' })).events
+      .filter(event => event.changes.some(change => change.label === 'Table' && change.after === 'Table 12'));
+    assert.deepEqual(twins.map(event => event.changes.find(change => change.label === 'Floor')?.after),
+      ['Downstairs', 'Upstairs']);
+
 
   } finally {
     await db.dropDatabase();

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
+import { tableAuditLocation } from './table-audit-location.mjs';
 
 export class TableQrError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -96,7 +97,7 @@ export async function issueTableQr(db, identity, venuePublicId, publicTableId, e
     await db.collection('auditEvents').insertOne({
       venueId: venue._id, actorId: grant.staffId, roleAtAction: grant.role,
       resourceType: 'table', resourceId: table._id, action: 'table-ordering-qr-issued', at: now,
-      safeChange: { previousVersion: expectedRevision, version, tableLabel: table.label },
+      safeChange: { previousVersion: expectedRevision, version, ...tableAuditLocation(venue, table) },
     }, { session });
     return { url, image, version };
   });

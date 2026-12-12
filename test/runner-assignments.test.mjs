@@ -37,7 +37,7 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
   const assigned = view => view.tables.find(row => row.id === 't12');
   try {
     await db.collection('venues').insertMany([
-      { _id:venue, publicId:'pilot', name:'QA Bistro', floors:[floor], timeZone:'Australia/Sydney',
+      { _id:venue, publicId:'pilot', name:'QA Bistro', floors:[floor, { id:'down', name:'Downstairs' }], timeZone:'Australia/Sydney',
         stations:[{ id:'k', name:'Kitchen', type:'kitchen' }],
         serviceHours:[{ day:0, opensAt:'09:00', closesAt:'16:00' }], feedbackRecipient:'private@example.test' },
       { _id:elsewhere, publicId:'other', name:'Other Bistro', floors:[floor] },
@@ -139,7 +139,8 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
         const event = assignments.get(version);
         assert.equal(event.action, 'Runner assignment changed');
         assert.match(event.actor, /Staff ref/);
-        assert.deepEqual(event.changes.slice(0, 2), [{ label: 'Table', after: 'Table 12' }, { label: 'Assignment', after: change }]);
+        assert.deepEqual(event.changes.slice(0, 3), [{ label: 'Table', after: 'Table 12' },
+          { label: 'Floor', after: 'Upstairs' }, { label: 'Assignment', after: change }]);
       }
       const exposed = JSON.stringify(view);
       for (const privateValue of [a.ref, b.ref, a.staffId.toHexString(), b.staffId.toHexString(), 'private@example.test']) {
@@ -197,10 +198,20 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
     const history = await readVenueAudit(db, manager.identity, 'pilot', { category: 'assignments' });
     const recovered = history.events.filter(event => event.actor === 'Assignment repair');
     assert.equal(recovered.length, 1);
-    assert.equal(recovered[0].changes[1].after, 'Recovered after unchanged save');
+    assert.equal(recovered[0].changes.find(change => change.label === 'Assignment').after, 'Recovered after unchanged save');
     await write(manager.identity, 't13', select(b, 3), 2);
     await repairRunnerAssignments(db, true);
     assert.equal((await myTable()).status, 'assigned', 'keep the later handover');
+    await db.collection('diningTables').insertOne({
+      venueId: venue, publicId: 't13-down', label: 'Table 13', floorId: 'down',
+    });
+    await write(manager.identity, 't13-down', select(b, 3), 0);
+    const location = event => event.changes.find(change => change.label === 'Floor')?.after;
+    const events = (await readVenueAudit(db, manager.identity, 'pilot', { category: 'assignments' })).events;
+    const twins = events.filter(event => event.changes.some(change => change.label === 'Table' && change.after === 'Table 13'));
+    assert.deepEqual(twins.slice(0, 2).map(location), ['Downstairs', 'Upstairs']);
+    assert.equal(location(twins.find(event => event.actor === 'Assignment repair')), 'Upstairs');
+
   } finally {
     await db.dropDatabase();
     await client.close();
