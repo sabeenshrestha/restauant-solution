@@ -92,7 +92,7 @@ The staff directory uses a venue- and identity-scoped Redux Toolkit store. RTK Q
 
 Live Chrome checks covered Cook, Runner and Manager routing, multi-venue access and two-tab account switching. At Shrestha Family QA 2, a temporary super admin changed a synthetic Cook to Manager and then deactivated the membership. Both audit events recorded the expected actor and before-and-after values. After revocation the directory returned 404, the QA venue had zero active memberships, and the original venue's Manager membership was still active.
 
-Production release review remains open. The dependency audit reported seven advisories, including two critical. Assess exposure and remediation before release.
+Production release review remains open. [PR #22](https://github.com/sabeenshrestha/restauant-solution/pull/22) updated Next.js and the MongoDB Node driver; `npm audit --omit=dev` reported zero findings on merged commit `3820188`. The production build, disposable replica-set regressions and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48975268219) passed. Re-run the audit at the release revision and verify the Atlas connection in a private preview before public release. No deployment was made.
 
 ## Engineering baseline
 
