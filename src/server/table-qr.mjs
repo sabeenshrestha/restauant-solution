@@ -87,7 +87,7 @@ export async function issueTableQr(db, identity, venuePublicId, publicTableId, e
     await db.collection('auditEvents').insertOne({
       venueId: venue._id, actorId: grant.staffId, roleAtAction: grant.role,
       resourceType: 'table', resourceId: table._id, action: 'table-ordering-qr-issued', at: now,
-      safeChange: { previousVersion: expectedRevision, version },
+      safeChange: { previousVersion: expectedRevision, version, tableLabel: table.label },
     }, { session });
     return { url, image, version };
   });

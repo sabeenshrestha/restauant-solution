@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { MongoClient, ObjectId } from 'mongodb';
 import { issueTableQr, listTableQr, resolveTableQr } from '../src/server/table-qr.mjs';
 import { ensureTableQrIndex } from '../scripts/table-qr-index.mjs';
+import { readVenueAudit } from '../src/server/venue-audit.mjs';
 
 test('table QR resolution rejects a missing or malformed token without reading the database', async () => {
   for (const token of [null, '', 'table-id', 'a'.repeat(42), '/'.repeat(43)]) {
@@ -89,6 +90,31 @@ test('the table QR identifies only an active table, rotates atomically, and leak
     assert.equal(audits.length, 2);
     assert.ok(audits.every(row => row.action === 'table-ordering-qr-issued' && row.roleAtAction === 'super_admin'));
     assert.ok(!JSON.stringify(audits).includes(token) && !JSON.stringify(audits).includes(current));
+    const history = await readVenueAudit(db, manager, 'pilot', { category: 'qr' });
+    assert.deepEqual(history.events.map(({ action, role, changes }) => ({ action, role, changes })), [
+      { action: 'Table ordering QR replaced', role: 'Super Admin', changes: [
+        { label: 'Table', after: 'Table 12' },
+        { label: 'QR version', before: '1', after: '2' },
+      ] },
+      { action: 'Table ordering QR issued', role: 'Super Admin', changes: [
+        { label: 'Table', after: 'Table 12' },
+        { label: 'QR version', before: '0', after: '1' },
+      ] },
+    ]);
+    assert.equal((await readVenueAudit(db, manager, 'pilot')).events.length, 2);
+    await assert.rejects(readVenueAudit(db, otherAdmin, 'pilot', { category: 'qr' }), { status: 403 });
+    const shown = JSON.stringify(history);
+    assert.ok(![token, current, stored.orderingTokenDigest, issued.url, rotated.url, issued.image, rotated.image]
+      .some(value => shown.includes(value)));
+    assert.ok(!shown.includes(id.toHexString()), 'internal table ID is not exposed');
+
+    // Older events have revision numbers but no stored table label.
+    await db.collection('auditEvents').updateOne({ venueId: first, 'safeChange.version': 1 },
+      { $unset: { 'safeChange.tableLabel': '' } });
+    const legacyHistory = await readVenueAudit(db, manager, 'pilot', { category: 'qr' });
+    assert.equal(legacyHistory.events[1].action, 'Table ordering QR issued');
+    assert.deepEqual(legacyHistory.events[1].changes, [{ label: 'QR version', before: '0', after: '1' }]);
+
   } finally {
     await db.dropDatabase();
     await client.close();

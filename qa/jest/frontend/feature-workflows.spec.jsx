@@ -142,6 +142,7 @@ test('audit pagination resets on filter changes and errors clear previously rend
   fireEvent.click(screen.getByRole('button', { name: 'Refresh latest events' }));
   expect(refetch).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Older events' }));
+  expect(screen.getByRole('option', { name: 'QR codes' })).toHaveValue('qr');
   fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'qr' } });
   expect(staffApi.useVenueAuditQuery).toHaveBeenLastCalledWith({ venue: 'bistro', category: 'qr', cursor: '' });
   expect(screen.getByText('No audit events match this filter.')).toBeVisible();

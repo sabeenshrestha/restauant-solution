@@ -17,6 +17,7 @@ const actions = new Map([
   ['menu-published', { category: 'menu', resource: 'menu', title: 'Menu published' }],
   ['runner-assignment-changed', { category: 'assignments', resource: 'table', title: 'Runner assignment changed' }],
   ['feedback-qr-issued', { category: 'qr', resource: 'venue', title: 'Feedback QR issued or replaced' }],
+  ['table-ordering-qr-issued', { category: 'qr', resource: 'table', title: 'Table ordering QR issued or replaced' }],
 ]);
 const categories = new Set([...actions.values()].map(spec => spec.category));
 const pageSize = 20;
@@ -145,7 +146,11 @@ export function auditChanges(action, safe) {
     change(details, 'Assignment version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'menu-published') {
     menuChanges(details, safe);
-  } else if (action === 'feedback-qr-issued') {
+  } else if (action === 'feedback-qr-issued' || action === 'table-ordering-qr-issued') {
+    if (action === 'table-ordering-qr-issued') {
+      const table = visibleName(safe?.tableLabel);
+      if (table) details.push({ label: 'Table', after: table });
+    }
     change(details, 'QR version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'membership-updated') {
     change(details, 'Role', role(before?.role), role(after?.role));
@@ -155,6 +160,13 @@ export function auditChanges(action, safe) {
     details.push({ label: 'Role', after: role(safe.role) });
   }
   return details;
+}
+
+function actionTitle(action, safe) {
+  if (action === 'table-ordering-qr-issued' && validInt(safe?.previousVersion)) {
+    return safe.previousVersion === 0 ? 'Table ordering QR issued' : 'Table ordering QR replaced';
+  }
+  return actions.get(action).title;
 }
 
 function cursorFilter(cursor) {
@@ -223,7 +235,7 @@ export async function readVenueAudit(db, identity, publicId, options = {}) {
       timeZone: timeZone(venue.timeZone) || 'Australia/Sydney',
       nextCursor: hasMore ? Buffer.from(JSON.stringify([last.at.toISOString(), ref(last._id)])).toString('base64url') : null,
       events: rows.map(row => ({
-        id: ref(row._id), at: row.at.toISOString(), action: actions.get(row.action).title,
+        id: ref(row._id), at: row.at.toISOString(), action: actionTitle(row.action, row.safeChange),
         actor: row.roleAtAction === 'system' ? 'Assignment repair' : staffLabel(actors.get(ref(row.actorId)), identities),
         role: row.roleAtAction === 'system' ? 'System' : role(row.roleAtAction) || 'Role unavailable',
         ...(row.resourceType === 'membership' && { target: staffLabel(targets.get(ref(row.resourceId)), identities) }),
