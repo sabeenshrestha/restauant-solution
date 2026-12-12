@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb';
 import { staffVenueAccess } from './staff-access.mjs';
+import { MAX_VENUE_TABLES } from './venue-settings.mjs';
 
 const accessRoles = ['manager', 'super_admin'];
 const labels = { manager: 'Manager', super_admin: 'Super Admin', cook: 'Cook', runner: 'Runner' };
@@ -90,9 +91,9 @@ function hours(value) {
   return parts.join('; ') || 'None';
 }
 
-function layout(value, label) {
+function layout(value, label, limit) {
   if (!Array.isArray(value)) return null;
-  return value.slice(0, 150).flatMap(row => {
+  return value.slice(0, limit).flatMap(row => {
     const id = row?.id;
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return [];
     const name = visibleName(row?.[label]);
@@ -100,8 +101,8 @@ function layout(value, label) {
     return [[id, name, typeof scope === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(scope) ? scope : '']];
   }).sort((a, b) => a[0].localeCompare(b[0]));
 }
-function layoutChange(out, label, before, after, nameKey) {
-  const b = layout(before, nameKey), a = layout(after, nameKey);
+function layoutChange(out, label, before, after, nameKey, limit = 150) {
+  const b = layout(before, nameKey, limit), a = layout(after, nameKey, limit);
   if (JSON.stringify(b) === JSON.stringify(a)) return;
   const previous = b ? new Map(b.map(([id, name, scope]) => [id, JSON.stringify([name, scope])])) : null;
   const latest = a ? new Map(a.map(([id, name, scope]) => [id, JSON.stringify([name, scope])])) : null;
@@ -126,7 +127,7 @@ export function auditChanges(action, safe) {
     change(details, 'Time zone', timeZone(before?.timeZone), timeZone(after?.timeZone));
     change(details, 'Service hours', hours(before?.serviceHours), hours(after?.serviceHours));
     layoutChange(details, 'Floors', before?.floors, after?.floors, 'name');
-    layoutChange(details, 'Tables', before?.tables, after?.tables, 'label');
+    layoutChange(details, 'Tables', before?.tables, after?.tables, 'label', MAX_VENUE_TABLES);
     layoutChange(details, 'Stations', before?.stations, after?.stations, 'name');
     if (safe?.feedbackRecipientChanged === true)
       details.push({ label: 'Feedback recipient', after: 'Changed (address hidden)' });

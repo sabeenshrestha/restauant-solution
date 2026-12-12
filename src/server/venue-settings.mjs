@@ -14,6 +14,7 @@ const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const days = 7;
 const dayMinutes = 1440;
 const weekMinutes = days * dayMinutes;
+export const MAX_VENUE_TABLES = 300;
 
 function record(value, keys, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -94,7 +95,7 @@ export function validateVenueSettings(input) {
   unique(floors, row => compareName(row.name), 'Floor names must be unique.');
   const floorIds = new Set(floors.map(row => row.id));
 
-  const tables = list(input.tables, 300, 'tables').map(row => {
+  const tables = list(input.tables, MAX_VENUE_TABLES, 'tables').map(row => {
     record(row, ['id', 'floorId', 'label'], 'table');
     const floorId = identifier(row.floorId, 'table floor');
     if (!floorIds.has(floorId)) fail(400, 'Every table must belong to a configured floor.');
