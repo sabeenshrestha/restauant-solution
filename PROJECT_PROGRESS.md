@@ -21,6 +21,8 @@ Local lint, type check, production build and all 29 automated tests passed with 
 
 Review found that stored pause/resume events were missing from Manager Audit history. The fix makes both visible under **Audit history → Ordering controls**, including the actor, transition and version.
 
+[PR #25](https://github.com/sabeenshrestha/restauant-solution/pull/25) merged into `develop` at `2e5fae2`. The reviewed head `ce50f57` passed 116 tests and the coverage gate. The exact merged revision passed production-mode pause, resume and audit QA against disposable MongoDB and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48979066497). No deployment.
+
 Before sign-off: connect the availability check to the guest and staff-assisted checkout entry points, test a pause with existing carts and a paid order, and confirm only new checkout is blocked and service can continue. Keep this feature In progress until that full flow is verified.
 
 ## Venue audit verification
