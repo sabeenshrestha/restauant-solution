@@ -74,6 +74,8 @@ Connected Chrome QA on 11 December 2026 at 468f51e verified QR issuance and actu
 
 **Signed off on 11 December 2026.** The venue owner confirmed scanning the generated QR with a physical phone camera, opening the temporary HTTPS guest form, and seeing the success message. A separate database check verified the test submission was saved. Test data only; no email was sent. Keep real guest intake disabled until FB-02 and FB-04 are ready. Immediate help stays with staff until RUN-04.
 
+[PR #37](https://github.com/sabeenshrestha/restauant-solution/pull/37) merged CR-10 at `f6a82ac`. Fresh feedback requires the venue and current QR to remain valid in the submission transaction. Synthetic MongoDB and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49030685806) passed. CR-11 notification retries and hosted verification are separate. No deployment.
+
 ## Venue configuration verification
 
 VEN-01 implements the [S04 settings workflow](https://stitch.withgoogle.com/projects/8063786424285650992): super admins can save venue identity, weekly service windows, floors, tables, kitchen/bar stations and one feedback recipient. Managers can review without editing. Cook, Runner and Management show role-appropriate destinations from the selected venue. Saving a stale version shows a conflict instead of overwriting newer settings.
