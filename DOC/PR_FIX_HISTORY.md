@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#31 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#32 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -35,6 +35,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#31 merged into `develo
 | [#29](https://github.com/sabeenshrestha/restauant-solution/pull/29) | `feaf63c` | Added opt-in recovery for Runner assignments lost to historical unchanged saves. Recovery requires complete audit evidence, preserves revocations and handovers, and writes a repair audit event. Synthetic tests passed; the Atlas preview was blocked by DNS. No live records changed. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982160015) |
 | [#30](https://github.com/sabeenshrestha/restauant-solution/pull/30) | `2b59374` | Fixed Audit History ignoring table configuration changes beyond the first 150. The audit reader now checks all 300 supported tables, including stored snapshots. Formatter and MongoDB-backed Manager-history regressions failed before the fix and passed after. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982920666) |
 | [#31](https://github.com/sabeenshrestha/restauant-solution/pull/31) | `2bf6824` | Fixed stored table ordering QR issuance and replacement being omitted from Manager Audit History. The QR filter now shows both actions, actor and revisions, with a safe label snapshot for new events and no QR credentials. Regression failed before the fix and passed after. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48983949081) |
+| [#32](https://github.com/sabeenshrestha/restauant-solution/pull/32) | `078d9ff` | Fixed feedback notification links losing their case after sign-in. Signed-out and expired sessions resume the case only for eligible venue management staff. Production-mode loopback redirect and simulated identity-provider callback passed. Hosted Auth0 remains unverified. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48984855874) |
 
 ## Other delivery records
 
