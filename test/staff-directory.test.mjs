@@ -135,6 +135,30 @@ test('venue administration on a MongoDB replica set', {
       subject: 'guest',
       verifiedEmail: body.email,
     };
+    const venues = db.collection('venues');
+    await venues.updateOne({ _id: venueId }, { $set: { active: false } });
+    await assert.rejects(listDirectory(db, manager, 'pilot'), { status: 403 });
+    await assert.rejects(
+      reviewInvitation(db, manager, 'pilot', { id: invited.staffId, version: invited.version }),
+      { status: 403 },
+    );
+    await assert.rejects(inviteMember(db, manager, 'pilot', body, 'invite1'), { status: 403 });
+    await assert.rejects(
+      changeMember(db, admin, 'pilot', edited.staffId, { role: 'runner', active: false }, edited.version),
+      { status: 403 },
+    );
+    assert.equal(await staffVenueAccess(db, manager, venueId), null);
+    const pending = { venueId, inviteEmail: body.email, pending: true };
+    const originalInvite = await members.findOne(pending);
+    const auditsBeforeClaim = await db.collection('auditEvents').countDocuments({ venueId });
+    await acceptInvitations(db, identity);
+    assert.deepEqual(await members.findOne(pending), originalInvite);
+    assert.equal(await db.collection('staffIdentities').countDocuments({
+      identityIssuer: identity.issuer, identitySubject: identity.subject,
+    }), 0);
+    assert.equal(await db.collection('auditEvents').countDocuments({ venueId }), auditsBeforeClaim);
+    await venues.updateOne({ _id: venueId }, { $set: { active: true } });
+    assert.ok((await listDirectory(db, manager, 'pilot')).some(row => row.staffId === invited.staffId));
     await acceptInvitations(db, { ...identity, issuer: 'other' });
     assert.equal(await staffVenueAccess(db, identity, venueId), null);
     await acceptInvitations(db, identity);

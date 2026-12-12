@@ -9,10 +9,11 @@ function database(role, active = true) {
   const rows = {
     staffIdentities: [{ _id: 'staff1', identityIssuer: 'issuer', identitySubject: 'subject' }],
     memberships: [{ staffId: 'staff1', role, active, venueId: venue }],
+    venues: [{ _id: venue }],
   };
   return { collection: name => ({
     findOne: query => rows[name].find(row =>
-      Object.entries(query).every(([key, value]) => row[key] === value)),
+      Object.entries(query).every(([key, value]) => value?.$ne === false ? row[key] !== false : row[key] === value)),
   }) };
 }
 

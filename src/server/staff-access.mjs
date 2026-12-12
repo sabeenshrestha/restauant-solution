@@ -6,6 +6,9 @@ const workspaces = new Map([
   ['super_admin', 'management'],
 ]);
 
+// Venues created before the active flag was introduced remain available.
+export const activeVenue = Object.freeze({ $ne: false });
+
 // venueId is the resolved internal venue ObjectId, never a request query object.
 export async function staffVenueAccess(db, identity, venueId, session = undefined) {
   if (venueId?._bsontype !== 'ObjectId') return null;
@@ -24,6 +27,9 @@ export async function staffVenueAccess(db, identity, venueId, session = undefine
   }, { projection: { role: 1 }, session });
   const workspace = workspaces.get(membership?.role);
   if (!workspace) return null;
+  const venue = await db.collection('venues').findOne({ _id: venueId, active: activeVenue },
+    { projection: { _id: 1 }, session });
+  if (!venue) return null;
 
   const managesVenue = membership.role === 'manager' || membership.role === 'super_admin';
   return {
@@ -43,7 +49,7 @@ export async function availableVenues(db, identity) {
     staffId: staff._id, active: true, role: { $in: [...workspaces.keys()] },
   }, { projection: { venueId: 1, role: 1 } }).toArray();
   if (!memberships.length) return [];
-  const venues = await db.collection('venues').find({ _id: { $in: memberships.map(m => m.venueId) } },
+  const venues = await db.collection('venues').find({ _id: { $in: memberships.map(m => m.venueId) }, active: activeVenue },
     { projection: { publicId: 1, name: 1 } }).sort({ name: 1, publicId: 1 }).toArray();
   const roles = new Map(memberships.map(m => [String(m.venueId), m.role]));
   return venues.filter(v => typeof v.publicId === 'string' && v.publicId.length > 0)

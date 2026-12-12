@@ -20,7 +20,7 @@ This document defines how a single-venue pilot persists orders, payments, dish q
 
 Use ObjectId for internal document references, opaque public identifiers for API resources, Date for UTC instants, and the venue time zone for service windows. Store AUD amounts as validated nonnegative safe integers in cents. Quantities are positive integers when submitted and nonnegative integers in balances. Use explicit collection names and strict schemas. Keep provider secrets in deployment secret storage. Store digests of guest access tokens.
 
-Scope every venue-owned query to the authorised venue. A reference alone never grants access. Validate incoming commands before database writes. Use conditional updates for versions, quantities and financial limits. Cross-document invariants belong in a transaction on a transaction-capable Atlas deployment. Use the same Mongoose session on all writes in that transaction. Keep external network calls outside transaction callbacks, which may be retried.
+Scope every venue-owned query to the authorised venue. A reference alone never grants access. A venue with `active: false` is excluded from staff venue selection and cannot be used for staff access, settings, directory administration, or invitation acceptance. Legacy records without the flag remain available. Deactivation does not delete memberships or consume pending invitations. Validate incoming commands before database writes. Use conditional updates for versions, quantities and financial limits. Cross-document invariants belong in a transaction on a transaction-capable Atlas deployment. Use the same Mongoose session on all writes in that transaction. Keep external network calls outside transaction callbacks, which may be retried.
 
 ## Collections and relationships
 
@@ -28,7 +28,7 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 | Collection | Principal fields | Access pattern and boundary |
 |---|---|---|
-| venues | publicId, name, timeZone, serviceHours, orderingPaused, stations[], floors[], feedbackRecipient, feedbackTokenDigest | Embed small settings read together. Only authorised staff can read the recipient or update settings. |
+| venues | publicId, name, active?, timeZone, serviceHours, orderingPaused, stations[], floors[], feedbackRecipient, feedbackTokenDigest | Embed small settings read together. Only authorised staff can read the recipient or update settings. |
 | diningTables | venueId, floorId, label, orderingTokenDigest, assignedRunnerId?, version | One document per physical table. Clearing an assignment removes assignedRunnerId. Audit transfers and handovers separately. |
 | staffIdentities | identityIssuer, identitySubject, displayName | External identity provider owns credentials. The issuer and subject identify the same person across sign-ins. Manual provisioning requires a recognisable display name or venue badge label. |
 | memberships | venueId, staffId, role, active, version, publicId?, inviteIssuer?, inviteEmail?, pending?, unclaimed? | Update the single membership when duties change. Keep deactivated memberships so past actions remain attributable. |
