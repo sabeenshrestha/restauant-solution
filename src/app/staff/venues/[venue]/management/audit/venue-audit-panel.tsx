@@ -30,6 +30,7 @@ export function VenueAuditPanel({ venue }: { venue: string }) {
         <option value="settings">Venue settings</option>
         <option value="staff">Staff access</option>
         <option value="qr">Feedback QR codes</option>
+        <option value="menu">Menu and prices</option>
       </select>
     </label>
     <p>
@@ -44,10 +45,12 @@ export function VenueAuditPanel({ venue }: { venue: string }) {
       <h2>{event.action}</h2>
       <p>{event.actor} ({event.role} at the time) · <time dateTime={event.at}>{time.format(new Date(event.at))}</time></p>
       {event.target && <p>Staff entry: {event.target}</p>}
-      {event.changes.length > 0 ? <dl>{event.changes.map(detail => <div key={detail.label}>
+      {event.changes.length > 0 ? <dl>{event.changes.map((detail, index) =>
+        // biome-ignore lint/suspicious/noArrayIndexKey: An audit event is immutable and item labels can repeat.
+        <div key={index}>
         <dt><strong>{detail.label}</strong></dt>
         <dd>{detail.before ? `${detail.before} → ` : ''}{detail.after}</dd>
-      </div>)}</dl> : <p>No other details were recorded.</p>}
+        </div>)}</dl> : <p>No other details were recorded.</p>}
     </li>)}</ul>}
     {data && (pages.length > 1 || older) && <nav aria-label="Audit pages">
       {pages.length > 1 && <button type="button" onClick={() => setPages(old => old.slice(0, -1))}>Newer events</button>}

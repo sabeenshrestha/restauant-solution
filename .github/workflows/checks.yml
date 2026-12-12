@@ -66,3 +66,10 @@ jobs:
 
           code=$(curl --silent --output "$RUNNER_TEMP/audit.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/audit)
           test "$code" = 401
+
+          code=$(curl --silent --output "$RUNNER_TEMP/guest-menu.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/tables/not-a-table-code/menu)
+          test "$code" = 404
+          for method in GET PUT; do
+            code=$(curl --silent --request "$method" --output "$RUNNER_TEMP/staff-menu.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/menu)
+            test "$code" = 401
+          done

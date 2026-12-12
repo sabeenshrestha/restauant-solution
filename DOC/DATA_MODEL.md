@@ -61,6 +61,10 @@ Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A 
 
 Audit reads are scoped by internal venue ID and membership. The viewer selects typed fields only and resolves actor and target identities through the same venue, including historic memberships. The role at the time of the event comes from roleAtAction, not the staff member’s current role. The compound (venueId, at descending, _id descending) index supports stable pagination for events sharing a timestamp. Apply node scripts/venue-audit-indexes.mjs in the target database before rollout. The view has no write, export or cross-venue operation.
 
+### Published menu persistence (MEN-01)
+
+The venue ObjectId is both the catalogue _id and its venueId, so the existing primary index enforces one catalogue per venue without a new migration. Publication validates a bounded catalogue (24 categories, 150 items), then checks the active membership, venue and expected revision in a transaction. It stores category time windows and allowlisted item fields, advances the revision and writes a menu-published audit event with price changes in cents and an item-name snapshot (the old name for removals). An absent price is null, not zero. The audit reader projects only revision, safe name and price fields; it does not look up the current catalogue to label historical changes. Photo URLs are stored, not files. Editor drafts remain in the browser and are never returned to the guest. The guest lookup resolves the active QR and menu in the same snapshot and filters categories using the venue’s configured local time zone. Modifiers, deals, sold-out actions and cart repricing are not part of this implementation.
+
 ## Index plan
 
 Create indexes using a reviewed deployment migration. Check existing records for duplicates before adding a unique index. Verify query plans against pilot-sized data before adding further indexes.

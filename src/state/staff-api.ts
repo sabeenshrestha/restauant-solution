@@ -1,5 +1,6 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { AuditCategory, AuditPage } from './venue-audit-types';
+import type { MenuEditorData, MenuInput } from './menu-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
@@ -43,8 +44,19 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings'],
+  tagTypes: ['Directory', 'VenueSettings', 'Menu'],
   endpoints: build => ({
+    menuEditor: build.query<MenuEditorData, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/menu`,
+      providesTags: (_result, _error, venue) => [{ type: 'Menu', id: venue }],
+    }),
+    publishMenu: build.mutation<MenuEditorData, { venue: string; revision: number; body: MenuInput }>({
+      query: ({ venue, revision, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/menu`, method: 'PUT', body,
+        headers: { 'If-Match': `"${revision}"` },
+      }),
+      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'Menu', id: venue }] : [],
+    }),
     venueSettings: build.query<VenueSettings, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/settings`,
       providesTags: (_result, _error, venue) => [{ type: 'VenueSettings', id: venue }],

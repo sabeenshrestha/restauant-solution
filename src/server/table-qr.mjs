@@ -11,25 +11,28 @@ export const isTableQrToken = token => typeof token === 'string' && tokenShape.t
 const digest = value => createHash('sha256').update(value, 'ascii').digest('hex');
 const active = { $ne: false };
 const tableId = row => row.publicId ?? row._id.toHexString();
-const runSnapshot = (db, work) => db.client.withSession(session =>
+export const runSnapshot = (db, work) => db.client.withSession(session =>
   session.withTransaction(() => work(session), { readConcern: { level: 'snapshot' } }));
 const floorName = (venue, id) => venue.floors?.find(floor => floor.id === id)?.name;
 
+export async function resolveTableQrInSnapshot(db, token, session) {
+  if (!isTableQrToken(token)) return null;
+  const table = await db.collection('diningTables').findOne(
+    { orderingTokenDigest: digest(token), active },
+    { session, projection: { venueId: 1, publicId: 1, floorId: 1, label: 1 } },
+  );
+  if (!table) return null;
+  const venue = await db.collection('venues').findOne({ _id: table.venueId, active },
+    { session, projection: { publicId: 1, floors: 1, name: 1, timeZone: 1 } });
+  const floor = venue && floorName(venue, table.floorId);
+  if (!venue?.publicId || !venue.name || !floor || !table.label) return null;
+  return { venue, table: { venueId: venue.publicId, venueName: venue.name, floorName: floor,
+    tableId: tableId(table), tableLabel: table.label } };
+}
+
 export async function resolveTableQr(db, token) {
   if (!isTableQrToken(token)) return null;
-  return runSnapshot(db, async session => {
-    const table = await db.collection('diningTables').findOne(
-      { orderingTokenDigest: digest(token), active },
-      { session, projection: { venueId: 1, publicId: 1, floorId: 1, label: 1 } },
-    );
-    if (!table) return null;
-    const venue = await db.collection('venues').findOne({ _id: table.venueId, active },
-      { session, projection: { publicId: 1, floors: 1, name: 1 } });
-    const floor = venue && floorName(venue, table.floorId);
-    if (!venue?.publicId || !venue.name || !floor || !table.label) return null;
-    return { venueId: venue.publicId, venueName: venue.name, floorName: floor,
-      tableId: tableId(table), tableLabel: table.label };
-  });
+  return runSnapshot(db, async session => (await resolveTableQrInSnapshot(db, token, session))?.table ?? null);
 }
 
 async function venueGrant(db, identity, venuePublicId, session) {
