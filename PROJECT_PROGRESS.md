@@ -118,6 +118,8 @@ Directory regression coverage includes two unnamed cooks, consistent names in li
 
 The staff directory uses a venue- and identity-scoped Redux Toolkit store. RTK Query loads the directory and invitation reviews, submits membership changes, and refreshes the affected directory after saves or conflicts. Order drafts, queue filters and durable offline replay belong to the upcoming ordering and queue features.
 
+[PR #28](https://github.com/sabeenshrestha/restauant-solution/pull/28) merged at `b64d31d`. Inactive venues are no longer selectable or available to staff, and pending invitations are preserved. Synthetic MongoDB tests verified that access resumes after reactivation. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982166277) passed. No deployment.
+
 ## Staff access sign-off · 11 December 2026
 
 [PR #14](https://github.com/sabeenshrestha/restauant-solution/pull/14) merged into `develop` at `5de1e55`. Functional QA signed off on the implemented staff-access and membership workflows at `b8ea925`. CI passed, including MongoDB replica-set tests. The invitation fixes commit stale-row repairs before asking the manager to choose and lock the invitation fields while a request is pending.
