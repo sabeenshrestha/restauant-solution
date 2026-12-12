@@ -4,6 +4,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { readRunnerAssignments, runnerCanDeliver, updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
 import { readVenueSettings, saveVenueSettings } from '../src/server/venue-settings.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
+import { changeMember } from '../src/server/staff-directory.mjs';
 
 test('a current runner can serve an unassigned table or one assigned to them only', () => {
   const runner = new ObjectId(), other = new ObjectId();
@@ -75,6 +76,16 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
     assert.ok(!JSON.stringify(blocked).includes(a.ref) && !JSON.stringify(blocked).includes('private@example.test'));
     assert.equal((await db.collection('diningTables').findOne({_id:t12})).orderingQrVersion,7);
 
+    const originalTable = await db.collection('diningTables').findOne({_id:t12});
+    const unchanged = await changeMember(db, manager.identity, 'pilot', a.staffId.toHexString(),
+      { active:true, role:'runner' }, 1);
+    assert.equal(assigned(await read(a.identity)).status,'mine','saving unchanged access must keep the Runner assigned');
+    assert.equal(unchanged.version,1);
+    assert.deepEqual(await db.collection('diningTables').findOne({_id:t12}),originalTable);
+    assert.equal(await db.collection('auditEvents').countDocuments({action:'membership-updated'}),0);
+    await assert.rejects(changeMember(db, manager.identity, 'pilot', a.staffId.toHexString(),
+      { active:true, role:'runner' }, 0), {status:409});
+
     const attempts = await Promise.allSettled([
       write(manager.identity,'t12',select(b),1), write(admin.identity,'t12',select(b),1),
     ]);
@@ -84,10 +95,14 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
     assert.equal(assigned(await read(b.identity)).status,'mine');
     assert.deepEqual(await write(manager.identity,'t12',select(b),2),{version:2});
 
-    await db.collection('memberships').updateOne({_id:b.memberId},{$set:{active:false},$inc:{version:1}});
+    const deactivated = await changeMember(db, manager.identity, 'pilot', b.staffId.toHexString(),
+      { active:false, role:'runner' }, 1);
+    assert.equal(deactivated.version,2);
     assert.equal(assigned(await read(a.identity)).status,'unassigned');
     assert.equal(assigned(await read(manager.identity)).previousRunnerUnavailable,true);
-    await db.collection('memberships').updateOne({_id:b.memberId},{$set:{active:true},$inc:{version:1}});
+    const reactivated = await changeMember(db, manager.identity, 'pilot', b.staffId.toHexString(),
+      { active:true, role:'runner' }, deactivated.version);
+    assert.equal(reactivated.version,3);
     assert.equal(assigned(await read(b.identity)).status,'unassigned');
     await assert.rejects(write(manager.identity,'t12',select(b),2),{status:409});
     assert.deepEqual(await write(manager.identity,'t12',clear,2),{version:3});

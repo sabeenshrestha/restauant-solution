@@ -21,6 +21,8 @@ import Venues from '../../../src/app/staff/venues/page';
 import VenuesLayout from '../../../src/app/staff/venues/layout';
 import VenueLayout from '../../../src/app/staff/venues/[venue]/layout';
 import Workspace from '../../../src/app/staff/venues/[venue]/[workspace]/page';
+import TableAssignmentsPage from '../../../src/app/staff/venues/[venue]/management/table-assignments/page';
+import { readRunnerAssignments, RunnerAssignmentError } from '../../../src/server/runner-assignments.mjs';
 import AuditPage from '../../../src/app/staff/venues/[venue]/management/audit/page';
 import MenuPage from '../../../src/app/staff/venues/[venue]/management/menu/page';
 import SettingsPage from '../../../src/app/staff/venues/[venue]/management/settings/page';
@@ -65,6 +67,10 @@ jest.mock('../../../src/server/venue-audit.mjs', () => ({
 }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/audit/venue-audit-panel', () => ({ VenueAuditPanel: () => null }));
 jest.mock('../../../src/app/staff/venues/[venue]/runner-assignment-panel', () => ({ RunnerAssignmentPanel: () => <p>Runner assignments</p> }));
+jest.mock('../../../src/server/runner-assignments.mjs', () => ({
+  readRunnerAssignments: jest.fn(),
+  RunnerAssignmentError: class extends Error { constructor(status) { super(); this.status = status; } },
+}));
 jest.mock('../../../src/app/staff/venues/[venue]/management/menu/menu-editor', () => ({ MenuEditor: () => null }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/table-qr/table-qr-panel', () => () => null);
 jest.mock('../../../src/app/staff/venues/[venue]/management/feedback-qr/feedback-qr-panel', () => ({ FeedbackQrPanel: () => null }));
@@ -215,4 +221,20 @@ test('home and staff error remain navigable', () => {
   v.rerender(<StaffError reset={reset}/>);
   screen.getByRole('button',{name:'Try again'}).click();
   expect(reset).toHaveBeenCalledTimes(1);
+});
+
+
+test('the assignment editor only renders for venue managers with management access', async () => {
+  readRunnerAssignments
+    .mockRejectedValueOnce(new RunnerAssignmentError(403))
+    .mockRejectedValueOnce(new Error('Service unavailable'))
+    .mockResolvedValueOnce({ canManage:false })
+    .mockResolvedValueOnce({ canManage:true, venueName:'Bistro' });
+  await expect(TableAssignmentsPage(ctx())).rejects.toThrow('not-found');
+  await expect(TableAssignmentsPage(ctx())).rejects.toThrow('Service unavailable');
+  await expect(TableAssignmentsPage(ctx())).rejects.toThrow('not-found');
+  render(await TableAssignmentsPage(ctx()));
+  expect(screen.getByRole('heading',{name:'Table assignments'})).toBeVisible();
+  expect(screen.getByText('Bistro')).toBeVisible();
+  expect(screen.getByRole('link',{name:'Back to management'})).toHaveAttribute('href','/staff/venues/bistro/management');
 });

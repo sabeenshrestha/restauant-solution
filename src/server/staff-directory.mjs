@@ -371,6 +371,11 @@ export async function changeMember(
         fail(403, 'Another administrator must change your access.');
       if (version !== null && version !== (row.version ?? 0))
         fail(409, 'This entry changed. Refresh and review it again.');
+      // An ordinary save of unchanged active access must not invalidate version-bound assignments.
+      if (row.active === true && row.pending !== true && row.unclaimed !== true &&
+        body.active && role === row.role && body.review === undefined && body.formerStaffId === undefined) {
+        return entry(await directoryRows(db, { _id: row._id, venueId: actor.venueId }, session).next());
+      }
       if (body.review) {
         const reviewed = await reviewedInvitation(db, actor, identity.issuer, body.review, session);
         const linked = reviewed.returningStaffId?.equals(row.staffId) ||
