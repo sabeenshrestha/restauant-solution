@@ -135,7 +135,10 @@ export async function updateRunnerAssignment(db, identity, publicId, tableId, in
     if (!saved.matchedCount) throw stale();
     await db.collection('auditEvents').insertOne({ venueId: venue._id, actorId: access.staffId, roleAtAction: access.role,
       resourceType: 'table', resourceId: table._id, action: 'runner-assignment-changed', at: set.assignmentUpdatedAt,
-      safeChange: { before: table.assignedRunnerId ?? null, after: selected?.staffId ?? null, previousVersion: version, version: next },
+      safeChange: { before: table.assignedRunnerId ?? null, after: selected?.staffId ?? null, previousVersion: version, version: next,
+        tableLabel: table.label,
+        assignmentChange: selected ? (table.assignedRunnerId && asId(table.assignedRunnerId) !== asId(selected.staffId)
+          ? 'handed-over' : 'assigned') : 'cleared' },
     }, { session });
     return { version: next };
   });

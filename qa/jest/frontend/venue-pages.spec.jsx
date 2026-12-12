@@ -1,0 +1,218 @@
+import { beforeEach, expect, jest, test } from '@jest/globals';
+import { render, screen } from '@testing-library/react';
+import { cookies } from 'next/headers';
+import { readIdentity, beginLogin, finishLogin, rotateStaffRevision } from '../../../src/server/staff-session.mjs';
+import { availableVenues, workspaceVenue } from '../../../src/server/staff-access.mjs';
+import { readWorkspaceDestinations } from '../../../src/server/venue-settings.mjs';
+import { feedbackEnabled, isFeedbackToken, resolveFeedbackQr, readFeedbackQr, FeedbackError } from '../../../src/server/feedback.mjs';
+import { isTableQrToken, listTableQr, TableQrError } from '../../../src/server/table-qr.mjs';
+import { readGuestMenu, readAssistedMenu, readMenuEditor, MenuError } from '../../../src/server/menu.mjs';
+import { assertVenueAuditAccess, VenueAuditError } from '../../../src/server/venue-audit.mjs';
+import { acceptInvitations } from '../../../src/server/staff-directory.mjs';
+import { requireIdentity } from '../../../src/app/staff/access';
+import { signIn, signOut } from '../../../src/app/staff/actions';
+import { GET as finish } from '../../../src/app/staff/auth/callback/route';
+import StaffSignIn from '../../../src/app/staff/page';
+import StaffLayout from '../../../src/app/staff/layout';
+import RootLayout from '../../../src/app/layout';
+import Home from '../../../src/app/page';
+import StaffError from '../../../src/app/staff/error';
+import Venues from '../../../src/app/staff/venues/page';
+import VenuesLayout from '../../../src/app/staff/venues/layout';
+import VenueLayout from '../../../src/app/staff/venues/[venue]/layout';
+import Workspace from '../../../src/app/staff/venues/[venue]/[workspace]/page';
+import AuditPage from '../../../src/app/staff/venues/[venue]/management/audit/page';
+import MenuPage from '../../../src/app/staff/venues/[venue]/management/menu/page';
+import SettingsPage from '../../../src/app/staff/venues/[venue]/management/settings/page';
+import DirectoryPage from '../../../src/app/staff/venues/[venue]/management/staff/page';
+import TableQrPage from '../../../src/app/staff/venues/[venue]/management/table-qr/page';
+import FeedbackQrPage from '../../../src/app/staff/venues/[venue]/management/feedback-qr/page';
+import AssistedMenu from '../../../src/app/staff/venues/[venue]/menu/page';
+import TableEntry from '../../../src/app/t/[tableToken]/page';
+import TableUnavailable from '../../../src/app/t/[tableToken]/not-found';
+import FeedbackPage from '../../../src/app/feedback/[feedbackToken]/page';
+import FeedbackUnavailable from '../../../src/app/feedback/[feedbackToken]/not-found';
+
+jest.mock('next/headers', () => ({ cookies: jest.fn() }));
+jest.mock('next/navigation', () => ({
+  redirect: url => { throw Error('redirect:'+url); },
+  notFound: () => { throw Error('not-found'); },
+}));
+jest.mock('next/link', () => ({ __esModule: true, default: ({href,children}) => <a href={href}>{children}</a> }));
+jest.mock('../../../src/server/staff-session.mjs', () => ({
+  readIdentity: jest.fn(), beginLogin: jest.fn(), finishLogin: jest.fn(), rotateStaffRevision: jest.fn(),
+  settings: () => ({ secure: true }), sessionCookie: 'test-session', flowCookie: 'test-flow',
+}));
+jest.mock('../../../src/server/staff-db.mjs', () => ({ staffDatabase: async () => ({}) }));
+jest.mock('../../../src/server/staff-scope.mjs', () => ({ staffScope: (_identity, venue) => 'scope-'+venue }));
+jest.mock('../../../src/server/staff-access.mjs', () => ({ availableVenues: jest.fn(), workspaceVenue: jest.fn() }));
+jest.mock('../../../src/server/staff-directory.mjs', () => ({ acceptInvitations: jest.fn(), assignableRoles: role => [role] }));
+jest.mock('../../../src/server/venue-settings.mjs', () => ({ readWorkspaceDestinations: jest.fn() }));
+jest.mock('../../../src/server/feedback.mjs', () => ({
+  feedbackEnabled: jest.fn(), isFeedbackToken: jest.fn(), resolveFeedbackQr: jest.fn(), readFeedbackQr: jest.fn(),
+  FeedbackError: class extends Error { constructor(status) { super(); this.status = status; } },
+}));
+jest.mock('../../../src/server/table-qr.mjs', () => ({
+  isTableQrToken: jest.fn(), listTableQr: jest.fn(),
+  TableQrError: class extends Error { constructor(status) { super(); this.status = status; } },
+}));
+jest.mock('../../../src/server/menu.mjs', () => ({
+  readGuestMenu: jest.fn(), readAssistedMenu: jest.fn(), readMenuEditor: jest.fn(),
+  MenuError: class extends Error { constructor(status) { super(); this.status = status; } },
+}));
+jest.mock('../../../src/server/venue-audit.mjs', () => ({
+  assertVenueAuditAccess: jest.fn(), VenueAuditError: class extends Error { constructor(status) { super(); this.status = status; } },
+}));
+jest.mock('../../../src/app/staff/venues/[venue]/management/audit/venue-audit-panel', () => ({ VenueAuditPanel: () => null }));
+jest.mock('../../../src/app/staff/venues/[venue]/runner-assignment-panel', () => ({ RunnerAssignmentPanel: () => <p>Runner assignments</p> }));
+jest.mock('../../../src/app/staff/venues/[venue]/management/menu/menu-editor', () => ({ MenuEditor: () => null }));
+jest.mock('../../../src/app/staff/venues/[venue]/management/table-qr/table-qr-panel', () => () => null);
+jest.mock('../../../src/app/staff/venues/[venue]/management/feedback-qr/feedback-qr-panel', () => ({ FeedbackQrPanel: () => null }));
+jest.mock('../../../src/app/staff/venues/[venue]/management/settings/venue-settings-editor', () => ({ __esModule: true,
+  default: ({ editable }) => <p>{editable ? 'Can edit settings' : 'Read only settings'}</p>,
+}));
+jest.mock('../../../src/app/staff/venues/[venue]/management/staff/directory', () => () => null);
+
+const ctx = (fields = {}) => ({ params: Promise.resolve({ venue:'bistro', ...fields }) });
+const cookieJar = { get: jest.fn(), set: jest.fn(), delete: jest.fn() };
+const identity = { subject: 'staff-fixture' };
+const menu = { revision: 0, currency: 'AUD', categories: [], items: [] };
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  cookieJar.get.mockImplementation(name => name === 'test-session' ? { value: 'synthetic-session' } : undefined);
+  cookies.mockResolvedValue(cookieJar);
+  readIdentity.mockResolvedValue(identity);
+  feedbackEnabled.mockReturnValue(true);
+  isFeedbackToken.mockReturnValue(true);
+  isTableQrToken.mockReturnValue(true);
+});
+
+test('sign-in pages and session actions recover from expired and failed sign-ins', async () => {
+  const view = render(<StaffLayout>{await StaffSignIn({ searchParams: Promise.resolve({ state:'expired' }) })}</StaffLayout>);
+  expect(screen.getByRole('alert')).toHaveTextContent('session has expired');
+  expect(screen.getByRole('button', { name: /sign in/i })).toBeVisible();
+  view.rerender(<StaffLayout>{await StaffSignIn({ searchParams: Promise.resolve({ state:'unknown' }) })}</StaffLayout>);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  cookieJar.get.mockReturnValueOnce(undefined);
+  await expect(requireIdentity()).rejects.toThrow('redirect:/staff');
+  readIdentity.mockResolvedValueOnce(null);
+  await expect(requireIdentity()).rejects.toThrow('state=expired');
+  beginLogin.mockResolvedValueOnce({ transaction:'test-transaction', location:'https://identity.example.test/start' });
+  await expect(signIn()).rejects.toThrow('redirect:https://identity.example.test/start');
+  expect(rotateStaffRevision).toHaveBeenCalled();
+  expect(cookieJar.set).toHaveBeenCalledWith('test-flow','test-transaction',expect.objectContaining({ httpOnly:true, maxAge:600 }));
+  beginLogin.mockRejectedValueOnce(new Error('unavailable'));
+  await expect(signIn()).rejects.toThrow('state=unavailable');
+  await expect(signOut()).rejects.toThrow('redirect:/staff');
+  expect(cookieJar.delete).toHaveBeenCalledWith('test-session');
+  const callback = { url:'https://bistro.example.test/staff/auth/callback?code=fixture' };
+  await expect(finish(callback)).rejects.toThrow('redirect:/staff/venues');
+  finishLogin.mockRejectedValueOnce(new Error('unavailable'));
+  await expect(finish(callback)).rejects.toThrow('state=failed');
+});
+
+test('venue routing handles no access, one venue, and a multi-venue chooser', async () => {
+  availableVenues.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id:'bistro', name:'Bistro', workspace:'runner' }])
+    .mockResolvedValueOnce([{ id:'bistro', name:'Bistro', workspace:'runner' }, { id:'kitchen', name:'Kitchen Bar', workspace:'kitchen' }]);
+  const v = render(await Venues());
+  expect(screen.getByRole('heading', { name:'No active venue access' })).toBeVisible();
+  expect(screen.getByRole('button', { name:'Switch account' })).toBeVisible();
+  await expect(Venues()).rejects.toThrow('redirect:/staff/venues/bistro/runner');
+  const layout = await VenueLayout({ ...ctx(), children:await Venues() });
+  v.rerender(await VenuesLayout({ children:layout }));
+  expect(screen.getByRole('link', { name:'Bistro · Deliveries' })).toHaveAttribute('href','/staff/venues/bistro/runner');
+  expect(acceptInvitations).toHaveBeenCalledWith({},identity);
+});
+
+test('workspaces show only the destinations and management options appropriate to each role', async () => {
+  const destinations = { name:'Bistro', floors:[{id:'f',name:'Ground'},{id:'u',name:'Upstairs'}],
+    tables:[{floorId:'f',label:'Table 12'}], stations:[{id:'s',name:'Hot line',type:'kitchen'}] };
+  readWorkspaceDestinations.mockResolvedValueOnce(null);
+  await expect(Workspace(ctx({ workspace:'management' }))).rejects.toThrow('not-found');
+  readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, role:'super_admin' });
+  const v = render(await Workspace(ctx({ workspace:'management' })));
+  expect(screen.getByRole('link',{name:'Table ordering QR codes'})).toBeVisible();
+  expect(screen.getByRole('link',{name:'Feedback QR code'})).toBeVisible();
+  expect(screen.getByText('Hot line (kitchen)')).toBeVisible();
+  expect(screen.getByText(/Table 12/)).toBeVisible();
+  feedbackEnabled.mockReturnValue(false);
+  readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, role:'super_admin' });
+  v.rerender(await Workspace(ctx({ workspace:'management' })));
+  expect(screen.queryByRole('link',{name:'Feedback QR code'})).not.toBeInTheDocument();
+  readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, stations:[], role:'cook' });
+  v.rerender(await Workspace(ctx({ workspace:'kitchen' })));
+  expect(screen.getByText('No stations configured.')).toBeVisible();
+  expect(screen.queryByText(/Table 12/)).not.toBeInTheDocument();
+  readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, floors:[], role:'runner' });
+  v.rerender(await Workspace(ctx({ workspace:'runner' })));
+  expect(screen.getByText('Runner assignments')).toBeVisible();
+  expect(screen.getByRole('link',{name:'Browse published menu'})).toBeVisible();
+  expect(screen.queryByRole('navigation',{name:'Venue management'})).not.toBeInTheDocument();
+});
+
+test.each([
+  [AuditPage, assertVenueAuditAccess, VenueAuditError, 'Bistro', 'Audit history'],
+  [MenuPage, readMenuEditor, MenuError, { ...menu, timeZone:'UTC' }, 'Publish menu'],
+  [TableQrPage, listTableQr, TableQrError, [], 'Table ordering QR codes'],
+  [FeedbackQrPage, readFeedbackQr, FeedbackError, { name:'Bistro',version:0 }, 'Feedback QR code'],
+  [AssistedMenu, readAssistedMenu, MenuError, { venueName:'Bistro',menu }, 'Bistro'],
+])('management and browse pages guard access before rendering %s', async (page, query, ErrorType, data, title) => {
+  query.mockRejectedValueOnce(new ErrorType(403));
+  await expect(page(ctx())).rejects.toThrow('not-found');
+  query.mockRejectedValueOnce(new Error('temporarily unavailable'));
+  await expect(page(ctx())).rejects.toThrow('temporarily unavailable');
+  query.mockResolvedValueOnce(data);
+  render(await page(ctx()));
+  expect(screen.getByRole('heading',{name:title})).toBeVisible();
+  expect(query).toHaveBeenLastCalledWith({}, identity, 'bistro');
+});
+
+test('venue settings distinguishes Manager read-only access from Super Admin editing', async () => {
+  workspaceVenue.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({name:'Bistro',role:'manager'})
+    .mockResolvedValueOnce({name:'Bistro',role:'super_admin'})
+    .mockResolvedValueOnce({name:'Bistro',role:'manager'});
+  await expect(SettingsPage(ctx())).rejects.toThrow('not-found');
+  await expect(DirectoryPage(ctx())).rejects.toThrow('not-found');
+  const v = render(await SettingsPage(ctx()));
+  expect(screen.getByText('Read only settings')).toBeVisible();
+  v.rerender(await SettingsPage(ctx()));
+  expect(screen.getByText('Can edit settings')).toBeVisible();
+  v.rerender(await DirectoryPage(ctx()));
+  expect(screen.getByRole('heading',{name:'Staff directory'})).toBeVisible();
+});
+
+test('public table and feedback pages render valid entries, not-found and retry states', async () => {
+  const table = ctx({ tableToken:'test-table' }), feedback = ctx({ feedbackToken:'test-feedback' });
+  isTableQrToken.mockReturnValueOnce(false);
+  await expect(TableEntry(table)).rejects.toThrow('not-found');
+  readGuestMenu.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('service error'))
+    .mockResolvedValueOnce({ table:{venueName:'Bistro',tableLabel:'Table 12',floorName:'Upstairs'},menu });
+  await expect(TableEntry(table)).rejects.toThrow('not-found');
+  const v = render(await TableEntry(table));
+  expect(screen.getByRole('heading',{name:/lookup temporarily unavailable/})).toBeVisible();
+  v.rerender(await TableEntry(table));
+  expect(screen.getByRole('heading',{name:'Table 12'})).toBeVisible();
+  expect(screen.getByText('Upstairs')).toBeVisible();
+  feedbackEnabled.mockReturnValueOnce(false);
+  await expect(FeedbackPage(feedback)).rejects.toThrow('not-found');
+  resolveFeedbackQr.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('service error')).mockResolvedValueOnce({venueName:'Bistro'});
+  await expect(FeedbackPage(feedback)).rejects.toThrow('not-found');
+  v.rerender(await FeedbackPage(feedback));
+  expect(screen.getByRole('heading',{name:/feedback is temporarily unavailable/i})).toBeVisible();
+  v.rerender(await FeedbackPage(feedback));
+  expect(screen.getByRole('heading',{name:'Share your feedback'})).toBeVisible();
+  v.rerender(<><TableUnavailable/><FeedbackUnavailable/></>);
+  expect(screen.getAllByRole('heading')).toHaveLength(2);
+});
+
+test('home and staff error remain navigable', () => {
+  expect(RootLayout({children:'app'}).props.lang).toBe('en-AU');
+  const reset = jest.fn();
+  const v = render(<Home />);
+  expect(screen.getByRole('heading',{name:'Restaurant Solution'})).toBeVisible();
+  v.rerender(<StaffError reset={reset}/>);
+  screen.getByRole('button',{name:'Try again'}).click();
+  expect(reset).toHaveBeenCalledTimes(1);
+});

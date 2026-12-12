@@ -6,7 +6,7 @@ export function FeedbackForm({ token }: { token: string }) {
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
-  const [received, setReceived] = useState(false);
+  const [reference, setReference] = useState<string>();
   const [error, setError] = useState('');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -24,12 +24,12 @@ export function FeedbackForm({ token }: { token: string }) {
         body,
       });
       const data = await response.json();
-      if (!response.ok || data.received !== true) {
+      if (!response.ok || data.received !== true || typeof data.reference !== 'string') {
         setError(typeof data.message === 'string' ? data.message : 'Feedback couldn’t be sent. Please try again.');
         return;
       }
       attempt.current = null;
-      setReceived(true);
+      setReference(data.reference);
     } catch {
       setError('We couldn’t confirm your feedback was received. Retry without changing it to avoid sending it twice.');
     } finally {
@@ -38,7 +38,8 @@ export function FeedbackForm({ token }: { token: string }) {
     }
   }
 
-  if (received) return <div role="status"><h2>Thank you for your feedback</h2><p>Your feedback was received.</p></div>;
+  if (reference) return <div role="status"><h2>Thank you for your feedback</h2>
+    <p>Your feedback was received. Keep this case reference: <strong>{reference}</strong>.</p></div>;
   return <form method="post" onSubmit={submit}>
     <fieldset disabled={sending}>
       <legend>Tell us about your visit</legend>
@@ -52,8 +53,7 @@ export function FeedbackForm({ token }: { token: string }) {
         </select>
       </label>
       <label>Feedback <textarea name="message" required maxLength={2000} rows={5} /></label>
-      <p>Leave the details below blank to stay anonymous. Please don’t include payment card numbers or other sensitive information.</p>
-      <label>Email for follow-up (optional) <input type="email" name="contactEmail" maxLength={254} autoComplete="email" /></label>
+      <p>Leave the details below blank to stay anonymous. Please don’t include contact details, payment card numbers or other sensitive information.</p>
       <label>Table (optional) <input name="tableLabel" maxLength={80} /></label>
       <label>Order reference (optional) <input name="orderReference" maxLength={80} /></label>
       <button type="submit">{sending ? 'Sending…' : 'Send feedback'}</button>

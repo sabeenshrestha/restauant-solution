@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { readRunnerAssignments, runnerCanDeliver, updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
 import { readVenueSettings, saveVenueSettings } from '../src/server/venue-settings.mjs';
+import { readVenueAudit } from '../src/server/venue-audit.mjs';
 
 test('a current runner can serve an unassigned table or one assigned to them only', () => {
   const runner = new ObjectId(), other = new ObjectId();
@@ -96,6 +97,27 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
     assert.equal(audit[1].safeChange.before.toHexString(),a.staffId.toHexString());
     assert.equal(audit[1].safeChange.after.toHexString(),b.staffId.toHexString());
     assert.equal(audit[2].safeChange.after,null);
+    for (const user of [manager, admin]) {
+      const view = await readVenueAudit(db, user.identity, 'pilot', { category: 'assignments' });
+      assert.equal(view.events.length, 3);
+      const assignments = new Map(view.events.map(event => [
+        event.changes.find(change => change.label === 'Assignment version').after, event,
+      ]));
+      for (const [version, change] of [['1','Assigned'],['2','Handed over'],['3','Cleared']]) {
+        const event = assignments.get(version);
+        assert.equal(event.action, 'Runner assignment changed');
+        assert.match(event.actor, /Staff ref/);
+        assert.deepEqual(event.changes.slice(0, 2), [{ label: 'Table', after: 'Table 12' }, { label: 'Assignment', after: change }]);
+      }
+      const exposed = JSON.stringify(view);
+      for (const privateValue of [a.ref, b.ref, a.staffId.toHexString(), b.staffId.toHexString(), 'private@example.test']) {
+        assert.ok(!exposed.includes(privateValue));
+      }
+    }
+    for (const user of [a, b, cook, outsider]) {
+      await assert.rejects(readVenueAudit(db, user.identity, 'pilot', { category: 'assignments' }), { status: 403 });
+    }
+    assert.deepEqual((await readVenueAudit(db, outsider.identity, 'other', { category: 'assignments' })).events, []);
 
     await write(manager.identity,'t12',select(a),3);
     const {version: settingsVersion, ...base} = await readVenueSettings(db,admin.identity,'pilot');

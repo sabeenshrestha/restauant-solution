@@ -29,8 +29,13 @@ export default async function Workspace({
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/staff`}>Staff directory</Link></div>
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/settings`}>Venue settings</Link></div>
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/table-assignments`}>Table assignments</Link></div>
+        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/ordering`}>Ordering controls</Link></div>
+        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/menu`}>Publish menu</Link></div>
+        {authorised.role === 'super_admin' && <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/table-qr`}>Table ordering QR codes</Link></div>}
         {authorised.role === 'super_admin' && feedbackEnabled() && <div><Link
           href={`/staff/venues/${encodeURIComponent(venue)}/management/feedback-qr`}>Feedback QR code</Link></div>}
+        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/feedback`}>Feedback inbox</Link></div>
+        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/audit`}>Audit history</Link></div>
       </nav>}
       {workspace !== 'runner' && (
         <section aria-label="Preparation stations">
@@ -40,6 +45,9 @@ export default async function Workspace({
         </section>
       )}
       {workspace === 'runner' && <RunnerAssignmentPanel venue={venue} manage={false} />}
+      {workspace !== 'kitchen' && (
+        <Link href={`/staff/venues/${encodeURIComponent(venue)}/menu`}>Browse published menu</Link>
+      )}
       {workspace === 'management' && (
         <section aria-label="Table destinations">
           <h2>Table destinations</h2>

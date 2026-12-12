@@ -122,6 +122,12 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 | `GET /guest/orders/{orderId}/receipt` | `getGuestReceipt` | guest | 200 | — | PAY-03 |
 | `GET /venues/{venueId}/orders` | `lookupOrders` | authorised venue staff | 200 | — | PAY-02, PAY-03 |
 
+### Table QR implementation (VEN-03)
+
+The printed QR opens `/t/{tableToken}` on the configured application origin. The guest can confirm the venue, floor and table without signing in. The resolver returns only `venueId`, `venueName`, `floorName`, `tableId` and `tableLabel`. Unknown, replaced and retired codes return 404 with the same unavailable message. This is a destination locator, not an order or account credential. For menu browsing, see the MEN-01 section below.
+
+`POST /venues/{venueId}/tables/{tableId}/qr` is a same-origin operation for an active Super Admin of that venue. Use the quoted QR revision in `If-Match` (0 before issuance); stale requests return 409. On success it returns 201 with the application URL, the PNG as a data URL, and the new version. Save the PNG when issued. Replacement revokes the previous code, and member access is not broadened. Guest resolution and issuance responses are not cached.
+
 ### Stripe and refunds
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |
@@ -149,6 +155,16 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 | `PATCH /venues/{venueId}/menu/items/{itemId}/availability` | `changeAvailability` | manager or super admin | 200 | — | MEN-03 |
 
 If an invitation matches a previously claimed, inactive venue membership, POST returns 409 (`return_or_replacement`) with the eligible records. To approve a returning employee, PATCH the selected membership using its version. To invite a different account, POST with `replacement: true` and a new idempotency key. For a held invitation, GET `/venues/{venueId}/members/{staffId}/review?version=N` and pass the returned `review` reference on the decision. A cancelled or changed invitation returns 409. A confirmed replacement must be cancelled before reactivation. Reopening requires the linked former employees to be inactive. Claiming a replacement permanently closes cancelled invitations for the same venue, issuer and email. For an unlinked legacy replacement, cancel the invitation or select an inactive former employee in Edit access and submit its staffId as formerStaffId with the invitation version. Claims and same-venue, same-issuer reactivation are held until reconciliation or cancellation. A legacy invitation that first encounters a returning account at sign-in flags the directory row for this decision.
+
+### Venue audit history (VEN-05)
+
+GET /venues/{venueId}/audit returns up to 20 newest-first audit events to an active Manager or Super Admin of that venue. Optional category values are settings, staff, qr, menu, ordering and assignments; omit for all implemented categories. Pass nextCursor unchanged to read the next page with the same category. The response is private and no-store. It shows the actor’s venue staff reference, safe display name where available, the role at the event time, timestamp, and allowlisted changes. It does not return raw audit objects, invite addresses, feedback recipient addresses or QR tokens. The menu category shows publication revisions and item price changes in AUD, including additions and removals. Names are snapshots from publication, where safe and available; older entries without names use a numbered label. The ordering category shows manual pauses and resumes with their version changes. Resume only lifts the manual pause; it does not imply the venue is inside service hours. The assignments category shows assignment, handover and clearing events with the table label and version where available; it never exposes the previous or new runner’s identifier. Unknown event types remain hidden until a reader is explicitly defined for them.
+
+### Ordering control implementation (VEN-06)
+
+GET /venues/{venueId}/ordering reports paused, service, acceptingNewOrders, timeZone and version to a Manager or Super Admin of that venue. Service is open, outside_hours or hours_unavailable. The latter covers missing or invalid hours and prevents ordering. Weekly hours use the venue-local clock and may span midnight. Responses are private and no-store.
+
+The same roles can PUT /venues/{venueId}/ordering from the configured origin with JSON containing only paused (boolean) and a quoted version in If-Match. A stale write returns 409. An unchanged command does not advance the version or generate another audit event. Resuming removes only the manual pause, not the hours requirement. Guest/assisted checkout, payment and kitchen enforcement are not part of this endpoint.
 
 ### Venue settings implementation (VEN-01)
 
@@ -194,7 +210,21 @@ PUT /venues/{venueId}/tables/{tableId}/assignment takes a same-origin Manager or
 
 Enable only in a test deployment with FEEDBACK_QR_ENABLED=true. An active venue Super Admin sends a same-origin POST to /api/v1/venues/{venueId}/feedback-qr with the quoted QR version in If-Match (0 initially). The 201 response contains the printable PNG data URL, the guest URL and the new version. A stale version is rejected. The public /feedback/{feedbackToken} page shows only the venue name and the form. Replaced and inactive codes stop working.
 
-The anonymous POST to /api/v1/feedback/{feedbackToken}/cases takes a same-origin JSON request and a UUID v4 Idempotency-Key. Send category (food_complaint, service_complaint, suggestion or compliment) and message. Optional fields are contactEmail, tableLabel and orderReference. A successful save returns 201 with received=true only. Retry the same payload with the same key. The endpoint limits body size and returns 429 if the venue’s intake cap is reached. It never echoes the submitted text, contact details or notification recipient. FB-02 adds a guest-visible reference, staff inbox and notifications. FB-04 covers contact access and anonymisation.
+The anonymous POST to /api/v1/feedback/{feedbackToken}/cases takes a same-origin JSON request and a UUID v4 Idempotency-Key. Send category (food_complaint, service_complaint, suggestion or compliment) and message. The browser form does not ask for contact email. Legacy API clients can still send contactEmail; tableLabel and orderReference are optional. Keep real intake off until the contact lifecycle ships in FB-04. With FB-02, a successful save returns 201 with received=true and a case reference. Repeating the same payload and key returns the same reference. Retry the same payload with the same key. The endpoint limits body size and returns 429 if the venue’s intake cap is reached. It never echoes the submitted text, contact details or notification recipient. FB-04 covers guest contact access and anonymisation.
+
+### Feedback inbox and notifications (FB-02)
+
+An active Manager or Super Admin can GET /venues/{venueId}/feedback for the latest 50 cases at that venue, or filter by the exact reference query parameter. The restricted response includes feedback text and notification state but excludes guest email and the configured notification recipient. A resolved case returns its reviewed summary rather than the original sensitive fields.
+
+POST /venues/{venueId}/feedback/{reference}/notification-retries takes a same-origin staff session and UUID v4 Idempotency-Key. It returns 202 when recorded. Repeating a key for the same case does not queue another retry; using it for another case returns 409. A failed notification stays on the same case. If the provider’s deduplication window expired after an uncertain delivery, or the recipient changed, the case needs manual review. The email contains the reference and protected inbox link only. Sent means accepted by the provider, not delivered to the mailbox.
+
+### Published menu (MEN-01)
+
+- **GET /venues/{venueId}/menu** loads the editor for an active Manager or Super Admin of that venue. It returns {revision, timeZone, categories, items}; revision 0 indicates no published menu.
+- **PUT /venues/{venueId}/menu** publishes a full catalogue in one write. Use the same-origin staff session, JSON and a quoted revision in If-Match (for example, "0" for the first publication). The request contains categories and items. A stale revision returns 409 without changing the published menu. A successful response is the normalized editor representation at the new revision.
+- **Categories** contain id, name and optional windows. Each window contains days (Mon–Sun, abbreviated), start and end (HH:MM, venue local time). Without windows the category is always visible. A window includes its start but not its end. A window that ends before it starts continues into the next day.
+- **Items** include id, categoryId, name and priceCents, plus optional description, photoUrl, dietary and allergens. Prices are integer AUD cents; dietary and allergen values are arrays of labels. Only use public HTTPS image URLs; the diner’s browser loads them directly without a referrer. MEN-02 and MEN-03 add modifiers, deals and sold-out handling separately.
+- **GET /tables/{tableToken}/menu** anonymously returns {revision, currency, categories, items} for a valid current table code. Unpublished menus return revision 0 and empty lists. Outside their time windows, categories and their items are omitted. Replaced, retired and unknown codes return 404. Both reads are no-store; the guest response is also noindex and no-referrer. The guest page and authorised staff browse view both use the same availability rules.
 
 ## Handling errors
 

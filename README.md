@@ -50,6 +50,18 @@ From a management workspace, open **Staff directory**. Managers administer cooks
 
 Run the staff index script after upgrading and before inviting a replacement at a reused email address. It installs the pending-only unique index before retiring the old reservation index. Older unnamed accounts show a stable venue staff reference matching the membership record ID. Use the identity command above to backfill their names. Membership writes and audit events use transactions and require a MongoDB replica set or Atlas. To run the database integration test, set `STAFF_TEST_MONGO_URI` to a disposable replica set before running `npm test`. The test creates and removes its own randomly named database.
 
+## Table ordering QR codes (VEN-03)
+
+Before first use in a test or pilot database, run `node scripts/table-qr-indexes.mjs` with that database’s already-configured MongoDB environment. The command adds the partial unique digest index. Set the application origin to its reachable HTTPS URL for physical scans; a code generated with a localhost origin does not work from a phone. Use **Management → Table ordering QR codes** as Super Admin and keep the downloaded PNG.
+
 ### Test-only feedback QR (FB-01)
 
-In a disposable test deployment, use the existing application HTTPS origin and MongoDB replica-set configuration. Apply the feedback indexes with node scripts/feedback-indexes.mjs and set FEEDBACK_QR_ENABLED=true only in that test deployment. Sign in as a Super Admin, open Management → Feedback QR code, download the PNG and scan it on a phone. Use synthetic submissions only; the feedback inbox, notifications and anonymisation are not released. Leave feedback intake disabled for public deployments. Do not log raw feedback-link paths or request bodies.
+In a disposable test deployment, use the existing application HTTPS origin and MongoDB replica-set configuration. Apply the feedback indexes with node scripts/feedback-indexes.mjs and set FEEDBACK_QR_ENABLED=true only in that test deployment. Sign in as a Super Admin, open Management → Feedback QR code, download the PNG and scan it on a phone. Use synthetic submissions only; feedback and notifications are not released for real guests; anonymisation remains separate. Leave feedback intake disabled for public deployments. Do not log raw feedback-link paths or request bodies.
+
+### Feedback notification worker (FB-02)
+
+Run the app and worker against the same isolated test database. Re-run node scripts/feedback-indexes.mjs. Configure the venue’s monitored test mailbox in Venue settings, and give the worker an HTTPS STAFF_APP_URL, a verified sender address in FEEDBACK_EMAIL_FROM and a sending-only RESEND_API_KEY in deployment secrets. Set FEEDBACK_EMAIL_ENABLED=true only for the intended test worker. Run node scripts/feedback-notification-worker.mjs --watch alongside the app, or omit --watch for a bounded one-off drain. With the flag off, the worker exits without sending. The guest form uses its separate FEEDBACK_QR_ENABLED flag; leave it off for real guests until the privacy workflow is ready.
+
+### Reusable QA preview
+
+Use [the disposable QA preview](DOC/QA_PREVIEW.md) to test a committed branch with five synthetic staff roles, sample tables, and QR images. It leaves your checkout and existing database untouched.

@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { MongoClient, ObjectId } from 'mongodb';
+import { publishMenu, readAssistedMenu, readGuestMenu, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
+import { readVenueAudit } from '../src/server/venue-audit.mjs';
+import { issueTableQr } from '../src/server/table-qr.mjs';
+
+const menu = {
+  categories: [
+    { id: 'main', name: 'All day' },
+    { id: 'lunch', name: 'Lunch', windows: [{ days: ['Mon'], start: '11:00', end: '15:00' }] },
+    { id: 'late', name: 'Late night', windows: [{ days: ['Sun'], start: '22:30', end: '02:00' }] },
+  ],
+  items: [
+    { id: 'one', categoryId: 'main', name: 'Momo', priceCents: 1845, description: 'Steamed dumplings',
+      photoUrl: 'https://images.example.test/momo.png', allergens: ['Wheat'], dietary: ['Vegan'] },
+    { id: 'two', categoryId: 'lunch', name: 'Noodles', priceCents: 1350 },
+    { id: 'three', categoryId: 'late', name: 'Soup', priceCents: 900 },
+  ],
+};
+
+test('published menu accepts integer AUD cents and projects only validated catalogue fields', () => {
+  const valid = validateMenu({ ...menu, secret: 'do not expose', items: [
+    { ...menu.items[0], venueId: 'other', audit: 'internal' }, ...menu.items.slice(1),
+  ] });
+  assert.deepEqual(valid.items[0], menu.items[0]);
+  assert.equal(valid.secret, undefined);
+  assert.deepEqual(valid.categories[0].windows, []);
+  assert.equal(valid.items[1].photoUrl, '');
+  for (const changes of [
+    { priceCents: 12.1 }, { priceCents: '1845' }, { priceCents: -1 }, { categoryId: 'wrong' },
+    { photoUrl: 'http://images.example.test/momo.png' }, { photoUrl: 'javascript:alert(1)' },
+    { photoUrl: 'https://name:password@images.example.test/momo.png' }, { allergens: ['Too,long'] },
+    { id: 'two' },
+  ]) {
+    assert.throws(() => validateMenu({ ...menu, items: [{ ...menu.items[0], ...changes }, ...menu.items.slice(1)] }), { status: 400 });
+  }
+  assert.throws(() => validateMenu({ ...menu, items: menu.items.slice(1) }), { status: 400 });
+  assert.throws(() => validateMenu({ ...menu, categories: [
+    { ...menu.categories[0], windows: [{ days: ['Mon'], start: '11:00', end: '11:00' }] },
+    ...menu.categories.slice(1),
+  ] }), { status: 400 });
+});
+
+test('venue-local windows switch exactly at start and end and span overnight, including during daylight saving', () => {
+  const published = { ...validateMenu(menu), revision: 7 };
+  function ids(instant, zone = 'Australia/Sydney') {
+    return visibleMenu(published, zone, new Date(instant)).items.map(item => item.id);
+  }
+  assert.deepEqual(ids('2026-12-13T14:59:00Z'), ['one', 'three']); // Monday 01:59 Sydney
+  assert.deepEqual(ids('2026-12-13T15:00:00Z'), ['one']);
+  assert.deepEqual(ids('2026-12-13T23:59:00Z'), ['one']);
+  assert.deepEqual(ids('2026-12-14T00:00:00Z'), ['one', 'two']);
+  assert.deepEqual(ids('2026-12-14T03:59:00Z'), ['one', 'two']);
+  assert.deepEqual(ids('2026-12-14T04:00:00Z'), ['one']);
+  assert.deepEqual(ids('2026-12-14T00:00:00Z', 'UTC'), ['one', 'three']);
+  assert.deepEqual(ids('2026-07-13T01:00:00Z'), ['one', 'two']); // Monday 11:00 standard time
+  assert.deepEqual(visibleMenu(published, 'UTC', new Date('2026-12-14T11:00Z')).categories,
+    [{ id: 'main', name: 'All day' }, { id: 'lunch', name: 'Lunch' }]);
+});
+
+test('menu publication is scoped and atomic, protects against stale revisions, and serves the same menu to guest and runner', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`menu_test_${new ObjectId().toHexString()}`);
+  const venue = new ObjectId(), another = new ObjectId(), table = new ObjectId();
+  const origin = 'https://restaurant.example.test';
+  const tokenFrom = url => new URL(url).pathname.split('/').at(-1);
+  async function staff(subject, role, venueId) {
+    const { insertedId: staffId } = await db.collection('staffIdentities')
+      .insertOne({ identityIssuer: 'test', identitySubject: subject });
+    await db.collection('memberships').insertOne({ staffId, venueId, role, active: true });
+    return { issuer: 'test', subject };
+  }
+  try {
+    await db.collection('venues').insertMany([
+      { _id: venue, publicId: 'pilot', name: 'Test Bistro', timeZone: 'Australia/Sydney', floors: [{ id: 'u', name: 'Upstairs' }] },
+      { _id: another, publicId: 'other', name: 'Other Bistro', timeZone: 'UTC' },
+    ]);
+    await db.collection('diningTables').insertOne({ _id: table, venueId: venue, publicId: 't12', floorId: 'u', label: 'Table 12' });
+    const admin = await staff('admin', 'super_admin', venue);
+    const manager = await staff('manager', 'manager', venue);
+    const runner = await staff('runner', 'runner', venue);
+    const cook = await staff('cook', 'cook', venue);
+    const outsider = await staff('outsider', 'manager', another);
+    const token = tokenFrom((await issueTableQr(db, admin, 'pilot', 't12', 0, origin)).url);
+    const instant = new Date('2026-12-14T00:00:00Z');
+    assert.equal((await readGuestMenu(db, token, instant)).menu.revision, 0);
+    assert.equal((await readMenuEditor(db, manager, 'pilot')).revision, 0);
+    for (const identity of [runner, cook, outsider, null]) {
+      await assert.rejects(publishMenu(db, identity, 'pilot', menu, 0), { status: 403 });
+      await assert.rejects(readMenuEditor(db, identity, 'pilot'), { status: 403 });
+    }
+    await assert.rejects(readAssistedMenu(db, cook, 'pilot'), { status: 403 });
+    await assert.rejects(readAssistedMenu(db, outsider, 'pilot'), { status: 403 });
+
+    const attempts = await Promise.allSettled([
+      publishMenu(db, manager, 'pilot', menu, 0),
+      publishMenu(db, admin, 'pilot', menu, 0),
+    ]);
+    assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(attempts.find(result => result.status === 'rejected').reason.status, 409);
+    assert.equal(await db.collection('menus').countDocuments({ venueId: venue }), 1);
+    assert.equal((await readMenuEditor(db, outsider, 'other')).revision, 0);
+    const guest = await readGuestMenu(db, token, instant);
+    assert.equal(guest.table.tableLabel, 'Table 12');
+    assert.equal(guest.table.floorName, 'Upstairs');
+    assert.deepEqual(guest.menu, (await readAssistedMenu(db, runner, 'pilot', instant)).menu);
+    assert.equal(guest.menu.revision, 1);
+    assert.deepEqual(guest.menu.items.map(item => item.id), ['one', 'two']);
+    assert.ok(!JSON.stringify(guest).includes(venue.toHexString()));
+
+    const changed = { ...menu, items: [{ ...menu.items[0], priceCents: 1950 }, ...menu.items.slice(1)] };
+    await assert.rejects(publishMenu(db, manager, 'pilot', changed, 0), { status: 409 });
+    assert.equal((await readGuestMenu(db, token, instant)).menu.items[0].priceCents, 1845);
+    assert.equal((await publishMenu(db, manager, 'pilot', changed, 1)).revision, 2);
+    assert.equal((await readGuestMenu(db, token, instant)).menu.items[0].priceCents, 1950);
+    const audits = await db.collection('auditEvents').find({ action: 'menu-published' }).sort({ 'safeChange.revision': 1 }).toArray();
+    assert.equal(audits.length, 2);
+    assert.equal(audits[1].roleAtAction, 'manager');
+    assert.deepEqual(audits[1].safeChange.priceChanges, [{ itemId: 'one', itemName: 'Momo', beforeCents: 1845, afterCents: 1950 }]);
+
+    const expectedPrice = { label: 'Momo', before: '$18.45', after: '$19.50' };
+    for (const identity of [manager, admin]) {
+      const history = await readVenueAudit(db, identity, 'pilot', { category: 'menu' });
+      assert.equal(history.events.length, 2);
+      const update = history.events.find(event => event.changes[0]?.after === '2');
+      assert.equal(update.action, 'Menu published');
+      assert.equal(update.role, 'Manager');
+      assert.deepEqual(update.changes[1], expectedPrice);
+      assert.doesNotMatch(JSON.stringify(update), /momo\.png|Steamed dumplings|priceCents|itemId/);
+    }
+    for (const identity of [runner, cook, outsider, null]) {
+      await assert.rejects(readVenueAudit(db, identity, 'pilot', { category: 'menu' }), { status: 403 });
+    }
+    assert.deepEqual((await readVenueAudit(db, outsider, 'other', { category: 'menu' })).events, []);
+    assert.deepEqual((await readVenueAudit(db, manager, 'pilot', { category: 'settings' })).events, []);
+    assert.ok((await readVenueAudit(db, manager, 'pilot')).events.some(event => event.action === 'Menu published'));
+
+    const nextToken = tokenFrom((await issueTableQr(db, admin, 'pilot', 't12', 1, origin)).url);
+    assert.equal(await readGuestMenu(db, token, instant), null);
+    assert.equal((await readGuestMenu(db, nextToken, instant)).menu.revision, 2);
+    await db.collection('diningTables').updateOne({ _id: table }, { $set: { active: false } });
+    assert.equal(await readGuestMenu(db, nextToken, instant), null);
+
+    await publishMenu(db, manager, 'pilot', {
+      ...changed, items: [{ ...changed.items[0], name: 'New menu name' }, ...changed.items.slice(1)],
+    }, 2);
+    const events = (await readVenueAudit(db, manager, 'pilot', { category: 'menu' })).events;
+    const atRevision = revision => events.find(event => event.changes[0]?.after === revision).changes;
+    assert.deepEqual(atRevision('3'), [{ label: 'Menu revision', before: '2', after: '3' }]);
+    assert.deepEqual(atRevision('2')[1], expectedPrice);
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});

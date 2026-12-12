@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { MongoClient, ObjectId } from 'mongodb';
+import { ensureVenueAuditIndex } from '../scripts/venue-audit-index.mjs';
+import { auditChanges, readVenueAudit } from '../src/server/venue-audit.mjs';
+
+test('audit changes describe settings and roles without copying arbitrary records or secrets', () => {
+  const settings = auditChanges('venue-settings-updated', {
+    before: { name: 'Bistro', timeZone: 'UTC', floors: [{ id:'f1', name:'Main', hidden:'never show' }],
+      feedbackRecipient: 'old@example.test', token: 'venue-secret' },
+    after: { name: 'Bistro', timeZone: 'Australia/Sydney', floors: [{ id:'f1', name:'Level 1' }],
+      feedbackRecipient: 'new@example.test', token: 'venue-secret' },
+    feedbackRecipientChanged: true,
+  });
+  assert.deepEqual(settings, [
+    { label:'Time zone', before:'UTC', after:'Australia/Sydney' },
+    { label:'Floors', before:'1 configured', after:'1 configured (1 edited)' },
+    { label:'Feedback recipient', after:'Changed (address hidden)' },
+  ]);
+  assert.deepEqual(auditChanges('membership-updated',{
+    before:{role:'cook',active:true,pending:false},
+    after:{role:'runner',active:false,pending:false,inviteEmail:'private@example.test', password:'secret'},
+  }),[{label:'Role',before:'Cook',after:'Runner'},{label:'Access',before:'Active',after:'Inactive'}]);
+  assert.deepEqual(auditChanges('feedback-qr-issued',{previousVersion:0,version:1,rawToken:'private-token'}),
+    [{label:'QR version',before:'0',after:'1'}]);
+  assert.deepEqual(auditChanges('unknown',{private:'do not expose'}),[]);
+});
+
+test('audit is read-only, paginates tied timestamps, and restricts roles, venues and response details', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`audit_test_${new ObjectId().toHexString()}`);
+  const venue = new ObjectId(), other = new ObjectId();
+  const at = new Date('2026-12-11T06:00:00Z');
+  async function staff(subject, role, venueId, displayName = subject) {
+    const { insertedId: staffId } = await db.collection('staffIdentities')
+      .insertOne({identityIssuer:'test',identitySubject:subject,displayName});
+    const { insertedId: memberId } = await db.collection('memberships')
+      .insertOne({venueId,staffId,active:true,role});
+    return {identity:{issuer:'test',subject},staffId,memberId};
+  }
+  try {
+    await ensureVenueAuditIndex(db);
+    await db.collection('venues').insertMany([{_id:venue,publicId:'pilot',name:'Bistro',timeZone:'Australia/Sydney'},
+      {_id:other,publicId:'other',name:'Other Venue'}]);
+    const admin=await staff('admin','super_admin',venue,'Shift Lead');
+    const manager=await staff('manager','manager',venue,'manager-private@example.test');
+    const runner=await staff('runner','runner',venue);
+    const cook=await staff('cook','cook',venue);
+    const outsider=await staff('outside','manager',other,'Another Manager');
+    // Preserve historical role even after their current membership changes.
+    const records=Array.from({length:25},()=>({venueId:venue,actorId:admin.staffId,roleAtAction:'manager',
+      action:'venue-settings-updated',resourceType:'venue',resourceId:venue,at,
+      safeChange:{before:{tables:[{id:'t12',label:'Table 12',floorId:'f1',extra:'secret'}]},
+        after:{tables:[{id:'t12',label:'Renamed',floorId:'f1',extra:'secret'}],feedbackRecipient:'private@example.test'},
+        feedbackRecipientChanged:true}}));
+    await db.collection('auditEvents').insertMany([
+      ...records,
+      {venueId:venue,actorId:manager.staffId,roleAtAction:'manager',action:'membership-updated',resourceType:'membership',
+        resourceId:runner.memberId,at:new Date(at.getTime()+1000),safeChange:{inviteEmail:'invite@example.test',
+          before:{role:'cook',active:false},after:{role:'runner',active:true,inviteEmail:'private@example.test'}}},
+      {venueId:venue,actorId:outsider.staffId,roleAtAction:'manager',action:'feedback-qr-issued',resourceType:'venue',
+        resourceId:venue,at:new Date(at.getTime()+2000),safeChange:{previousVersion:0,version:1,token:'raw-qr-secret'}},
+      {venueId:venue,actorId:runner.staffId,roleAtAction:'runner',action:'unknown',resourceType:'venue',
+        resourceId:venue,at:new Date(at.getTime()+4000),safeChange:{raw:'hidden-event'}},
+      {venueId:other,actorId:outsider.staffId,roleAtAction:'manager',action:'venue-settings-updated',resourceType:'venue',
+        resourceId:other,at:new Date(at.getTime()+5000),safeChange:{after:{name:'Other private venue'}}},
+    ]);
+    await db.collection('memberships').updateOne({_id:admin.memberId},{$set:{active:false,role:'cook'}});
+    for(const subject of [admin,runner,cook,outsider]) await assert.rejects(readVenueAudit(db,subject.identity,'pilot'),{status:403});
+    await assert.rejects(readVenueAudit(db,manager.identity,'pilot',{cursor:'forged'}),{status:400});
+    await assert.rejects(readVenueAudit(db,manager.identity,'pilot',{category:'unknown'}),{status:400});
+
+    const first=await readVenueAudit(db,manager.identity,'pilot');
+    const second=await readVenueAudit(db,manager.identity,'pilot',{cursor:first.nextCursor});
+    assert.equal(first.events.length,20);
+    assert.equal(second.events.length,7);
+    assert.equal(second.nextCursor,null);
+    assert.equal(new Set([...first.events,...second.events].map(row=>row.id)).size,27);
+    assert.equal(first.timeZone,'Australia/Sydney');
+    assert.equal(first.events[0].actor,'Staff identity unavailable');
+    assert.equal(first.events[1].action,'Staff access updated');
+    assert.match(first.events[1].actor,/Staff ref/);
+    assert.match(first.events[1].target,/runner/);
+    assert.match(first.events[2].actor,/Shift Lead/);
+    assert.equal(first.events[2].role,'Manager');
+    assert.deepEqual(first.events[2].changes[0],{label:'Tables',before:'1 configured',after:'1 configured (1 edited)'});
+
+    const exposed=JSON.stringify([first,second]);
+    for(const value of ['private@example.test','invite@example.test','manager-private@example.test','raw-qr-secret',
+      'hidden-event','Another Manager','Other private venue','extra']) assert.ok(!exposed.includes(value),value);
+    const filtered=await readVenueAudit(db,manager.identity,'pilot',{category:'qr'});
+    assert.equal(filtered.events.length,1);
+    assert.equal(filtered.events[0].changes[0].label,'QR version');
+    assert.equal(await db.collection('auditEvents').countDocuments(),29,'history reads must not change records');
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});
+
+test('menu audit shows historical price changes without exposing arbitrary fields', () => {
+  assert.deepEqual(auditChanges('menu-published', {
+    previousRevision: 3, revision: 4,
+    priceChanges: [
+      { itemName: 'Vegetable momo', beforeCents: 1845, afterCents: 1950, photoUrl: 'https://private.example.test' },
+      { itemName: 'Side salad', beforeCents: null, afterCents: 0 },
+      { itemName: 'Old special', beforeCents: 750, afterCents: null },
+      { itemId: 'legacy', beforeCents: 0, afterCents: 1250 },
+      { itemName: 'private@example.test', beforeCents: 300, afterCents: 400 },
+      { itemName: 'Unchanged', beforeCents: 400, afterCents: 400 },
+      { itemName: 'Bad data', beforeCents: -1, afterCents: 10 },
+      { itemName: 'Missing data', afterCents: 100 },
+    ],
+  }), [
+    { label: 'Menu revision', before: '3', after: '4' },
+    { label: 'Vegetable momo', before: '$18.45', after: '$19.50' },
+    { label: 'Side salad', before: 'Not on menu', after: '$0.00' },
+    { label: 'Old special', before: '$7.50', after: 'Removed from menu' },
+    { label: 'Menu item 4', before: '$0.00', after: '$12.50' },
+    { label: 'Menu item 5', before: '$3.00', after: '$4.00' },
+  ]);
+});
+
+test('pause and resume history reports the manual pause and its revision only', () => {
+  const safe = { before: false, after: true, previousVersion: 0, version: 1, contactEmail: 'hidden@example.test' };
+  assert.deepEqual(auditChanges('ordering-paused', safe), [
+    { label: 'Manual ordering pause', before: 'Not paused', after: 'Paused' },
+    { label: 'Ordering version', before: '0', after: '1' },
+  ]);
+  assert.deepEqual(auditChanges('ordering-resumed', { previousVersion: 1, version: 2 }), [
+    { label: 'Manual ordering pause', before: 'Paused', after: 'Not paused' },
+    { label: 'Ordering version', before: '1', after: '2' },
+  ]);
+});

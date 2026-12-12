@@ -1,0 +1,60 @@
+import { beforeEach, expect, jest, test } from '@jest/globals';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { FeedbackInboxPanel } from '../../../src/app/staff/venues/[venue]/management/feedback/feedback-inbox-panel';
+import { staffApi } from '../../../src/state/staff-api';
+
+jest.mock('../../../src/state/staff-api', () => ({
+  staffApi: { useFeedbackInboxQuery: jest.fn(), useRetryFeedbackNotificationMutation: jest.fn() },
+}));
+
+const ref = 'FB-000000000000000000000001';
+const row = { reference: ref, category:'suggestion', state:'new', receivedAt:'2026-12-12T12:00:00Z',
+  emailState:'failed', message:'Synthetic case text', tableLabel:'Table 12', orderReference:'Synthetic order' };
+const refetch = jest.fn();
+const retry = jest.fn();
+const query = value => staffApi.useFeedbackInboxQuery.mockReturnValue({
+  refetch, currentData: { venueName:'Bistro', hasMore:false, cases:[row] }, ...value,
+});
+beforeEach(() => {
+  query({});
+  staffApi.useRetryFeedbackNotificationMutation.mockReturnValue([retry,{ isLoading:false }]);
+});
+
+test('searches by reference and can return to the latest cases', () => {
+  query({currentData:{cases:[],hasMore:false}});
+  render(<FeedbackInboxPanel venue="bistro" initialReference={ref} />);
+  expect(screen.getByText('No case matches this reference.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Find case'}));
+  expect(refetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button',{name:'Show latest cases'}));
+  expect(screen.getByText('No feedback yet.')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Find case by reference'),{target:{value:' '+ref}});
+  fireEvent.click(screen.getByRole('button',{name:'Find case'}));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith({venue:'bistro',reference:ref},
+    {pollingInterval:15000,skipPollingIfUnfocused:true});
+});
+
+test('reuses a retry key after an uncertain response and keeps the same case', async () => {
+  retry.mockReturnValueOnce({unwrap:async()=>{throw Error('uncertain');}})
+    .mockReturnValueOnce({unwrap:async()=>({accepted:true})});
+  render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  expect(screen.getByText('Synthetic case text')).toBeVisible();
+  expect(screen.getByText('Table: Table 12')).toBeVisible();
+  expect(screen.getByText('Order reference: Synthetic order')).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Retry notification'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm');
+  fireEvent.click(screen.getByRole('button',{name:'Retry notification'}));
+  expect(await screen.findByRole('status')).toHaveTextContent('Notification request recorded');
+  expect(retry.mock.calls[0][0]).toEqual({venue:'bistro',reference:ref,key:retry.mock.calls[1][0].key});
+});
+
+test('hides prior feedback after access is lost and does not retry a resolved case', () => {
+  query({currentData:{hasMore:true,cases:[{...row,state:'resolved',emailState:'failed'}]}});
+  const view=render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  expect(screen.getByText(/latest 50 cases/)).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Retry notification'})).not.toBeInTheDocument();
+  query({isError:true,error:{data:{message:'Access denied'}}});
+  view.rerender(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  expect(screen.getByRole('alert')).toHaveTextContent('Access denied');
+  expect(screen.queryByText('Synthetic case text')).not.toBeInTheDocument();
+});
