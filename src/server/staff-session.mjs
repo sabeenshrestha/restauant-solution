@@ -1,4 +1,5 @@
 import { staffRevisionCookie } from '../state/staff-session-revision.ts';
+import { feedbackReturn } from './staff-return.ts';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { EncryptJWT, jwtDecrypt, jwtVerify, createRemoteJWKSet } from 'jose';
 
@@ -82,7 +83,8 @@ async function open(config, audience, value) {
   return result.payload;
 }
 
-export async function beginLogin(config) {
+export async function beginLogin(config, returnTo = '') {
+  const target = feedbackReturn(returnTo);
   const provider = await metadata(config);
   const random = () => randomBytes(32).toString('base64url');
   const state = random(),
@@ -106,7 +108,7 @@ export async function beginLogin(config) {
     transaction: await seal(
       config,
       transactionAudience,
-      { state, nonce, verifier },
+      { state, nonce, verifier, ...(target && { returnTo: target.path }) },
       600,
     ),
   };
@@ -189,6 +191,7 @@ export async function finishLogin(config, query, jar) {
     maxAge: seconds,
   });
   rotateStaffRevision(jar, config.secure, seconds);
+  return feedbackReturn(flow.returnTo)?.path ?? '';
 }
 
 export async function readIdentity(config, cookie) {

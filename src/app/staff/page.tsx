@@ -1,3 +1,4 @@
+import { feedbackReturn } from '../../server/staff-return';
 import { signIn } from './actions';
 import SignInButton from './sign-in-button';
 
@@ -11,9 +12,10 @@ const messages: Record<string, string> = {
 export default async function StaffSignIn({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string }>;
+  searchParams: Promise<{ state?: string; returnTo?: string | string[] }>;
 }) {
-  const { state } = await searchParams;
+  const { state, returnTo } = await searchParams;
+  const target = feedbackReturn(returnTo);
   const message =
     state && Object.hasOwn(messages, state) ? messages[state] : undefined;
   return (
@@ -22,6 +24,7 @@ export default async function StaffSignIn({
       <p>Use your staff account to open your venue workspace.</p>
       {message && <p role="alert">{message}</p>}
       <form action={signIn}>
+        {target && <input type="hidden" name="returnTo" value={target.path} />}
         <SignInButton />
       </form>
     </>

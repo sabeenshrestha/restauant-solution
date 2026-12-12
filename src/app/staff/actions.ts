@@ -2,6 +2,7 @@
 
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { feedbackReturn, staffSignInPath } from '../../server/staff-return';
 import {
   beginLogin,
   flowCookie,
@@ -10,7 +11,8 @@ import {
   settings,
 } from '../../server/staff-session.mjs';
 
-export async function signIn() {
+export async function signIn(form?: FormData) {
+  const returnTo = feedbackReturn(form?.get('returnTo'))?.path ?? '';
   const jar = await cookies();
   jar.delete(sessionCookie);
   rotateStaffRevision(jar, process.env.NODE_ENV === 'production', 8 * 3600);
@@ -18,7 +20,7 @@ export async function signIn() {
   let destination: string;
   try {
     const config = settings();
-    const login = await beginLogin(config);
+    const login = await beginLogin(config, returnTo);
     jar.set(flowCookie, login.transaction, {
       httpOnly: true,
       secure: config.secure,
@@ -28,7 +30,7 @@ export async function signIn() {
     });
     destination = login.location;
   } catch {
-    destination = '/staff?state=unavailable';
+    destination = staffSignInPath('unavailable', returnTo);
   }
   redirect(destination);
 }

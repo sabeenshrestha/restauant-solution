@@ -1,6 +1,7 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { render, screen } from '@testing-library/react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { proxy } from '../../../src/proxy';
 import { readIdentity, beginLogin, finishLogin, rotateStaffRevision } from '../../../src/server/staff-session.mjs';
 import { availableVenues, workspaceVenue } from '../../../src/server/staff-access.mjs';
 import { readWorkspaceDestinations } from '../../../src/server/venue-settings.mjs';
@@ -35,7 +36,8 @@ import TableUnavailable from '../../../src/app/t/[tableToken]/not-found';
 import FeedbackPage from '../../../src/app/feedback/[feedbackToken]/page';
 import FeedbackUnavailable from '../../../src/app/feedback/[feedbackToken]/not-found';
 
-jest.mock('next/headers', () => ({ cookies: jest.fn() }));
+jest.mock('next/headers', () => ({ cookies: jest.fn(), headers: jest.fn() }));
+jest.mock('next/server', () => ({ NextResponse: { next: ({ request }) => request } }));
 jest.mock('next/navigation', () => ({
   redirect: url => { throw Error('redirect:'+url); },
   notFound: () => { throw Error('not-found'); },
@@ -88,6 +90,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   cookieJar.get.mockImplementation(name => name === 'test-session' ? { value: 'synthetic-session' } : undefined);
   cookies.mockResolvedValue(cookieJar);
+  headers.mockResolvedValue(new Headers());
   readIdentity.mockResolvedValue(identity);
   feedbackEnabled.mockReturnValue(true);
   isFeedbackToken.mockReturnValue(true);
@@ -118,14 +121,58 @@ test('sign-in pages and session actions recover from expired and failed sign-ins
   await expect(finish(callback)).rejects.toThrow('state=failed');
 });
 
+test('a feedback email link resumes its case after staff sign-in only for venue management', async () => {
+  const reference = 'FB-0123456789ABCDEF01234567';
+  const target = `/staff/venues/bistro/management/feedback?reference=${reference}`;
+  const requestHeaders = proxy({ headers: new Headers(), nextUrl: new URL(target, 'https://app.example.test') }).headers;
+  expect(requestHeaders.get('x-restaurant-feedback-return')).toBe(target);
+  const ordinary = proxy({ headers: requestHeaders, nextUrl: new URL('https://app.example.test/staff/venues') });
+  expect(ordinary.headers.has('x-restaurant-feedback-return')).toBe(false);
+  const returnQuery = new URLSearchParams({ returnTo: target }).toString();
+  headers.mockResolvedValue(requestHeaders);
+  cookieJar.get.mockReturnValueOnce(undefined);
+  await expect(VenueLayout({ ...ctx(), children: null })).rejects.toThrow(`redirect:/staff?${returnQuery}`);
+  readIdentity.mockResolvedValueOnce(null);
+  await expect(requireIdentity()).rejects.toThrow(`redirect:/staff?state=expired&${returnQuery}`);
+
+  const page = render(await StaffSignIn({ searchParams: Promise.resolve({ returnTo: target }) }));
+  const form = screen.getByRole('button', { name: /sign in/i }).closest('form');
+  beginLogin.mockResolvedValueOnce({ transaction:'transaction', location:'https://identity.example.test/start' });
+  await expect(signIn(new FormData(form))).rejects.toThrow('redirect:https://identity.example.test/start');
+  expect(beginLogin).toHaveBeenLastCalledWith({ secure: true }, target);
+  beginLogin.mockRejectedValueOnce(new Error('unavailable'));
+  await expect(signIn(new FormData(form))).rejects.toThrow(`redirect:/staff?state=unavailable&${returnQuery}`);
+
+  finishLogin.mockResolvedValueOnce(target);
+  await expect(finish({ url:'https://app.example.test/staff/auth/callback?code=fixture' }))
+    .rejects.toThrow(`redirect:/staff/venues?${returnQuery}`);
+  const afterLogin = { searchParams: Promise.resolve({ returnTo: target }) };
+  availableVenues.mockResolvedValueOnce([{ id:'bistro', name:'Bistro', workspace:'management' },
+    { id:'another', name:'Another Venue', workspace:'management' }]);
+  await expect(Venues(afterLogin)).rejects.toThrow(`redirect:${target}`);
+  expect(acceptInvitations).toHaveBeenCalledWith({}, identity);
+
+  availableVenues.mockResolvedValueOnce([{ id:'bistro', name:'Bistro', workspace:'runner' }]);
+  page.rerender(await Venues(afterLogin));
+  expect(screen.getByRole('alert')).toHaveTextContent('can’t open that feedback case');
+  expect(new FormData(screen.getByRole('button', { name:'Switch account' }).closest('form')).get('returnTo')).toBe(target);
+  availableVenues.mockResolvedValueOnce([{ id:'another', name:'Another Venue', workspace:'management' }]);
+  page.rerender(await Venues(afterLogin));
+  expect(screen.getByRole('alert')).toHaveTextContent('can’t open that feedback case');
+
+  const external = `https://example.test${target}`;
+  page.rerender(await StaffSignIn({ searchParams: Promise.resolve({ returnTo: external }) }));
+  expect(new FormData(screen.getByRole('button', { name: /sign in/i }).closest('form')).has('returnTo')).toBe(false);
+});
+
 test('venue routing handles no access, one venue, and a multi-venue chooser', async () => {
   availableVenues.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id:'bistro', name:'Bistro', workspace:'runner' }])
     .mockResolvedValueOnce([{ id:'bistro', name:'Bistro', workspace:'runner' }, { id:'kitchen', name:'Kitchen Bar', workspace:'kitchen' }]);
-  const v = render(await Venues());
+  const v = render(await Venues({ searchParams: Promise.resolve({}) }));
   expect(screen.getByRole('heading', { name:'No active venue access' })).toBeVisible();
   expect(screen.getByRole('button', { name:'Switch account' })).toBeVisible();
-  await expect(Venues()).rejects.toThrow('redirect:/staff/venues/bistro/runner');
-  const layout = await VenueLayout({ ...ctx(), children:await Venues() });
+  await expect(Venues({ searchParams: Promise.resolve({}) })).rejects.toThrow('redirect:/staff/venues/bistro/runner');
+  const layout = await VenueLayout({ ...ctx(), children:await Venues({ searchParams: Promise.resolve({}) }) });
   v.rerender(await VenuesLayout({ children:layout }));
   expect(screen.getByRole('link', { name:'Bistro · Deliveries' })).toHaveAttribute('href','/staff/venues/bistro/runner');
   expect(acceptInvitations).toHaveBeenCalledWith({},identity);

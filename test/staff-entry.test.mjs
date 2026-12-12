@@ -63,12 +63,13 @@ async function loginFixture(t, claims = {}) {
       else values.set(name, value);
     },
   };
-  async function start() {
-    const login = await beginLogin(config);
+  async function start(returnTo) {
+    const login = await beginLogin(config, returnTo);
     const fields = new URL(login.location).searchParams;
     nonce = fields.get('nonce');
     challenge = fields.get('code_challenge');
     assert.equal(fields.get('prompt'), 'login');
+    assert.equal(fields.has('returnTo'), false);
     jar.set(flowCookie, login.transaction, { maxAge: 600 });
     return new URLSearchParams({ state: fields.get('state'), code: 'code' });
   }
@@ -106,6 +107,15 @@ test('hosted sign-in binds state, PKCE, nonce, issuer, and account to the browse
   await assert.rejects(finishLogin(config, nextCallback, jar));
   assert.equal(jar.get(flowCookie), undefined);
   assert.equal(jar.get(sessionCookie).value, session);
+});
+
+test('verified sign-in keeps a feedback case destination out of the provider URL', async t => {
+  const { config, jar, start } = await loginFixture(t);
+  const destination = '/staff/venues/bistro/management/feedback?reference=FB-0123456789ABCDEF01234567';
+  const callback = await start(destination);
+  // A callback query is not trusted as a source of the destination.
+  callback.set('returnTo', '/staff/venues/different/management/feedback?reference=FB-FEDCBA9876543210FEDCBA98');
+  assert.equal(await finishLogin(config, callback, jar), destination);
 });
 
 test('revisiting a completed callback preserves the signed-in session', async (t) => {
