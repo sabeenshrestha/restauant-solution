@@ -94,6 +94,8 @@ Follow-up review found an old code could still be downloaded while replacement w
 
 Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. MEN-01 has merged; verify both features together on the physical phone. No deployment or pilot release was made.
 
+[PR #34](https://github.com/sabeenshrestha/restauant-solution/pull/34) merged at `bd70aee`. Table QR issuance and replacement now share the active venue transaction. Synthetic tests verified denied changes leave the previous QR and audit history intact. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48986699752) passed. No deployment.
+
 ## Publish menu verification
 
 Under **Management → Publish menu**, add category names and dishes with AUD prices, descriptions, optional public HTTPS photo URLs, dietary labels and allergens. Categories can have weekly availability windows at the venue’s local time. Unpublished edits are not visible to diners. Manager and Super Admin can publish; Runner browses from Deliveries. Cook cannot open the staff browse view. Guests see the menu at the table’s QR link with no sign-in. Cart, modifiers, deals, sold-out controls and payment remain separate.

@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#33 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#34 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#33 merged into `develo
 | [#31](https://github.com/sabeenshrestha/restauant-solution/pull/31) | `2bf6824` | Fixed stored table ordering QR issuance and replacement being omitted from Manager Audit History. The QR filter now shows both actions, actor and revisions, with a safe label snapshot for new events and no QR credentials. Regression failed before the fix and passed after. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48983949081) |
 | [#32](https://github.com/sabeenshrestha/restauant-solution/pull/32) | `078d9ff` | Fixed feedback notification links losing their case after sign-in. Signed-out and expired sessions resume the case only for eligible venue management staff. Production-mode loopback redirect and simulated identity-provider callback passed. Hosted Auth0 remains unverified. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48984855874) |
 | [#33](https://github.com/sabeenshrestha/restauant-solution/pull/33) | `44280e1` | Serialized Runner assignment saves and applied recovery with the active venue document. Synthetic MongoDB verified inactive-venue denial, unchanged assignments and audit records, and no writes for no-op saves. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48985833019) |
+| [#34](https://github.com/sabeenshrestha/restauant-solution/pull/34) | `bd70aee` | Serialized table QR issuance and replacement with the active venue document. Synthetic MongoDB checks verified that inactive venues cannot change codes and that rejected changes leave the stored QR and audit history intact. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48986699752) |
 
 ## Other delivery records
 
