@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
-import { staffVenueAccess } from './staff-access.mjs';
+import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 
 export class TableQrError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -79,11 +79,20 @@ export async function issueTableQr(db, identity, venuePublicId, publicTableId, e
     const image = await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 4, width: 384 });
     const version = expectedRevision + 1;
     const now = new Date();
-    await db.collection('diningTables').updateOne(
+    // Write the same document that deactivation changes, so the QR update
+    // cannot commit using an active venue from an earlier snapshot.
+    const locked = await db.collection('venues').updateOne(
+      { _id: venue._id, active: activeVenue, 'floors.id': table.floorId },
+      { $inc: { tableOrderingQrSequence: 1 } },
+      { session },
+    );
+    if (!locked.matchedCount) throw new TableQrError(403, 'This venue is no longer available for table QR codes.');
+    const saved = await db.collection('diningTables').updateOne(
       { _id: table._id, venueId: venue._id, active },
       { $set: { orderingTokenDigest: digest(token), orderingQrVersion: version, updatedAt: now } },
       { session },
     );
+    if (!saved.matchedCount) throw new TableQrError(404, 'Table unavailable.');
     await db.collection('auditEvents').insertOne({
       venueId: venue._id, actorId: grant.staffId, roleAtAction: grant.role,
       resourceType: 'table', resourceId: table._id, action: 'table-ordering-qr-issued', at: now,
