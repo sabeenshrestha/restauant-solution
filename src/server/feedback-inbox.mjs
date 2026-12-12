@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { staffVenueAccess } from './staff-access.mjs';
+import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 import { newFeedbackJob, notificationId } from './feedback-notifications.mjs';
 
 export class FeedbackInboxError extends Error {
@@ -11,7 +11,7 @@ const run = (db, action) => db.client.withSession(session =>
   session.withTransaction(() => action(session), { readConcern: { level: 'snapshot' } }));
 
 async function feedbackGrant(db, identity, publicId, session) {
-  const venue = await db.collection('venues').findOne({ publicId, active: { $ne: false } },
+  const venue = await db.collection('venues').findOne({ publicId, active: activeVenue },
     { session, projection: { name: 1 } });
   const grant = venue && await staffVenueAccess(db, identity, venue._id, session);
   if (!grant || !['manager', 'super_admin'].includes(grant.role)) {
@@ -80,6 +80,14 @@ export async function retryFeedbackNotification(db, identity, publicId, referenc
         const job = await jobs.findOne({ _id: notificationId(record._id), venueId: venue._id }, { session, projection: { state: 1 } });
         if (!job && (record.emailState ?? 'not_queued') !== 'not_queued')
           throw new FeedbackInboxError(409, 'The previous notification must be checked before retrying.');
+        // A snapshot read alone cannot serialize a retry with deactivation.
+        // Write the same venue document before changing the job, case or retry key.
+        const locked = await db.collection('venues').updateOne(
+          { _id: venue._id, active: activeVenue },
+          { $inc: { feedbackRetrySequence: 1 } },
+          { session },
+        );
+        if (!locked.matchedCount) throw new FeedbackInboxError(403, 'You do not have access to this feedback inbox.');
         if (!job) {
           await jobs.insertOne(newFeedbackJob(venue._id, record._id, now), { session });
         } else if (job.state === 'failed') {
