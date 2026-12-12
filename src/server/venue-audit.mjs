@@ -51,6 +51,24 @@ function visibleName(value) {
   return name;
 }
 
+function recordedVenueName(value) {
+  if (typeof value !== 'string' || /\p{Cc}/u.test(value)) return '';
+  const name = value.trim().replace(/\s+/gu, ' ').normalize('NFC');
+  return name.length <= 100 ? name : '';
+}
+
+function venueNameChange(details, previous, latest) {
+  // Determine whether the saved name changed before hiding unsafe display text.
+  const before = recordedVenueName(previous), after = recordedVenueName(latest);
+  if (before === after) return;
+  const visibleBefore = visibleName(before), visibleAfter = visibleName(after);
+  details.push({
+    label: 'Venue name',
+    before: visibleBefore || (before ? 'Name hidden' : 'Not recorded'),
+    after: visibleAfter || (after ? (before && !visibleBefore ? 'Changed (name hidden)' : 'Name hidden') : 'Not recorded'),
+  });
+}
+
 function timeZone(value) {
   if (typeof value !== 'string' || !/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+)$/.test(value)) return '';
   try { return new Intl.DateTimeFormat('en-AU', { timeZone: value }).resolvedOptions().timeZone; }
@@ -138,7 +156,7 @@ export function auditChanges(action, safe) {
   const details = [];
   const before = safe?.before, after = safe?.after;
   if (action === 'venue-settings-updated') {
-    change(details, 'Venue name', visibleName(before?.name), visibleName(after?.name));
+    venueNameChange(details, before?.name, after?.name);
     change(details, 'Time zone', timeZone(before?.timeZone), timeZone(after?.timeZone));
     change(details, 'Service hours', hours(before?.serviceHours), hours(after?.serviceHours));
     layoutChange(details, 'Floors', before?.floors, after?.floors, 'name');
