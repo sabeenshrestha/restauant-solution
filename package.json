@@ -10,9 +10,12 @@
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "biome lint src test",
+    "lint": "biome lint src test qa/jest",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --test"
+    "test": "node --test",
+    "test:frontend": "jest --config jest.frontend.config.cjs --runInBand",
+    "test:backend": "jest --config jest.backend.config.cjs --runInBand",
+    "test:predeploy": "npm run test:frontend && npm run test:backend"
   },
   "dependencies": {
     "@reduxjs/toolkit": "2.16.0",
@@ -25,12 +28,25 @@
     "react-redux": "9.3.1"
   },
   "devDependencies": {
+    "@babel/core": "7.29.19",
     "@biomejs/biome": "2.4.9",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.3",
     "@types/node": "24.13.3",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
+    "babel-jest": "30.5.2",
+    "jest": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
     "jsdom": "26.1.0",
     "tsx": "4.20.6",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "glob": "14.0.6",
+    "test-exclude": {
+      "minimatch": "11.0.12"
+    }
   }
 }
