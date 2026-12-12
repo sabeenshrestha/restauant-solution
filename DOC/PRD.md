@@ -23,20 +23,24 @@ For each feature push, include the affected ID and update its row and the matchi
 |---|---|---|---|---|
 | VEN-01 | Configure venue | A super admin configures service hours, floors, tables, kitchen/bar stations and one feedback email recipient. Staff at the pilot venue see the configured destinations. | Done | — |
 | VEN-02 | Individual staff access | Cooks and runners use individual credentials and see their permitted workspace on a device. Managers see only authorised venues. Super admins manage venue access. | Done | — |
-| VEN-03 | Table ordering QR | Scanning the code for Upstairs Table 12 shows the correct venue, floor and table before checkout. The guest can browse without registering. | Planned | — |
+| VEN-03 | Table ordering QR | Scanning the code for Upstairs Table 12 shows the correct venue, floor and table before checkout. The guest can browse without registering. | Ready for QA | — |
 | VEN-04 | Transfer an order | A manager selects one order and corrects its destination. Kitchen, runner and manager views show the new table, the original table remains in history, and other orders at the old table stay there. | Planned | — |
-| VEN-05 | Audit sensitive actions | A manager can identify who changed a price or setting, cancelled a dish or authorised a refund, when they did it and what changed. Cancellation history includes the reason. | Planned | — |
+| VEN-05 | Audit sensitive actions | A manager can identify who changed a price or setting, cancelled a dish or authorised a refund, when they did it and what changed. Cancellation history includes the reason. | In progress | — |
 | VEN-06 | Pause and resume orders | A manager pauses new ordering. An existing cart shows the pause before payment, while a paid guest can access confirmation and staff can finish service. Resuming admits new orders during service hours. | Planned | — |
 
 **VEN-01 signed off on 11 December 2026.** Live Auth0-backed QA passed in a disposable venue at `1b0f1bf`: save and reload, Manager read-only access and tab-return refresh, Cook and Runner destinations, venue isolation, stale-save protection and audit logging. The follow-up merged into `develop` at `7729866` in [PR #16](https://github.com/sabeenshrestha/restauant-solution/pull/16), and [GitHub checks passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48709228038). This is feature sign-off, not pilot release. See the [QA evidence](../PROJECT_PROGRESS.md#venue-configuration-verification).
 
+**VEN-03 implementation boundary.** The first milestone covers issuing, downloading and scanning a table QR, showing the right venue, floor and table without a sign-in, and rejecting replaced or retired codes. MEN-01 supplies the published menu, and anonymous QR browsing has passed local Chrome QA. A physical-phone scan in the deployed test venue remains open. Guest checkout and payments remain separate. See the [QR QA checklist](../PROJECT_PROGRESS.md#table-ordering-qr-verification).
+
 **Permissions.** The pilot roles are super admin, venue manager, cook and runner. Manager permissions include table transfers, assignments, cancellations, refunds, pausing orders and managing feedback. A super admin has managerial access for authorised venues. Expediter is a kitchen responsibility with a whole-order view. Guests access only their own orders. Staff-assisted submission uses an authorised staff login.
+
+**VEN-05 implementation boundary.** Venue Managers and Super Admins have a read-only history for venue settings, staff access, feedback QR actions and menu publications with price changes. It shows the actor, role at the time, event time and selected changes without exposing raw audit records. The read-only slice merged into develop in [PR #18](https://github.com/sabeenshrestha/restauant-solution/pull/18). Cancellation and refund events will be added once those workflows ship; full sign-off remains open.
 
 ## 2. Menu and availability
 
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
-| MEN-01 | Publish the menu | Guests and assisting staff can browse categories, photos, descriptions, prices, dietary and allergen information. A timed menu is offered during its configured availability window. | Planned | — |
+| MEN-01 | Publish the menu | Guests and assisting staff can browse categories, photos, descriptions, prices, dietary and allergen information. A timed menu is offered during its configured availability window. | Ready for QA | — |
 | MEN-02 | Configure choices and deals | A guest selects size, required choices, extras and quantities. Missing required choices prevent checkout. A deal displays its contents and price and retains each component’s preparation station. | Planned | — |
 | MEN-03 | Change availability and price | Marking an item or modifier sold out updates both ordering paths. A changed price or sold-out choice in a cart is identified before payment. The rest of the cart is preserved and the guest confirms the revised total. | Planned | — |
 
@@ -109,7 +113,7 @@ Outstanding dish quantity is the sum of the four stages. Count each preparable u
 **FB-01 implementation boundary.** The separate QR and guest form can be tested with synthetic data. Guests without a sign-in can submit four feedback types, with optional email, table and order details. The original FB-01 rollout saved feedback without sending email or displaying a case reference. FB-02 adds the manager inbox, visible reference and notifications; RUN-04 adds the digital help handoff. Until then, the form directs guests needing immediate help to speak to staff. Connected Chrome verified the anonymous flow and QR replacement. [PR #17](https://github.com/sabeenshrestha/restauant-solution/pull/17) merged into develop with the flag disabled by default. The phone-camera scan and anonymous submission passed in the temporary HTTPS test venue on 11 December 2026. FB-01 is signed off, not released. Keep the QR disabled outside the test environment.
 
 
-**FB-02 implementation boundary.** Guests see a case reference after intake. Venue Managers and Super Admins can find it in Management → Feedback inbox and retry failed notifications. Email contains only the reference and protected inbox link. Guest email fields are not shown until the privacy lifecycle ships in FB-04. Live delivery QA requires a verified sender, Resend credentials and a running worker in the test deployment. Public intake remains off by default.
+**FB-02 implementation boundary.** Guests see a case reference after intake. Venue Managers and Super Admins can find it in Management → Feedback inbox and retry failed notifications. Email contains only the reference and protected inbox link. Guest email fields are not shown until the privacy lifecycle ships in FB-04. A one-time synthetic Resend delivery and retry passed; verifying the real inbox link and sign-in still requires a private hosted preview. Public intake remains off by default.
 
 ## Handoffs for system design
 

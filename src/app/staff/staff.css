@@ -74,3 +74,9 @@ body:has(.staff-shell) {
 .venue-settings-row button { margin-bottom: .5rem; }
 .venue-settings button:disabled { cursor: not-allowed; opacity: .55; }
 .venue-settings p { margin: 0 0 .5rem; }
+.staff-card:has(.menu-editor) { width: min(56rem, 100%); }
+.menu-editor fieldset > fieldset { margin-block: .75rem; }
+.menu-editor-days, .menu-editor-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.menu-editor-days label { display: flex; gap: .35rem; align-items: center; flex: 0 0 auto; padding: .25rem; min-height: 2rem; }
+.menu-editor-days input { width: auto; min-height: auto; }
+.menu-editor textarea { display: block; width: 100%; min-height: 4rem; box-sizing: border-box; padding: .5rem; font: inherit; }

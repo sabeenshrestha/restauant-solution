@@ -36,7 +36,8 @@ jobs:
             sleep 2
           done
           exit 1
-      - run: npm test
+      - name: Test and enforce the coverage floor
+        run: npm run test:coverage
         env:
           STAFF_TEST_MONGO_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
       - run: npm run build
@@ -54,6 +55,11 @@ jobs:
             test "$code" = 401
           done
 
+          code=$(curl --silent --output "$RUNNER_TEMP/table-qr.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/tables/not-a-table-code)
+          test "$code" = 404
+          code=$(curl --silent --request POST --output "$RUNNER_TEMP/qr-write.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/tables/table12/qr)
+          test "$code" = 401
+
           code=$(curl --silent --request POST --output "$RUNNER_TEMP/feedback-qr.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/feedback-qr)
           test "$code" = 401
           code=$(curl --silent --request POST --output "$RUNNER_TEMP/feedback.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/feedback/bad-code/cases)
@@ -63,3 +69,13 @@ jobs:
           test "$code" = 401
           code=$(curl --silent --request POST --output "$RUNNER_TEMP/feedback-retry.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/feedback/FB-REFERENCE/notification-retries)
           test "$code" = 401
+
+          code=$(curl --silent --output "$RUNNER_TEMP/audit.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/audit)
+          test "$code" = 401
+
+          code=$(curl --silent --output "$RUNNER_TEMP/guest-menu.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/tables/not-a-table-code/menu)
+          test "$code" = 404
+          for method in GET PUT; do
+            code=$(curl --silent --request "$method" --output "$RUNNER_TEMP/staff-menu.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/menu)
+            test "$code" = 401
+          done

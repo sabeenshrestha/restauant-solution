@@ -1,0 +1,223 @@
+import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { cookies } from 'next/headers';
+import * as directory from '../../../src/server/staff-directory.mjs';
+import * as settings from '../../../src/server/venue-settings.mjs';
+import * as menu from '../../../src/server/menu.mjs';
+import * as qr from '../../../src/server/table-qr.mjs';
+import * as feedback from '../../../src/server/feedback.mjs';
+import * as audit from '../../../src/server/venue-audit.mjs';
+import * as inbox from '../../../src/server/feedback-inbox.mjs';
+import { readIdentity } from '../../../src/server/staff-session.mjs';
+import { staffDatabase } from '../../../src/server/staff-db.mjs';
+import { GET as listStaff, POST as inviteStaff } from '../../../src/app/api/v1/venues/[venueId]/members/route';
+import { GET as getReview } from '../../../src/app/api/v1/venues/[venueId]/members/[staffId]/review/route';
+import { PATCH as updateStaff } from '../../../src/app/api/v1/venues/[venueId]/members/[staffId]/route';
+import { GET as getSettings, PUT as changeSettings } from '../../../src/app/api/v1/venues/[venueId]/settings/route';
+import { GET as getMenu, PUT as publishMenu } from '../../../src/app/api/v1/venues/[venueId]/menu/route';
+import { GET as getInbox } from '../../../src/app/api/v1/venues/[venueId]/feedback/route';
+import { POST as retryNotification } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/notification-retries/route';
+import { GET as getAudit } from '../../../src/app/api/v1/venues/[venueId]/audit/route';
+import { POST as issueTableQr } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/qr/route';
+import { POST as issueFeedbackQr } from '../../../src/app/api/v1/venues/[venueId]/feedback-qr/route';
+import { POST as sendFeedback } from '../../../src/app/api/v1/feedback/[feedbackToken]/cases/route';
+import { GET as guestTable } from '../../../src/app/api/v1/tables/[tableToken]/route';
+import { GET as guestMenu } from '../../../src/app/api/v1/tables/[tableToken]/menu/route';
+
+jest.mock('next/headers', () => ({ cookies: jest.fn() }));
+jest.mock('../../../src/server/staff-session.mjs', () => ({
+  readIdentity: jest.fn(), settings: () => ({ origin: 'https://bistro.example.test' }), sessionCookie: 'test-session',
+}));
+jest.mock('../../../src/server/staff-scope.mjs', () => ({ staffScope: () => 'current-venue-scope' }));
+jest.mock('../../../src/server/staff-db.mjs', () => ({ staffDatabase: jest.fn() }));
+jest.mock('../../../src/server/staff-directory.mjs', () => ({
+  DirectoryError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  directoryDisplayMembers: members => ({ members }),
+  changeMember: jest.fn(), inviteMember: jest.fn(), listDirectory: jest.fn(), reviewInvitation: jest.fn(),
+}));
+jest.mock('../../../src/server/venue-settings.mjs', () => ({
+  VenueSettingsError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  readVenueSettings: jest.fn(), saveVenueSettings: jest.fn(),
+}));
+jest.mock('../../../src/server/menu.mjs', () => ({
+  MenuError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  readMenuEditor: jest.fn(), publishMenu: jest.fn(), readGuestMenu: jest.fn(),
+}));
+jest.mock('../../../src/server/table-qr.mjs', () => ({
+  TableQrError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  issueTableQr: jest.fn(), resolveTableQr: jest.fn(), isTableQrToken: jest.fn(),
+}));
+jest.mock('../../../src/server/feedback.mjs', () => ({
+  FeedbackError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  feedbackEnabled: jest.fn(), isFeedbackToken: jest.fn(), issueFeedbackQr: jest.fn(), submitFeedback: jest.fn(),
+}));
+jest.mock('../../../src/server/venue-audit.mjs', () => ({
+  VenueAuditError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  readVenueAudit: jest.fn(),
+}));
+
+jest.mock('../../../src/server/feedback-inbox.mjs', () => ({
+  FeedbackInboxError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  readFeedbackInbox: jest.fn(), retryFeedbackNotification: jest.fn(),
+}));
+
+const identity = { subject: 'test-manager' }, db = {};
+const origin = 'https://bistro.example.test';
+const context = (extra = {}) => ({ params: Promise.resolve({ venueId: 'bistro', staffId: 'staff-1',
+  tableId: 'table-12', reference: 'FB-000000000000000000000001', tableToken: 'test-table-code', feedbackToken: 'test-feedback-code', ...extra }) });
+function request(method = 'GET', header = {}, body, query = '') {
+  const headers = { origin, 'X-Staff-Scope': 'current-venue-scope', 'Content-Type': 'application/json',
+    'If-Match': '"2"', ...header };
+  return new Request(origin + '/api/v1/example' + query, { method, headers, body });
+}
+async function response(handler, req, status) {
+  const result = await handler(req, context());
+  expect(result.status).toBe(status);
+  expect(result.headers.get('cache-control')).toBe('private, no-store');
+  return result;
+}
+const originalOrigin = process.env.STAFF_APP_URL;
+beforeEach(() => {
+  jest.resetAllMocks();
+  cookies.mockResolvedValue({ get: () => ({ value: 'synthetic-cookie' }) });
+  readIdentity.mockResolvedValue(identity);
+  staffDatabase.mockResolvedValue(db);
+  qr.isTableQrToken.mockReturnValue(true);
+  feedback.isFeedbackToken.mockReturnValue(true);
+  feedback.feedbackEnabled.mockReturnValue(true);
+  process.env.STAFF_APP_URL = origin;
+});
+afterEach(() => {
+  if (originalOrigin === undefined) delete process.env.STAFF_APP_URL;
+  else process.env.STAFF_APP_URL = originalOrigin;
+});
+
+const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox];
+const writers = [[inviteStaff, 'POST'], [updateStaff, 'PATCH'], [changeSettings, 'PUT'], [publishMenu, 'PUT'],
+  [issueTableQr, 'POST'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST']];
+
+test.each([...reads.map(handler => [handler, 'GET']), ...writers])('%p denies unsigned requests', async (handler, verb) => {
+  cookies.mockResolvedValue({ get: () => undefined });
+  await response(handler, request(verb), 401);
+  expect(staffDatabase).not.toHaveBeenCalled();
+  cookies.mockResolvedValue({ get: () => ({ value: 'expired-session' }) });
+  readIdentity.mockResolvedValue(null);
+  await response(handler, request(verb), 401);
+  expect(staffDatabase).not.toHaveBeenCalled();
+});
+
+test.each([...reads.map(handler => [handler, 'GET']), ...writers])('%p rejects a stale staff scope', async (handler, verb) => {
+  const res = await response(handler, request(verb, { 'X-Staff-Scope': 'previous-venue-scope' }), 409);
+  expect(res.headers.get('x-staff-scope-changed')).toBe('1');
+  expect(staffDatabase).not.toHaveBeenCalled();
+});
+
+test.each(writers)('%p rejects invalid origins before reading data', async (handler, verb) => {
+  await response(handler, request(verb, { origin: 'https://another.example.test' }), 403);
+  expect(staffDatabase).not.toHaveBeenCalled();
+});
+
+test('staff directory lists members and uses explicit review, invitation and update inputs', async () => {
+  directory.listDirectory.mockResolvedValue([{ displayName: 'Shift Lead' }]);
+  directory.reviewInvitation.mockResolvedValue({ review: 'test-review' });
+  directory.inviteMember.mockResolvedValue({ status: 'pending' });
+  directory.changeMember.mockResolvedValue({ version: 3 });
+  expect(await (await response(listStaff, request(), 200)).json()).toEqual({ members: [{ displayName: 'Shift Lead' }] });
+  await response(getReview, request(), 400);
+  await response(getReview, request('GET', {}, undefined, '?version=2'), 200);
+  expect(directory.reviewInvitation).toHaveBeenCalledWith(db, identity, 'bistro', { id: 'staff-1', version: 2 });
+  await response(inviteStaff, request('POST', { 'Content-Type': 'text/plain' }, '{}'), 400);
+  await response(inviteStaff, request('POST', {}, 'not json'), 400);
+  await response(inviteStaff, request('POST', { 'Idempotency-Key': 'test-operation' }, '{"name":"Cook"}'), 201);
+  expect(directory.inviteMember).toHaveBeenCalledWith(db, identity, 'bistro', { name: 'Cook' }, 'test-operation');
+  await response(updateStaff, request('PATCH', { 'If-Match': 'invalid' }, '{}'), 400);
+  await response(updateStaff, request('PATCH', {}, '{"active":false}'), 200);
+  expect(directory.changeMember).toHaveBeenCalledWith(db, identity, 'bistro', 'staff-1', { active: false }, 2);
+  directory.inviteMember.mockRejectedValue(new directory.DirectoryError(409, 'Already invited'));
+  expect(await (await response(inviteStaff, request('POST', {}, '{}'), 409)).json())
+    .toMatchObject({ code: 'membership_409', message: 'Already invited' });
+});
+
+test.each([
+  [getSettings, changeSettings, settings.readVenueSettings, settings.saveVenueSettings, 128 * 1024],
+  [getMenu, publishMenu, menu.readMenuEditor, menu.publishMenu, 1024 * 1024],
+])('%p reads, validates and forwards a versioned write', async (get, put, read, save, limit) => {
+  read.mockResolvedValue({ version: 2 });
+  save.mockResolvedValue({ version: 3 });
+  await response(get, request(), 200);
+  expect(read).toHaveBeenCalledWith(db, identity, 'bistro');
+  await response(put, request('PUT', { 'Content-Type': 'text/plain' }, '{}'), 400);
+  await response(put, request('PUT', { 'If-Match': '2' }, '{}'), 400);
+  await response(put, request('PUT'), 400);
+  await response(put, request('PUT', {}, 'not json'), 400);
+  await response(put, request('PUT', {}, JSON.stringify('x'.repeat(limit))), 413);
+  await response(put, request('PUT', {}, '{"name":"Bistro"}'), 200);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith(db, identity, 'bistro', { name: 'Bistro' }, 2);
+});
+
+test('audit forwards category and cursor but hides internal errors', async () => {
+  audit.readVenueAudit.mockResolvedValue({ events: [], nextCursor: null });
+  await response(getAudit, request('GET', {}, undefined, '?category=menu&cursor=page-2'), 200);
+  expect(audit.readVenueAudit).toHaveBeenCalledWith(db, identity, 'bistro', { category: 'menu', cursor: 'page-2' });
+  audit.readVenueAudit.mockRejectedValueOnce(new audit.VenueAuditError(403, 'Access denied.'));
+  await response(getAudit, request(), 403);
+  audit.readVenueAudit.mockRejectedValueOnce(new Error('internal diagnostic'));
+  expect(await (await response(getAudit, request(), 503)).json()).not.toHaveProperty('message', 'internal diagnostic');
+});
+
+test('table and feedback QR issuance validate version and keep feedback gated', async () => {
+  qr.issueTableQr.mockResolvedValue({ version: 3 });
+  feedback.issueFeedbackQr.mockResolvedValue({ version: 3 });
+  for (const handler of [issueTableQr, issueFeedbackQr]) {
+    await response(handler, request('POST', { 'If-Match': '2' }), 400);
+    await response(handler, request('POST'), 201);
+  }
+  expect(qr.issueTableQr).toHaveBeenCalledWith(db, identity, 'bistro', 'table-12', 2, origin);
+  expect(feedback.issueFeedbackQr).toHaveBeenCalledWith(db, identity, 'bistro', 2, origin);
+  feedback.feedbackEnabled.mockReturnValue(false);
+  await response(issueFeedbackQr, request('POST'), 404);
+});
+
+test.each([[guestTable, qr.resolveTableQr, { tableLabel: 'Table 12' }], [guestMenu, menu.readGuestMenu, { menu: { revision: 2 } }]])(
+  '%p exposes only a current table or menu and does not cache the result', async (handler, read, value) => {
+    qr.isTableQrToken.mockReturnValueOnce(false);
+    await response(handler, request(), 404);
+    expect(read).not.toHaveBeenCalled();
+    read.mockResolvedValueOnce(null).mockResolvedValueOnce(value).mockRejectedValueOnce(new Error('unavailable'));
+    await response(handler, request(), 404);
+    const res = await response(handler, request(), 200);
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(await res.json()).toEqual(value.menu ?? value);
+    await response(handler, request(), 503);
+  },
+);
+
+test('anonymous feedback stays gated, accepts JSON with a retry key, and publishes a rate-limit hint', async () => {
+  feedback.feedbackEnabled.mockReturnValueOnce(false);
+  await response(sendFeedback, request('POST'), 404);
+  await response(sendFeedback, request('POST', { origin: 'https://another.example.test' }), 403);
+  await response(sendFeedback, request('POST', { 'Content-Type': 'text/plain' }, '{}'), 400);
+  await response(sendFeedback, request('POST'), 400);
+  await response(sendFeedback, request('POST', {}, 'not json'), 400);
+  await response(sendFeedback, request('POST', {}, JSON.stringify('x'.repeat(16 * 1024))), 413);
+  feedback.submitFeedback.mockResolvedValueOnce({ received: true, reference: 'FB-000000000000000000000001' }).mockRejectedValueOnce(new feedback.FeedbackError(429, 'Try later'));
+  const res = await response(sendFeedback, request('POST', { 'Idempotency-Key': 'test-retry-key' }, '{"message":"Thanks"}'), 201);
+  expect(await res.json()).toEqual({ received: true, reference: 'FB-000000000000000000000001' });
+  expect(feedback.submitFeedback).toHaveBeenCalledWith(db, 'test-feedback-code', 'test-retry-key', { message: 'Thanks' });
+  expect((await response(sendFeedback, request('POST', {}, '{}'), 429)).headers.get('retry-after')).toBe('60');
+});
+
+
+test('feedback inbox uses scoped reads and retries the same reference without echoing server errors', async () => {
+  const reference = 'FB-000000000000000000000001';
+  inbox.readFeedbackInbox.mockResolvedValueOnce({cases:[]}).mockRejectedValueOnce(Error('internal diagnostic'));
+  const found = await response(getInbox,request('GET',{},undefined,'?reference='+reference),200);
+  expect(await found.json()).toEqual({cases:[]});
+  expect(inbox.readFeedbackInbox).toHaveBeenCalledWith(db,identity,'bistro',reference);
+  const unavailable=await response(getInbox,request(),503);
+  expect(await unavailable.json()).not.toHaveProperty('message','internal diagnostic');
+  inbox.retryFeedbackNotification.mockResolvedValueOnce({accepted:true});
+  const queued=await response(retryNotification,request('POST',{'Idempotency-Key':'synthetic-retry'}),202);
+  expect(await queued.json()).toEqual({accepted:true});
+  expect(inbox.retryFeedbackNotification).toHaveBeenCalledWith(db,identity,'bistro',reference,'synthetic-retry');
+});

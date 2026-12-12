@@ -53,8 +53,7 @@ export function FeedbackForm({ token }: { token: string }) {
         </select>
       </label>
       <label>Feedback <textarea name="message" required maxLength={2000} rows={5} /></label>
-      <p>Leave the details below blank to stay anonymous. Please don’t include payment card numbers or other sensitive information.</p>
-      <label>Email for follow-up (optional) <input type="email" name="contactEmail" maxLength={254} autoComplete="email" /></label>
+      <p>Leave the details below blank to stay anonymous. Please don’t include contact details, payment card numbers or other sensitive information.</p>
       <label>Table (optional) <input name="tableLabel" maxLength={80} /></label>
       <label>Order reference (optional) <input name="orderReference" maxLength={80} /></label>
       <button type="submit">{sending ? 'Sending…' : 'Send feedback'}</button>
