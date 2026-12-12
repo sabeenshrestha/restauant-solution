@@ -1,10 +1,12 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { staffVenueLanding } from '../../../../server/staff-return';
 import { finishLogin, settings } from '../../../../server/staff-session.mjs';
 
 export async function GET(request: Request) {
+  let returnTo: string;
   try {
-    await finishLogin(
+    returnTo = await finishLogin(
       settings(),
       new URL(request.url).searchParams,
       await cookies(),
@@ -12,5 +14,5 @@ export async function GET(request: Request) {
   } catch {
     redirect('/staff?state=failed');
   }
-  redirect('/staff/venues');
+  redirect(staffVenueLanding(returnTo));
 }
