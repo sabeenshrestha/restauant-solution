@@ -1,0 +1,100 @@
+import { createHash } from 'node:crypto';
+import { staffVenueAccess } from './staff-access.mjs';
+import { newFeedbackJob, notificationId } from './feedback-notifications.mjs';
+
+export class FeedbackInboxError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const refPattern = /^FB-[0-9A-F]{24}$/;
+const run = (db, action) => db.client.withSession(session =>
+  session.withTransaction(() => action(session), { readConcern: { level: 'snapshot' } }));
+
+async function feedbackGrant(db, identity, publicId, session) {
+  const venue = await db.collection('venues').findOne({ publicId, active: { $ne: false } },
+    { session, projection: { name: 1 } });
+  const grant = venue && await staffVenueAccess(db, identity, venue._id, session);
+  if (!grant || !['manager', 'super_admin'].includes(grant.role)) {
+    throw new FeedbackInboxError(403, 'You do not have access to this feedback inbox.');
+  }
+  return { venue, grant };
+}
+
+export async function assertFeedbackInboxAccess(db, identity, publicId) {
+  return run(db, async session => (await feedbackGrant(db, identity, publicId, session)).venue.name);
+}
+
+export function feedbackReference(value) {
+  if (!value) return '';
+  const reference = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (!refPattern.test(reference)) throw new FeedbackInboxError(400, 'Enter a complete feedback reference.');
+  return reference;
+}
+
+export async function readFeedbackInbox(db, identity, publicId, reference = '') {
+  const ref = feedbackReference(reference);
+  return run(db, async session => {
+    const { venue } = await feedbackGrant(db, identity, publicId, session);
+    const cases = await db.collection('feedbackCases').find({ venueId: venue._id, ...(ref && { reference: ref }) },
+      { session, projection: { _id: 0, reference: 1, category: 1, state: 1, receivedAt: 1, 'sensitive.message': 1, 'sensitive.tableLabel': 1, 'sensitive.orderReference': 1, emailState: 1, summary: 1 } })
+      .sort({ receivedAt: -1, reference: -1 }).limit(51).toArray();
+    return { venueName: venue.name, hasMore: cases.length > 50, cases: cases.slice(0, 50).map(row => ({
+      reference: row.reference, category: row.category, state: row.state,
+      receivedAt: row.receivedAt.toISOString(), emailState: row.emailState ?? 'not_queued',
+      ...(row.state === 'resolved' ? { message: row.summary ?? '' } : {
+        message: row.sensitive?.message ?? '', tableLabel: row.sensitive?.tableLabel ?? '',
+        orderReference: row.sensitive?.orderReference ?? '',
+      }),
+    })) };
+  });
+}
+
+export async function retryFeedbackNotification(db, identity, publicId, reference, key, now = new Date()) {
+  const ref = feedbackReference(reference);
+  if (!ref || typeof key !== 'string' || !uuid.test(key)) {
+    throw new FeedbackInboxError(400, 'A case reference and new retry key are required.');
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run(db, async session => {
+        const { venue, grant } = await feedbackGrant(db, identity, publicId, session);
+        const caseFilter = { venueId: venue._id, reference: ref };
+        const record = await db.collection('feedbackCases').findOne(caseFilter, { session,
+          projection: { state: 1, emailState: 1 } });
+        if (!record) throw new FeedbackInboxError(404, 'Feedback case not found.');
+        const operations = db.collection('operationKeys');
+        const id = `feedback-retry:${createHash('sha256')
+          .update(JSON.stringify([venue._id.toHexString(), key.toLowerCase()])).digest('hex')}`;
+        const saved = await operations.findOne({ _id: id }, { session, projection: { resourceId: 1 } });
+        if (saved) {
+          if (!saved.resourceId.equals(record._id)) throw new FeedbackInboxError(409, 'This retry key was used for another case.');
+          return { accepted: true };
+        }
+        if (record.state === 'resolved' || record.emailState === 'needs_review')
+          throw new FeedbackInboxError(409, 'This notification can’t be retried automatically.');
+        const member = await db.collection('memberships').updateOne({
+          venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true,
+        }, { $inc: { administrationSequence: 1 } }, { session });
+        if (!member.matchedCount) throw new FeedbackInboxError(403, 'Your venue access changed.');
+        const jobs = db.collection('jobs');
+        const job = await jobs.findOne({ _id: notificationId(record._id), venueId: venue._id }, { session, projection: { state: 1 } });
+        if (!job && (record.emailState ?? 'not_queued') !== 'not_queued')
+          throw new FeedbackInboxError(409, 'The previous notification must be checked before retrying.');
+        if (!job) {
+          await jobs.insertOne(newFeedbackJob(venue._id, record._id, now), { session });
+        } else if (job.state === 'failed') {
+          await jobs.updateOne({ _id: job._id, state: 'failed' }, { $set: { state: 'queued', dueAt: now } }, { session });
+        }
+        if (!job || job.state === 'failed') {
+          await db.collection('feedbackCases').updateOne({ _id: record._id, venueId: venue._id },
+            { $set: { emailState: 'queued' } }, { session });
+        }
+        await operations.insertOne({ _id: id, venueId: venue._id, scope: venue._id.toHexString(), operation: 'feedback-retry', key: id,
+          resourceId: record._id, actorId: grant.staffId, roleAtAction: grant.role, at: now }, { session });
+        return { accepted: true };
+      });
+    } catch (err) {
+      if (err?.code !== 11000 || attempt >= 3) throw err;
+    }
+  }
+}

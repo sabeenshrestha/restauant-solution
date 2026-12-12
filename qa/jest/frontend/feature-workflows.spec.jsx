@@ -1,0 +1,153 @@
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { FeedbackForm } from '../../../src/app/feedback/[feedbackToken]/feedback-form';
+import { MenuEditor } from '../../../src/app/staff/venues/[venue]/management/menu/menu-editor';
+import { VenueAuditPanel } from '../../../src/app/staff/venues/[venue]/management/audit/venue-audit-panel';
+import { staffApi } from '../../../src/state/staff-api';
+
+jest.mock('../../../src/state/staff-api', () => ({
+  staffApi: {
+    usePublishMenuMutation: jest.fn(), useLazyMenuEditorQuery: jest.fn(), useVenueAuditQuery: jest.fn(),
+  },
+}));
+
+const unwrap = value => ({ unwrap: async () => value });
+const reject = error => ({ unwrap: async () => { throw error; } });
+const draft = {
+  revision: 2, timeZone: 'Australia/Sydney',
+  categories: [{ id: 'mains', name: 'Mains', windows: [] }],
+  items: [{ id: 'momo', categoryId: 'mains', name: 'Momo', priceCents: 1850, description: '',
+    photoUrl: '', dietary: [], allergens: [] }],
+};
+
+describe('Manager publishes a menu', () => {
+  let publish, reload;
+  beforeEach(() => {
+    publish = jest.fn().mockReturnValue(unwrap({ ...draft, revision: 3 }));
+    reload = jest.fn().mockReturnValue(unwrap({ ...draft, revision: 4 }));
+    staffApi.usePublishMenuMutation.mockReturnValue([publish, { isLoading: false }]);
+    staffApi.useLazyMenuEditorQuery.mockReturnValue([reload, { isFetching: false }]);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  test('validates prices and turns an edited menu into a versioned publish', async () => {
+    render(<MenuEditor venue="bistro" initial={draft} />);
+    const submit = screen.getByRole('button', { name: 'Publish menu' });
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Price (AUD)'), { target: { value: '18.999' } });
+    fireEvent.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent('zero to two decimal places');
+    expect(publish).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Price (AUD)'), { target: { value: '22.5' } });
+    fireEvent.change(screen.getByLabelText('Dietary labels (comma separated)'), { target: { value: 'Vegan, Gluten free' } });
+    fireEvent.change(screen.getByLabelText('Allergen labels (comma separated)'), { target: { value: 'Soy' } });
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Steamed' } });
+    fireEvent.change(screen.getByLabelText(/Public HTTPS photo/), { target: { value: 'https://images.example.test/x.png' } });
+    fireEvent.change(screen.getByLabelText('Category name'), { target: { value: 'Lunch' } });
+    fireEvent.change(screen.getByLabelText('Item name'), { target: { value: 'Veggie momo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add time window' }));
+    fireEvent.click(screen.getByLabelText('Mon'));
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: '12:00' } });
+    fireEvent.change(screen.getByLabelText('End'), { target: { value: '16:30' } });
+    fireEvent.click(submit);
+    expect(await screen.findByRole('status')).toHaveTextContent('revision 3');
+    expect(publish).toHaveBeenCalledWith({
+      venue: 'bistro', revision: 2,
+      body: {
+        categories: [{ id: 'mains', name: 'Lunch', windows: [{ start: '12:00', end: '16:30', days: ['Tue','Wed','Thu','Fri','Sat','Sun'] }] }],
+        items: [expect.objectContaining({ name: 'Veggie momo', priceCents: 2250, description: 'Steamed',
+          dietary: ['Vegan','Gluten free'], allergens: ['Soy'], photoUrl: 'https://images.example.test/x.png' })],
+      },
+    });
+  });
+
+  test('keeps the draft on a conflict and only discards it after confirmation', async () => {
+    publish.mockReturnValue(reject({ status: 409, data: { message: 'Menu is newer; reload first.' } }));
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<MenuEditor venue="bistro" initial={draft} />);
+    const price = screen.getByLabelText('Price (AUD)');
+    fireEvent.change(price, { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('reload first');
+    expect(price).toHaveValue('5');
+    expect(screen.getByRole('button', { name: 'Publish menu' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload published menu' }));
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload published menu' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Loaded the current published menu');
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Price (AUD)')).toHaveValue('18.50');
+  });
+
+  test('adds and removes draft categories, items and windows without modifying publication', () => {
+    jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<MenuEditor venue="bistro" initial={draft} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add category' }));
+    const section = screen.getByRole('group', { name: 'Category 2' });
+    fireEvent.click(within(section).getByRole('button', { name: 'Add item' }));
+    expect(within(section).getAllByLabelText('Item name')).toHaveLength(2);
+    fireEvent.click(within(section).getAllByRole('button', { name: 'Remove item' })[0]);
+    fireEvent.click(within(section).getByRole('button', { name: 'Add time window' }));
+    fireEvent.click(within(section).getByRole('button', { name: 'Remove time window' }));
+    fireEvent.click(within(section).getByRole('button', { name: 'Remove category' }));
+    expect(section).toBeInTheDocument();
+    fireEvent.click(within(section).getByRole('button', { name: 'Remove category' }));
+    expect(section).not.toBeInTheDocument();
+    expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+test('feedback retry uses the same key until the guest changes the submission', async () => {
+  const previous = globalThis.fetch;
+  const fetch = jest.fn().mockRejectedValueOnce(Error('network interruption'))
+    .mockResolvedValueOnce({ ok: false, json: async () => ({ message: 'Please try again' }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ received: true, reference: 'FB-000000000000000000000001' }) });
+  globalThis.fetch = fetch;
+  try {
+    render(<FeedbackForm token="sample-table-code" />);
+    expect(screen.queryByLabelText(/Email for follow-up/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Feedback type'), { target: { value: 'suggestion' } });
+    const message = screen.getByLabelText('Feedback', { exact: true });
+    const send = screen.getByRole('button', { name: 'Send feedback' });
+    fireEvent.change(message, { target: { value: 'More vegan options' } });
+    fireEvent.click(send);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry without changing it');
+    fireEvent.click(send);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please try again');
+    fireEvent.change(message, { target: { value: 'More vegan options please' } });
+    fireEvent.click(send);
+    expect(await screen.findByRole('status')).toHaveTextContent('Your feedback was received');
+    expect(screen.getByRole('status')).toHaveTextContent('FB-000000000000000000000001');
+    const keys = fetch.mock.calls.map(([, request]) => request.headers['Idempotency-Key']);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[1]);
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', referrerPolicy: 'no-referrer' });
+  } finally { globalThis.fetch = previous; }
+});
+
+test('audit pagination resets on filter changes and errors clear previously rendered events', () => {
+  const refetch = jest.fn();
+  const event = { id: 'one', at: '2026-12-12T12:00:00Z', actor: 'Shift lead', action: 'Menu published',
+    role: 'Manager', changes: [{ label: 'Momo', before: '$18.50', after: '$20.00' }] };
+  staffApi.useVenueAuditQuery.mockImplementation(({ category, cursor }) => ({
+    refetch, isFetching: false, isError: false,
+    currentData: { timeZone: 'Australia/Sydney', nextCursor: cursor || category ? null : 'older',
+      events: category === 'qr' ? [] : [event] },
+  }));
+  const view = render(<VenueAuditPanel venue="bistro" />);
+  expect(screen.getByText('$18.50 → $20.00')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Older events' }));
+  expect(staffApi.useVenueAuditQuery).toHaveBeenLastCalledWith({ venue: 'bistro', category: '', cursor: 'older' });
+  fireEvent.click(screen.getByRole('button', { name: 'Newer events' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh latest events' }));
+  expect(refetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Older events' }));
+  fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'qr' } });
+  expect(staffApi.useVenueAuditQuery).toHaveBeenLastCalledWith({ venue: 'bistro', category: 'qr', cursor: '' });
+  expect(screen.getByText('No audit events match this filter.')).toBeVisible();
+  staffApi.useVenueAuditQuery.mockReturnValue({ isError: true, error: { data: { message: 'Access changed.' } },
+    currentData: { events: [event] } });
+  view.rerender(<VenueAuditPanel venue="bistro" />);
+  expect(screen.getByRole('alert')).toHaveTextContent('Access changed.');
+  expect(screen.queryByText('$18.50 → $20.00')).not.toBeInTheDocument();
+});

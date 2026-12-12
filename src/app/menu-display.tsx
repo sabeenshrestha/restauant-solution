@@ -1,0 +1,29 @@
+import type { PublicMenu } from '../state/menu-types';
+import './menu-display.css';
+
+const dollars = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
+
+export function MenuDisplay({ menu }: { menu: PublicMenu }) {
+  return <section className="menu-display" aria-label="Venue menu">
+    <h2>Menu <small>(AUD)</small></h2>
+    {menu.categories.length === 0 && <p>{menu.revision === 0
+      ? 'The menu hasn’t been published yet. Please ask a staff member.'
+      : 'No menu categories are available at this time.'}</p>}
+    {menu.categories.map(category => <section key={category.id}>
+      <h3>{category.name}</h3>
+      <ul>{menu.items.filter(item => item.categoryId === category.id).map(item => <li key={item.id}>
+        {item.photoUrl && (
+          // biome-ignore lint/performance/noImgElement: Guest browsers load public catalogue photos directly without sending the table URL.
+          <img src={item.photoUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
+        )}
+        <div>
+          <h4>{item.name} <span>{dollars.format(item.priceCents / 100)}</span></h4>
+          {item.description && <p>{item.description}</p>}
+          {item.dietary.length > 0 && <p>Dietary: {item.dietary.join(', ')}</p>}
+          {item.allergens.length > 0 && <p>Allergens: {item.allergens.join(', ')}</p>}
+        </div>
+      </li>)}</ul>
+    </section>)}
+    {menu.categories.length > 0 && <p>Have an allergy? Please confirm with staff before ordering.</p>}
+  </section>;
+}

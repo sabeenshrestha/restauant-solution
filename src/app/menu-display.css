@@ -1,0 +1,7 @@
+.menu-display ul { list-style: none; padding: 0; }
+.menu-display li { display: flex; align-items: flex-start; gap: .875rem; padding: .875rem 0; border-top: 1px solid #a9b4b0; }
+.menu-display li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.menu-display img { aspect-ratio: 1; object-fit: cover; width: clamp(4rem, 20vw, 6rem); border-radius: .5rem; }
+.menu-display h4 { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: space-between; margin: 0; }
+.menu-display p { margin: .4rem 0; }
+.menu-display small { font-size: .65em; font-weight: normal; }

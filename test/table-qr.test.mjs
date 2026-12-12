@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { randomBytes } from 'node:crypto';
+import { MongoClient, ObjectId } from 'mongodb';
+import { issueTableQr, listTableQr, resolveTableQr } from '../src/server/table-qr.mjs';
+import { ensureTableQrIndex } from '../scripts/table-qr-index.mjs';
+
+test('table QR resolution rejects a missing or malformed token without reading the database', async () => {
+  for (const token of [null, '', 'table-id', 'a'.repeat(42), '/'.repeat(43)]) {
+    assert.equal(await resolveTableQr(null, token), null);
+  }
+  await assert.rejects(issueTableQr(null, null, 'venue', 'table', -1, 'https://venue.test'), { status: 400 });
+});
+
+test('the table QR identifies only an active table, rotates atomically, and leaks no credentials or token into the audit record', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`table_qr_test_${new ObjectId().toHexString()}`);
+  const first = new ObjectId(), second = new ObjectId(), id = new ObjectId(), legacy = new ObjectId();
+  const origin = 'https://restaurant.example.test';
+  const getToken = url => new URL(url).pathname.split('/').at(-1);
+  async function staff(subject, role, venueId) {
+    const staffId = new ObjectId();
+    await db.collection('staffIdentities').insertOne({ _id: staffId, identityIssuer: 'test', identitySubject: subject });
+    await db.collection('memberships').insertOne({ staffId, venueId, role, active: true });
+    return { issuer: 'test', subject };
+  }
+  try {
+    await ensureTableQrIndex(db);
+    await db.collection('venues').insertMany([
+      { _id: first, publicId: 'pilot', name: 'Test Restaurant', feedbackRecipient: 'private@example.test',
+        floors: [{ id: 'upper', name: 'Upstairs' }, { id: 'lower', name: 'Downstairs' }] },
+      { _id: second, publicId: 'other', name: 'Another Venue', floors: [{ id: 'upper', name: 'Other Floor' }] },
+    ]);
+    await db.collection('diningTables').insertMany([
+      { _id: id, venueId: first, publicId: 'table12', label: 'Table 12', floorId: 'upper', active: true, version: 1 },
+      { _id: legacy, venueId: first, label: 'Legacy', floorId: 'lower' },
+      { venueId: second, publicId: 'otherTable', label: 'Other Table', floorId: 'upper' },
+      { venueId: first, publicId: 'retired', label: 'Retired', floorId: 'upper', active: false },
+    ]);
+    const admin = await staff('admin', 'super_admin', first);
+    const manager = await staff('manager', 'manager', first);
+    const otherAdmin = await staff('outsider', 'super_admin', second);
+    assert.equal((await listTableQr(db, admin, 'pilot')).length, 2);
+    assert.equal((await listTableQr(db, admin, 'pilot'))[0].id, legacy.toHexString());
+    await assert.rejects(listTableQr(db, manager, 'pilot'), { status: 403 });
+    await assert.rejects(issueTableQr(db, manager, 'pilot', 'table12', 0, origin), { status: 403 });
+    await assert.rejects(issueTableQr(db, otherAdmin, 'pilot', 'table12', 0, origin), { status: 403 });
+    await assert.rejects(issueTableQr(db, admin, 'pilot', 'otherTable', 0, origin), { status: 404 });
+    await assert.rejects(issueTableQr(db, admin, 'pilot', 'retired', 0, origin), { status: 404 });
+    assert.equal(await resolveTableQr(db, randomBytes(32).toString('base64url')), null);
+
+    const attempts = await Promise.allSettled([
+      issueTableQr(db, admin, 'pilot', 'table12', 0, origin),
+      issueTableQr(db, admin, 'pilot', 'table12', 0, origin),
+    ]);
+    const positive = attempts.filter(x => x.status === 'fulfilled');
+    const negative = attempts.filter(x => x.status === 'rejected');
+    assert.equal(positive.length, 1);
+    assert.equal(negative[0].reason.status, 409);
+    const issued = positive[0].value;
+    assert.equal(issued.version, 1);
+    assert.equal(new URL(issued.url).origin, origin);
+    assert.match(issued.image, /^data:image\/png;base64,iVBOR/);
+    const token = getToken(issued.url);
+    assert.deepEqual(await resolveTableQr(db, token), {
+      venueId: 'pilot', venueName: 'Test Restaurant', tableId: 'table12', floorName: 'Upstairs', tableLabel: 'Table 12',
+    });
+    const stored = await db.collection('diningTables').findOne({ _id: id });
+    assert.match(stored.orderingTokenDigest, /^[0-9a-f]{64}$/);
+    assert.equal(stored.version, 1, 'QR version must not interfere with table edits');
+    assert.ok(!JSON.stringify(stored).includes(token));
+    const rotated = await issueTableQr(db, admin, 'pilot', 'table12', 1, origin);
+    assert.equal(await resolveTableQr(db, token), null);
+    const current = getToken(rotated.url);
+    assert.equal((await resolveTableQr(db, current)).floorName, 'Upstairs');
+    await db.collection('diningTables').updateOne({ _id: id }, { $set: { floorId: 'lower', label: 'Table 14' } });
+    assert.equal((await resolveTableQr(db, current)).floorName, 'Downstairs');
+    assert.equal((await resolveTableQr(db, current)).tableLabel, 'Table 14');
+    await db.collection('venues').updateOne({ _id: first }, { $set: { active: false } });
+    assert.equal(await resolveTableQr(db, current), null);
+    await db.collection('venues').updateOne({ _id: first }, { $set: { active: true } });
+    await db.collection('diningTables').updateOne({ _id: id }, { $set: { active: false } });
+    assert.equal(await resolveTableQr(db, current), null);
+    await assert.rejects(issueTableQr(db, admin, 'pilot', 'table12', 2, origin), { status: 404 });
+
+    const audits = await db.collection('auditEvents').find({ venueId: first }).toArray();
+    assert.equal(audits.length, 2);
+    assert.ok(audits.every(row => row.action === 'table-ordering-qr-issued' && row.roleAtAction === 'super_admin'));
+    assert.ok(!JSON.stringify(audits).includes(token) && !JSON.stringify(audits).includes(current));
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});

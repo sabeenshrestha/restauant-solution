@@ -1,5 +1,8 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { OrderingControl } from './ordering-control-types';
+import type { FeedbackInbox } from './feedback-types';
+import type { AuditCategory, AuditPage } from './venue-audit-types';
+import type { MenuEditorData, MenuInput } from './menu-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
@@ -43,8 +46,19 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings', 'OrderingControl'],
+  tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl'],
   endpoints: build => ({
+    menuEditor: build.query<MenuEditorData, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/menu`,
+      providesTags: (_result, _error, venue) => [{ type: 'Menu', id: venue }],
+    }),
+    publishMenu: build.mutation<MenuEditorData, { venue: string; revision: number; body: MenuInput }>({
+      query: ({ venue, revision, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/menu`, method: 'PUT', body,
+        headers: { 'If-Match': `"${revision}"` },
+      }),
+      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'Menu', id: venue }] : [],
+    }),
     orderingControl: build.query<OrderingControl, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/ordering`,
       providesTags: (_result, _error, venue) => [{ type: 'OrderingControl', id: venue }],
@@ -66,6 +80,39 @@ export const staffApi = createApi({
         headers: { 'If-Match': `"${version}"` },
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
+    }),
+    feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string }>({
+      query: ({ venue, reference }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback`, params: reference ? { reference } : undefined,
+      }),
+      providesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],
+      keepUnusedDataFor: 0,
+    }),
+    retryFeedbackNotification: build.mutation<{ accepted: boolean }, { venue: string; reference: string; key: string }>({
+      query: ({ venue, reference, key }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback/${encodeURIComponent(reference)}/notification-retries`,
+        method: 'POST', headers: { 'Idempotency-Key': key },
+      }),
+      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'FeedbackInbox', id: venue }] : [],
+    }),
+    issueTableQr: build.mutation<{ url: string, image: string, version: number },
+      { venue: string, table: string, revision: number }>({
+      query: ({ venue, table, revision }) => ({
+        url: `venues/${encodeURIComponent(venue)}/tables/${encodeURIComponent(table)}/qr`,
+        method: 'POST', headers: { 'If-Match': `"${revision}"` },
+      }),
+    }),
+    venueAudit: build.query<AuditPage, { venue: string; category: AuditCategory; cursor: string }>({
+      query: ({ venue, category, cursor }) => ({
+        url: `venues/${encodeURIComponent(venue)}/audit`, params: { category, cursor },
+      }),
+      keepUnusedDataFor: 0,
+    }),
+    issueFeedbackQr: build.mutation<{ image: string; version: number }, { venue: string; version: number }>({
+      query: ({ venue, version }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback-qr`, method: 'POST',
+        headers: { 'If-Match': `"${version}"` },
+      }),
     }),
     directory: build.query<Member[], string>({
       query: membersPath,
