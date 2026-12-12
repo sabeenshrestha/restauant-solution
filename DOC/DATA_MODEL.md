@@ -55,7 +55,7 @@ Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A 
 
 ### Table ordering QR persistence (VEN-03)
 
-`diningTables.orderingTokenDigest` stores only the SHA-256 digest of a random 32-byte code. `orderingQrVersion` is independent of the table’s settings version. Issuance, replacement, permission checking and a token-free audit event are atomic. Only the current digest resolves, and only while the venue and table are active and the table has a valid floor. Table or floor renaming does not rotate the code. Deployment must apply a partial unique digest index; do not log raw table-code paths in production access logs.
+`diningTables.orderingTokenDigest` stores only the SHA-256 digest of a random 32-byte code. `orderingQrVersion` is independent of the table’s settings version. Issuance and replacement check and write the active venue in the same transaction as the table and token-free audit event, so a deactivation that commits first blocks the QR change. Only the current digest resolves, and only while the venue and table are active and the table has a valid floor. Table or floor renaming does not rotate the code. Deployment must apply a partial unique digest index; do not log raw table-code paths in production access logs.
 
 ### Audit history (VEN-05)
 

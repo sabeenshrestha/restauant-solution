@@ -79,7 +79,17 @@ test('the table QR identifies only an active table, rotates atomically, and leak
     await db.collection('diningTables').updateOne({ _id: id }, { $set: { floorId: 'lower', label: 'Table 14' } });
     assert.equal((await resolveTableQr(db, current)).floorName, 'Downstairs');
     assert.equal((await resolveTableQr(db, current)).tableLabel, 'Table 14');
-    await db.collection('venues').updateOne({ _id: first }, { $set: { active: false } });
+    const venues = db.collection('venues');
+    const tables = db.collection('diningTables');
+    const storedBeforeDeactivation = await tables.findOne({ _id: id });
+    assert.equal((await venues.findOne({ _id: first })).tableOrderingQrSequence, 2,
+      'only successful issuance and replacement write the venue');
+    await venues.updateOne({ _id: first }, { $set: { active: false } });
+    await assert.rejects(issueTableQr(db, admin, 'pilot', 'table12', 2, origin), { status: 403 });
+    await assert.rejects(issueTableQr(db, admin, 'pilot', legacy.toHexString(), 0, origin), { status: 403 });
+    assert.deepEqual(await tables.findOne({ _id: id }), storedBeforeDeactivation);
+    assert.equal(await db.collection('auditEvents').countDocuments({ venueId: first }), 2);
+    assert.equal((await venues.findOne({ _id: first })).tableOrderingQrSequence, 2);
     assert.equal(await resolveTableQr(db, current), null);
     await db.collection('venues').updateOne({ _id: first }, { $set: { active: true } });
     await db.collection('diningTables').updateOne({ _id: id }, { $set: { active: false } });
