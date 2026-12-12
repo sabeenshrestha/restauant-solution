@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#30 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#31 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -34,6 +34,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#30 merged into `develo
 | [#28](https://github.com/sabeenshrestha/restauant-solution/pull/28) | `b64d31d` | Enforced inactive-venue restrictions for staff access, settings, directory and invitations. Synthetic tests verified blocked access, preserved pending invitations, and resumed access after reactivation. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982166277) |
 | [#29](https://github.com/sabeenshrestha/restauant-solution/pull/29) | `feaf63c` | Added opt-in recovery for Runner assignments lost to historical unchanged saves. Recovery requires complete audit evidence, preserves revocations and handovers, and writes a repair audit event. Synthetic tests passed; the Atlas preview was blocked by DNS. No live records changed. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982160015) |
 | [#30](https://github.com/sabeenshrestha/restauant-solution/pull/30) | `2b59374` | Fixed Audit History ignoring table configuration changes beyond the first 150. The audit reader now checks all 300 supported tables, including stored snapshots. Formatter and MongoDB-backed Manager-history regressions failed before the fix and passed after. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982920666) |
+| [#31](https://github.com/sabeenshrestha/restauant-solution/pull/31) | `2bf6824` | Fixed stored table ordering QR issuance and replacement being omitted from Manager Audit History. The QR filter now shows both actions, actor and revisions, with a safe label snapshot for new events and no QR credentials. Regression failed before the fix and passed after. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48983949081) |
 
 ## Other delivery records
 
