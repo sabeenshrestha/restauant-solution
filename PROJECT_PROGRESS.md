@@ -22,7 +22,7 @@ Local lint, TypeScript, the production build and all 32 tests passed, including 
 
 [PR #26](https://github.com/sabeenshrestha/restauant-solution/pull/26) merged into `develop` at `9c7942e`. The reviewed head `8e3088f` passed all 128 tests and the coverage gate. The exact merged production preview passed assignment, handover, clearing, runner status, and scoped audit checks. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48979714222) passed. No deployment.
 
-[PR #27](https://github.com/sabeenshrestha/restauant-solution/pull/27) fixed unchanged membership saves. The regression reproduced the loss of effective assignment before the fix and passed after. The merged build verified unchanged saves, deactivation and reactivation with test users; [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48981160514) passed. The Runner repair script can restore assignments when every missing membership revision is documented as an unchanged active Runner save. Deactivations, role changes and incomplete histories still require a manager decision. See README for preview and apply commands. No deployment.
+[PR #27](https://github.com/sabeenshrestha/restauant-solution/pull/27) fixed unchanged membership saves. The regression reproduced the loss of effective assignment before the fix and passed after. The merged build verified unchanged saves, deactivation and reactivation with test users; [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48981160514) passed. The [PR #29](https://github.com/sabeenshrestha/restauant-solution/pull/29) repair script can restore assignments when every missing membership revision is documented as an unchanged active Runner save. Deactivations, role changes and incomplete histories still require a manager decision. See README for preview and apply commands. No deployment.
 
 ## Ordering control verification
 
@@ -41,6 +41,8 @@ Before sign-off: connect the availability check to the guest and staff-assisted 
 **Management → Audit history** lists the current venue’s settings, staff access and feedback QR events. Managers and Super Admins can filter by type and page through events. The view uses the recorded event role and a venue-scoped staff reference; it hides addresses, raw audit fields and QR codes. Apply the audit index migration to a test database before deployment.
 
 Local lint, TypeScript, the production build and all 32 tests passed, including the disposable MongoDB replica-set test for chronology with tied timestamps, role denial, venue isolation, read-only behavior and field allowlisting. Production-mode Chrome at phone width verified the settings and staff summaries, recorded actor and role, QR filter, paging and clearing the view after membership revocation. The test used synthetic identities. [PR #18](https://github.com/sabeenshrestha/restauant-solution/pull/18) merged to develop at bc5fb15 after GitHub Project checks passed. No deployment. Full acceptance remains open for price, cancellation and refund records.
+
+[PR #30](https://github.com/sabeenshrestha/restauant-solution/pull/30) merged at `2b59374`. Manager Audit History now counts configuration changes across all 300 supported tables, including in saved history. The targeted MongoDB regression and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982920666) passed. No migration or deployment.
 
 ## Feedback inbox verification
 

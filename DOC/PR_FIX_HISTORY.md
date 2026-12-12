@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#28 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#30 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -32,6 +32,8 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#28 merged into `develo
 | [#26](https://github.com/sabeenshrestha/restauant-solution/pull/26) | `9c7942e` | RUN-01 runner assignment and handover controls. Resolved integration conflicts and exposed recorded assignment, handover and clear events to venue managers without returning target runner IDs. All 128 tests and coverage passed; a post-merge two-runner walkthrough checked all assignment states, stale writes, role/venue boundaries and audit details. Live queue and delivery enforcement are not signed off; no deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48979714222) |
 | [#27](https://github.com/sabeenshrestha/restauant-solution/pull/27) | `74f4147` | Fixed an unchanged Runner membership save advancing the revision and making existing table assignments appear unassigned. A no-op preserves the membership revision and assignment; a real deactivation still invalidates ownership, and reactivation does not restore it. Red-before/green-after MongoDB regression and post-merge production-mode API verification passed. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48981160514) |
 | [#28](https://github.com/sabeenshrestha/restauant-solution/pull/28) | `b64d31d` | Enforced inactive-venue restrictions for staff access, settings, directory and invitations. Synthetic tests verified blocked access, preserved pending invitations, and resumed access after reactivation. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982166277) |
+| [#29](https://github.com/sabeenshrestha/restauant-solution/pull/29) | `feaf63c` | Added opt-in recovery for Runner assignments lost to historical unchanged saves. Recovery requires complete audit evidence, preserves revocations and handovers, and writes a repair audit event. Synthetic tests passed; the Atlas preview was blocked by DNS. No live records changed. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982160015) |
+| [#30](https://github.com/sabeenshrestha/restauant-solution/pull/30) | `2b59374` | Fixed Audit History ignoring table configuration changes beyond the first 150. The audit reader now checks all 300 supported tables, including stored snapshots. Formatter and MongoDB-backed Manager-history regressions failed before the fix and passed after. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48982920666) |
 
 ## Other delivery records
 
