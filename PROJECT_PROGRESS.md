@@ -1,13 +1,15 @@
 # Phase 1 project progress
 
-Updated 11 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature. For the full history of bugs fixed by each PR, see the [pull request fix history](DOC/PR_FIX_HISTORY.md). Update that ledger after each merge with the symptom, fix and verification.
+Updated 12 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature. For the full history of bugs fixed by each PR, see the [pull request fix history](DOC/PR_FIX_HISTORY.md). Update that ledger after each merge with the symptom, fix and verification.
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
+| VEN-03 · Table ordering QR | Ready for QA | Super Admin can issue and replace a downloadable QR; guests see only the venue, floor and table. Replaced and retired codes stop working. | Verify on a physical phone in a deployed test venue; verify menu browsing after MEN-01. |
+| MEN-01 · Publish the menu | Ready for QA | Managers and Super Admins publish categories, photos, prices, dietary and allergen labels, and venue-local time windows. Guests and assisting staff can browse the same published menu. | Deployed test venue walkthrough; no pilot release. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
-| VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access and feedback QR events are visible in a scoped read-only history. | Add and verify price, cancellation and refund history when those workflows ship. |
+| VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access, feedback QR events and menu price changes are visible in a scoped read-only history. | Add and verify cancellation and refund history when those workflows ship. |
 
 ## Venue audit verification
 
@@ -40,6 +42,30 @@ VEN-01 implements the [S04 settings workflow](https://stitch.withgoogle.com/proj
 
 **Signed off on 11 December 2026.** The reviewed follow-up `1b0f1bf` merged in [PR #16](https://github.com/sabeenshrestha/restauant-solution/pull/16) at `7729866`. [Project checks on develop](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48709228038) passed after merge, including both replica-set integration tests and production smoke checks. No pilot release was made.
 
+## Table ordering QR verification
+
+Open **Management → Table ordering QR codes** as a Super Admin, select a table and issue its code. Download the PNG while it is visible; the system does not store the raw link or offer reprinting after you leave. For replacement, acknowledge that earlier copies will stop working. Staff access remains venue-scoped.
+
+Local QA on Node 24 passed lint, types, production build and all 29 tests, including the MongoDB-backed issuance/rotation and access test. An isolated Chrome walkthrough decoded the downloaded QR image, opened the correct table anonymously at mobile width, and verified that replaced and retired codes show the unavailable page. The test used synthetic staff sessions and a disposable MongoDB replica set, not pilot data.
+
+Follow-up review found an old code could still be downloaded while replacement was saving. The panel now removes the old PNG and guest link as soon as replacement starts. If the result is uncertain, reload before retrying. The regression covers a lost response and verifies that only a newly confirmed code is offered after reload.
+
+[PR #19](https://github.com/sabeenshrestha/restauant-solution/pull/19) merged into `develop` at `80ce4bc`. Post-merge regression passed on that exact revision. In the disposable production-mode preview a Super Admin replaced the QR, the previous link stopped working, and the new link opened Upstairs, Table 12 without sign-in. Manager issuance was denied and stale replacements were rejected. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48962933199).
+
+Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. MEN-01 has merged; verify both features together on the physical phone. No deployment or pilot release was made.
+
+## Publish menu verification
+
+Under **Management → Publish menu**, add category names and dishes with AUD prices, descriptions, optional public HTTPS photo URLs, dietary labels and allergens. Categories can have weekly availability windows at the venue’s local time. Unpublished edits are not visible to diners. Manager and Super Admin can publish; Runner browses from Deliveries. Cook cannot open the staff browse view. Guests see the menu at the table’s QR link with no sign-in. Cart, modifiers, deals, sold-out controls and payment remain separate.
+
+Local lint, TypeScript, the production build and all 32 tests passed (including the disposable MongoDB replica-set tests). The publication tests cover invalid input, weekly windows including overnight and daylight saving, concurrent and stale revisions, venue boundaries, price audit history, and rotated and retired QR rejection. Isolated Chrome QA against the production build confirmed Manager publishing, anonymous browsing at 390 px with a loaded photo and no referrer, Runner browsing, a hidden out-of-window category, role restrictions, stale drafts preserved until reload and rotated QR rejection. Chrome used synthetic staff identities and a disposable database.
+
+Menu publications now show the publisher, historical role and before/after AUD prices under **Management → Audit history → Menu and prices**. Regression coverage exercises actual publish-to-audit reads, older labels, unchanged prices, and role/venue restrictions.
+
+**Merged and rechecked.** [PR #20](https://github.com/sabeenshrestha/restauant-solution/pull/20) merged into `develop` at `7802850`. The reviewed head `a3dc32430b0f72cdb29a8cef1b1b4809671cfee3` passed all 39 tests and [PR checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972847187). The merged tree matched the reviewed tree. Targeted regression and production-mode HTTP QA verified publish, stale-write rejection, anonymous table QR and Runner browsing, price history for both authorized roles, and denied cross-venue and other staff access. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972976516) passed.
+
+Before sign-off: use a Manager in a deployed test venue to publish a small sample menu. Scan the actual QR from a phone, confirm the table and menu with no sign-in, and verify the scheduled category and photos. This covers the remaining deployed acceptance for both MEN-01 and VEN-03. No deployment or pilot release was made.
+
 ## Staff entry verification
 
 Merged into `develop` at `e8b4f83`. CI passed the clean install, lint, TypeScript, all nine automated tests, production build and production home-page smoke test. Regression tests cover revisiting a completed sign-in and an older tab returning before the newer one. The sign-in tests used a simulated provider and database. Live QA on 11 December 2026 at `404bfc6` passed Auth0 sign-in, the callback and session persistence on reload. The venue page showed “No active venue access”. An active cook membership subsequently routed the same live session to Kitchen for the assigned test venue. All ten current automated tests passed. [PR #1](https://github.com/sabeenshrestha/restauant-solution/pull/1) · [Passing QA run](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48676555321)
@@ -66,7 +92,7 @@ The staff directory uses a venue- and identity-scoped Redux Toolkit store. RTK Q
 
 Live Chrome checks covered Cook, Runner and Manager routing, multi-venue access and two-tab account switching. At Shrestha Family QA 2, a temporary super admin changed a synthetic Cook to Manager and then deactivated the membership. Both audit events recorded the expected actor and before-and-after values. After revocation the directory returned 404, the QA venue had zero active memberships, and the original venue's Manager membership was still active.
 
-Production release review remains open. The dependency audit reported seven advisories, including two critical. Assess exposure and remediation before release.
+Production release review remains open. [PR #22](https://github.com/sabeenshrestha/restauant-solution/pull/22) updated Next.js and the MongoDB Node driver; `npm audit --omit=dev` reported zero findings on merged commit `3820188`. The production build, disposable replica-set regressions and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48975268219) passed. Re-run the audit at the release revision and verify the Atlas connection in a private preview before public release. No deployment was made.
 
 ## Engineering baseline
 
@@ -78,5 +104,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Sta
 
 ## Resume here
 
-1. Next feature: VEN-03, table ordering QR codes. Use the configured venue, floor and table destinations.
+1. VEN-03 and MEN-01 are Ready for QA. Verify both together in a deployed test venue: publish a sample menu, then scan the QR on a physical phone.
 2. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.

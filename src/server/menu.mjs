@@ -1,0 +1,193 @@
+import { staffVenueAccess } from './staff-access.mjs';
+import { isTableQrToken, resolveTableQrInSnapshot, runSnapshot } from './table-qr.mjs';
+
+export class MenuError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+const publishers = ['manager', 'super_admin'];
+const assistingRoles = [...publishers, 'runner'];
+const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const fail = message => { throw new MenuError(400, message); };
+const conflict = () => new MenuError(409, 'Another staff member published a newer menu. Reload before publishing again.');
+const object = (value, label) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${label} is invalid.`);
+  return value;
+};
+const list = (value, min, max, label) => {
+  if (!Array.isArray(value) || value.length < min || value.length > max) {
+    fail(`${label} must contain ${min} to ${max} entries.`);
+  }
+  return value;
+};
+const str = (value, max, label, optional = false) => {
+  if (optional && value === undefined) return '';
+  if (typeof value !== 'string' || value.trim().length > max || (!optional && !value.trim().length)) {
+    fail(`${label} must be ${optional ? 'at most ' : '1 to '}${max} characters.`);
+  }
+  return value.trim();
+};
+function identifier(value, seen, label) {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(value) || seen.has(value)) {
+    fail(`${label} identifiers must be valid and unique.`);
+  }
+  seen.add(value);
+  return value;
+}
+function photo(value) {
+  const url = str(value, 1024, 'Photo URL', true);
+  if (!url) return '';
+  let parsed;
+  try { parsed = new URL(url); } catch { fail('Photo URLs must be public HTTPS image links.'); }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    fail('Photo URLs must be public HTTPS image links without embedded credentials.');
+  }
+  return parsed.href;
+}
+function windows(value) {
+  return list(value ?? [], 0, 14, 'Availability windows').map(entry => {
+    const { days: weekdays, start, end } = object(entry, 'Availability window');
+    const selection = list(weekdays, 1, 7, 'Availability days');
+    if (selection.some(day => !days.includes(day)) || new Set(selection).size !== selection.length ||
+        typeof start !== 'string' || typeof end !== 'string' || !clock.test(start) || !clock.test(end) || start === end) {
+      fail('Select unique days and different start and end times (HH:MM).');
+    }
+    return { days: selection, start, end };
+  });
+}
+
+function labels(value, max, label) {
+  return list(value ?? [], 0, max, `${label}s`).map(entry => {
+    const text = str(entry, 60, label);
+    if (text.includes(',')) fail(`${label} cannot contain a comma.`);
+    return text;
+  });
+}
+
+export function validateMenu(input) {
+  const body = object(input, 'Menu');
+  const categoryIds = new Set(), itemIds = new Set();
+  const categories = list(body.categories, 1, 24, 'Categories').map(entry => {
+    const row = object(entry, 'Category');
+    return { id: identifier(row.id, categoryIds, 'Category'), name: str(row.name, 80, 'Category name'),
+      windows: windows(row.windows) };
+  });
+  const items = list(body.items, 1, 150, 'Menu items').map(entry => {
+    const row = object(entry, 'Menu item');
+    if (!categoryIds.has(row.categoryId)) fail('Each item must belong to a menu category.');
+    if (!Number.isSafeInteger(row.priceCents) || row.priceCents < 0 || row.priceCents > 10000000) {
+      fail('Prices must be whole AUD cents between 0 and 10000000.');
+    }
+    return { id: identifier(row.id, itemIds, 'Item'), categoryId: row.categoryId,
+      name: str(row.name, 100, 'Item name'), description: str(row.description, 500, 'Description', true),
+      photoUrl: photo(row.photoUrl), priceCents: row.priceCents,
+      dietary: labels(row.dietary, 12, 'Dietary label'),
+      allergens: labels(row.allergens, 24, 'Allergen label') };
+  });
+  if (categories.some(category => !items.some(item => item.categoryId === category.id))) {
+    fail('Add at least one item to every category before publishing.');
+  }
+  return { categories, items };
+}
+
+export function visibleMenu(menu, timeZone, now) {
+  if (!menu) return { revision: 0, currency: 'AUD', categories: [], items: [] };
+  const fields = new Intl.DateTimeFormat('en-AU', {
+    timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now);
+  const field = type => fields.find(part => part.type === type)?.value;
+  const today = field('weekday'), previous = days[(days.indexOf(today) + 6) % 7];
+  const local = `${field('hour')}:${field('minute')}`;
+  const categories = menu.categories.filter(category => !category.windows.length || category.windows.some(window =>
+    window.end > window.start
+      ? window.days.includes(today) && local >= window.start && local < window.end
+      : (window.days.includes(today) && local >= window.start) ||
+        (window.days.includes(previous) && local < window.end)));
+  const visible = new Set(categories.map(category => category.id));
+  return { revision: menu.revision, currency: 'AUD',
+    categories: categories.map(({ id, name }) => ({ id, name })),
+    items: menu.items.filter(item => visible.has(item.categoryId)) };
+}
+
+async function venueGrant(db, identity, venuePublicId, roles, session) {
+  const venue = await db.collection('venues').findOne({ publicId: venuePublicId, active: { $ne: false } },
+    { session, projection: { name: 1, timeZone: 1 } });
+  const grant = venue && await staffVenueAccess(db, identity, venue._id, session);
+  if (!grant || !roles.includes(grant.role)) throw new MenuError(403, 'You do not have access to this menu.');
+  return { venue, grant };
+}
+const timeZoneOf = venue => venue.timeZone || 'Australia/Sydney';
+const key = venue => ({ _id: venue._id, venueId: venue._id });
+const readPublished = (db, venue, session) => db.collection('menus').findOne(key(venue), { session });
+
+export async function readMenuEditor(db, identity, venuePublicId) {
+  return runSnapshot(db, async session => {
+    const { venue } = await venueGrant(db, identity, venuePublicId, publishers, session);
+    const existing = await readPublished(db, venue, session);
+    return { revision: existing?.revision ?? 0, categories: existing?.categories ?? [],
+      items: existing?.items ?? [], timeZone: timeZoneOf(venue) };
+  });
+}
+
+export async function publishMenu(db, identity, venuePublicId, input, expectedRevision) {
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 ||
+      expectedRevision === Number.MAX_SAFE_INTEGER) throw new MenuError(400, 'Send a valid quoted menu revision.');
+  const body = validateMenu(input);
+  try {
+    return await runSnapshot(db, async session => {
+      const { venue, grant } = await venueGrant(db, identity, venuePublicId, publishers, session);
+      // Lock both the authorised membership and active venue against concurrent retirement or role changes.
+      const membership = await db.collection('memberships').updateOne({
+        venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true,
+      }, { $inc: { administrationSequence: 1 } }, { session });
+      if (!membership.matchedCount) throw new MenuError(403, 'You no longer have permission to publish this menu.');
+      const existing = await readPublished(db, venue, session);
+      if ((existing?.revision ?? 0) !== expectedRevision) throw conflict();
+      const revision = expectedRevision + 1, now = new Date();
+      const active = await db.collection('venues').updateOne({ _id: venue._id, active: { $ne: false } },
+        { $set: { menuPublicationRevision: revision } }, { session });
+      if (!active.matchedCount) throw new MenuError(403, 'This venue is no longer active.');
+      if (existing) {
+        const updated = await db.collection('menus').updateOne({ ...key(venue), revision: expectedRevision },
+          { $set: { ...body, revision, updatedAt: now } }, { session });
+        if (!updated.matchedCount) throw conflict();
+      } else {
+        await db.collection('menus').insertOne({ ...key(venue), ...body, revision, createdAt: now, updatedAt: now },
+          { session });
+      }
+      const before = new Map(existing?.items.map(item => [item.id, item]));
+      const after = new Map(body.items.map(item => [item.id, item]));
+      const priceChanges = [...new Set([...before.keys(), ...after.keys()])]
+        .filter(id => before.get(id)?.priceCents !== after.get(id)?.priceCents)
+        .map(id => ({ itemId: id, itemName: (after.get(id) ?? before.get(id)).name,
+          beforeCents: before.get(id)?.priceCents ?? null, afterCents: after.get(id)?.priceCents ?? null }));
+      await db.collection('auditEvents').insertOne({
+        venueId: venue._id, actorId: grant.staffId, roleAtAction: grant.role,
+        resourceType: 'menu', resourceId: venue._id, action: 'menu-published', at: now,
+        safeChange: { previousRevision: expectedRevision, revision, priceChanges },
+      }, { session });
+      return { ...body, revision, timeZone: timeZoneOf(venue) };
+    });
+  } catch (error) {
+    if (error?.code === 11000) throw conflict();
+    throw error;
+  }
+}
+
+export async function readGuestMenu(db, token, now = new Date()) {
+  if (!isTableQrToken(token)) return null;
+  return runSnapshot(db, async session => {
+    const result = await resolveTableQrInSnapshot(db, token, session);
+    if (!result) return null;
+    return { table: result.table, menu: visibleMenu(await readPublished(db, result.venue, session),
+      timeZoneOf(result.venue), now) };
+  });
+}
+
+export async function readAssistedMenu(db, identity, venuePublicId, now = new Date()) {
+  return runSnapshot(db, async session => {
+    const { venue } = await venueGrant(db, identity, venuePublicId, assistingRoles, session);
+    return { venueName: venue.name, menu: visibleMenu(await readPublished(db, venue, session), timeZoneOf(venue), now) };
+  });
+}

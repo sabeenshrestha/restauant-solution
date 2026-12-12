@@ -56,8 +56,10 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     return server.address().port;
   }
   const upstream = createServer((req,res) => {
+    req.resume();
     res.writeHead(200,{'Content-Type':'application/json','Set-Cookie':['restaurant_staff=; Max-Age=0; Path=/','restaurant_staff_revision=foo; Path=/']}).end(JSON.stringify({cookie:req.headers.cookie ?? null,
-      authorization:req.headers.authorization ?? null, host:req.headers.host, origin:req.headers.origin ?? null}));
+      authorization:req.headers.authorization ?? null, host:req.headers.host, origin:req.headers.origin ?? null,
+      url:req.url, rsc:req.headers.rsc ?? null, idempotencyKey:req.headers['idempotency-key'] ?? null}));
   });
   const port = await listen(upstream);
   const secret = '0123456789abcd';
@@ -87,10 +89,18 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-other',
     ]);
     assert.equal((await fetch(`${phoneUrl}/staff/venues/qa-bistro/management`,{headers:inbound})).status,404);
-    const publicResponse = await fetch(phoneUrl + feedback,{headers:inbound});
+    const publicResponse = await fetch(phoneUrl + feedback + '?source=test',{
+      headers:{...inbound, rsc:'1'},
+    });
     assert.deepEqual(publicResponse.headers.getSetCookie(),[]);
     const publicReply = await publicResponse.json();
-    assert.deepEqual(publicReply,{cookie:null,authorization:null,host:'phone-test.example.test',origin:null});
+    assert.deepEqual(publicReply,{cookie:null,authorization:null,host:'phone-test.example.test',origin:null,
+      url:feedback,rsc:null,idempotencyKey:null});
+    const submitted = await fetch(phoneUrl + '/api/v1' + feedback + '/cases', {
+      method:'POST', headers:{...inbound, origin:publicOrigin, 'idempotency-key':'qa-submission'}, body:'{}',
+    });
+    assert.equal(submitted.status,200);
+    assert.equal((await submitted.json()).idempotencyKey,'qa-submission');
   } finally {
     await Promise.all([upstream,staff,guest].map(server=>new Promise(resolve=>server.close(resolve))));
   }

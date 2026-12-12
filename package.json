@@ -10,28 +10,49 @@
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "biome lint src test",
+    "lint": "biome lint src test qa/jest",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test",
+    "test:frontend": "jest --config jest.frontend.config.cjs --runInBand",
+    "test:backend": "jest --config jest.backend.config.cjs --runInBand",
+    "test:predeploy": "npm run test:frontend && npm run test:backend",
+    "test:coverage": "node scripts/check-coverage-db.mjs && npm run test:coverage:server && npm run test:coverage:app",
+    "test:coverage:server": "c8 --all --src src --check-coverage --lines 80 --branches 80 --reporter text-summary --reporter lcov --extension .mjs --include \"src/server/**/*.mjs\" --reports-dir coverage/server --temp-directory coverage/server-v8 npm test",
+    "test:coverage:app": "c8 --all --src src --check-coverage --lines 80 --branches 80 --reporter text-summary --reporter lcov --extension .mjs --extension .ts --extension .tsx --include \"src/**/*.{mjs,ts,tsx}\" --exclude \"src/server/**/*.mjs\" --exclude \"src/state/venue-audit-types.ts\" --exclude \"src/state/venue-settings-types.ts\" --reports-dir coverage/app --temp-directory coverage/app-v8 npm run test:coverage:suites",
+    "test:coverage:suites": "npm test && npm run test:predeploy",
     "qa:preview": "node scripts/qa-preview.mjs"
   },
   "dependencies": {
     "@reduxjs/toolkit": "2.16.0",
     "jose": "6.2.3",
-    "mongodb": "6.16.0",
-    "next": "16.2.12",
+    "mongodb": "7.10.0",
+    "next": "16.5.1",
     "qrcode": "1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "react-redux": "9.3.1"
   },
   "devDependencies": {
+    "@babel/core": "7.29.19",
     "@biomejs/biome": "2.4.9",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.3",
     "@types/node": "24.13.3",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
+    "babel-jest": "30.5.2",
+    "c8": "12.0.0",
+    "jest": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
     "jsdom": "26.1.0",
     "tsx": "4.20.6",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "glob": "14.0.6",
+    "test-exclude": {
+      "minimatch": "11.0.12"
+    }
   }
 }

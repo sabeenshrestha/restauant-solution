@@ -1,6 +1,6 @@
 # Disposable Restaurant Solution QA preview
 
-Run this from the checkout containing the QA launcher. It builds a **committed Git revision**, not the uncommitted working tree. No existing MongoDB database, real identity provider, mail service, payment service or .env file is used.
+Run this from the checkout containing the QA launcher. It builds a **committed Git revision**, not the uncommitted working tree. No existing MongoDB database, real identity provider, mail service, payment service or .env file is used. npm runs with a disposable home and no user npm config. Build only trusted commits; this is not a sandbox for running code from unreviewed branches.
 
 ## Mac or Linux
 
@@ -31,6 +31,6 @@ Use a trusted HTTPS tunnel or test proxy that you have explicitly chosen. Route 
 3. Open the generated feedback-qr.png or table-12-qr.png on a different screen and scan it using the phone camera. Confirm the expected venue/table and submit synthetic feedback if applicable. Use the generated PNG, not an older localhost code. If the tunnel host changes, restart the preview to generate fresh codes.
 4. Close the launcher and the tunnel when finished. If the launcher expires first, its guest listener closes and the tunnel no longer serves the preview.
 
-The public listener accepts the seeded guest page links, static assets and same-origin feedback submissions only. It returns 404 for staff pages, staff APIs and unrecognised QR codes, and drops incoming cookies and authorization. Do not forward the staff, app or MongoDB ports. The setup deliberately does not expose the management UI or enable production feedback.
+The public listener accepts the seeded guest page links, static assets and same-origin feedback submissions only. It returns 404 for staff pages, staff APIs and unrecognised QR codes, and does not forward incoming cookies, authorization, framework routing headers or query strings. Do not forward the staff, app or MongoDB ports. The setup deliberately does not expose the management UI or enable production feedback.
 
 Record whether you scanned using a **physical camera** or opened the decoded link. Do not count an automated browser QR decode as physical-phone acceptance. Sign-off for live Auth0, real Resend delivery and payment belongs in the relevant feature’s test deployment.

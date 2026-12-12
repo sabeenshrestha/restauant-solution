@@ -25,17 +25,18 @@ const previewVenuePaths = ['/staff/venues/qa-bistro', '/staff/venues/qa-other'];
 const revisions = (value, maxAge) => previewVenuePaths.map(path =>
   `restaurant_staff_revision=${value}; SameSite=Strict; Max-Age=${maxAge}; Path=${path}`);
 
-function send(req, res, port, origin, cookies, cookieName) {
+const guestHeaders = ['accept', 'accept-language', 'content-type', 'content-length', 'origin', 'user-agent', 'idempotency-key'];
+const staffHeaders = [...guestHeaders, 'if-match', 'x-staff-scope', 'next-router-state-tree', 'rsc', 'next-url'];
+
+function send(req, res, port, origin, { cookies, cookieName, guest = false } = {}) {
   const target = new URL(origin);
   const headers = { host: target.host, 'x-forwarded-host': target.host,
     'x-forwarded-proto': target.protocol.slice(0, -1) };
-  for (const name of ['accept', 'accept-language', 'content-type', 'content-length', 'origin', 'user-agent',
-    'idempotency-key', 'if-match', 'x-staff-scope', 'next-router-state-tree', 'rsc', 'next-url']) {
+  for (const name of guest ? guestHeaders : staffHeaders) {
     if (req.headers[name] !== undefined) headers[name] = req.headers[name];
   }
   if (cookies) headers.cookie = cookies;
-  const upstream = request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers }, response => {
-
+  const upstream = request({ host: '127.0.0.1', port, path: guest ? req.url.split('?')[0] : req.url, method: req.method, headers }, response => {
     const outbound = { ...response.headers };
     const changed = outbound['set-cookie'] ?? [];
     delete outbound['set-cookie'];
@@ -59,7 +60,7 @@ export function guestServer({ port, publicOrigin, paths }) {
       res.writeHead(404, { 'Cache-Control': 'no-store' }).end();
       return;
     }
-    send(req, res, port, publicOrigin);
+    send(req, res, port, publicOrigin, { guest: true });
   });
 }
 
@@ -83,6 +84,6 @@ export function staffServer({ port, localOrigin, secret, sessions, destinations,
     const role = value.startsWith(`${secret}.`) ? value.slice(secret.length + 1) : '';
     const session = rolePaths.has(role) && (path === '/staff' || path.startsWith('/staff/') || path.startsWith('/api/v1/venues/'))
       ? sessions[role] : undefined;
-    send(req, res, port, localOrigin, session ? `restaurant_staff=${session}; restaurant_staff_revision=${role}` : undefined, cookieName);
+    send(req, res, port, localOrigin, { cookies: session ? `restaurant_staff=${session}; restaurant_staff_revision=${role}` : undefined, cookieName });
   });
 }

@@ -122,6 +122,12 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 | `GET /guest/orders/{orderId}/receipt` | `getGuestReceipt` | guest | 200 | — | PAY-03 |
 | `GET /venues/{venueId}/orders` | `lookupOrders` | authorised venue staff | 200 | — | PAY-02, PAY-03 |
 
+### Table QR implementation (VEN-03)
+
+The printed QR opens `/t/{tableToken}` on the configured application origin. The guest can confirm the venue, floor and table without signing in. The resolver returns only `venueId`, `venueName`, `floorName`, `tableId` and `tableLabel`. Unknown, replaced and retired codes return 404 with the same unavailable message. This is a destination locator, not an order or account credential. For menu browsing, see the MEN-01 section below.
+
+`POST /venues/{venueId}/tables/{tableId}/qr` is a same-origin operation for an active Super Admin of that venue. Use the quoted QR revision in `If-Match` (0 before issuance); stale requests return 409. On success it returns 201 with the application URL, the PNG as a data URL, and the new version. Save the PNG when issued. Replacement revokes the previous code, and member access is not broadened. Guest resolution and issuance responses are not cached.
+
 ### Stripe and refunds
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |
@@ -152,7 +158,7 @@ If an invitation matches a previously claimed, inactive venue membership, POST r
 
 ### Venue audit history (VEN-05)
 
-GET /venues/{venueId}/audit returns up to 20 newest-first audit events to an active Manager or Super Admin of that venue. Optional category values are settings, staff and qr; omit for all implemented categories. Pass nextCursor unchanged to read the next page with the same category. The response is private and no-store. It shows the actor’s venue staff reference, safe display name where available, the role at the event time, timestamp, and allowlisted changes. It does not return raw audit objects, invite addresses, feedback recipient addresses or QR tokens. Unknown event types remain hidden until a reader is explicitly defined for them.
+GET /venues/{venueId}/audit returns up to 20 newest-first audit events to an active Manager or Super Admin of that venue. Optional category values are settings, staff, qr and menu; omit for all implemented categories. Pass nextCursor unchanged to read the next page with the same category. The response is private and no-store. It shows the actor’s venue staff reference, safe display name where available, the role at the event time, timestamp, and allowlisted changes. It does not return raw audit objects, invite addresses, feedback recipient addresses or QR tokens. The menu category shows publication revisions and item price changes in AUD, including additions and removals. Names are snapshots from publication, where safe and available; older entries without names use a numbered label. Unknown event types remain hidden until a reader is explicitly defined for them.
 
 ### Venue settings implementation (VEN-01)
 
@@ -193,6 +199,14 @@ Staff invitations create an inactive, pending venue entry. Share the staff sign-
 Enable only in a test deployment with FEEDBACK_QR_ENABLED=true. An active venue Super Admin sends a same-origin POST to /api/v1/venues/{venueId}/feedback-qr with the quoted QR version in If-Match (0 initially). The 201 response contains the printable PNG data URL, the guest URL and the new version. A stale version is rejected. The public /feedback/{feedbackToken} page shows only the venue name and the form. Replaced and inactive codes stop working.
 
 The anonymous POST to /api/v1/feedback/{feedbackToken}/cases takes a same-origin JSON request and a UUID v4 Idempotency-Key. Send category (food_complaint, service_complaint, suggestion or compliment) and message. Optional fields are contactEmail, tableLabel and orderReference. A successful save returns 201 with received=true only. Retry the same payload with the same key. The endpoint limits body size and returns 429 if the venue’s intake cap is reached. It never echoes the submitted text, contact details or notification recipient. FB-02 adds a guest-visible reference, staff inbox and notifications. FB-04 covers contact access and anonymisation.
+
+### Published menu (MEN-01)
+
+- **GET /venues/{venueId}/menu** loads the editor for an active Manager or Super Admin of that venue. It returns {revision, timeZone, categories, items}; revision 0 indicates no published menu.
+- **PUT /venues/{venueId}/menu** publishes a full catalogue in one write. Use the same-origin staff session, JSON and a quoted revision in If-Match (for example, "0" for the first publication). The request contains categories and items. A stale revision returns 409 without changing the published menu. A successful response is the normalized editor representation at the new revision.
+- **Categories** contain id, name and optional windows. Each window contains days (Mon–Sun, abbreviated), start and end (HH:MM, venue local time). Without windows the category is always visible. A window includes its start but not its end. A window that ends before it starts continues into the next day.
+- **Items** include id, categoryId, name and priceCents, plus optional description, photoUrl, dietary and allergens. Prices are integer AUD cents; dietary and allergen values are arrays of labels. Only use public HTTPS image URLs; the diner’s browser loads them directly without a referrer. MEN-02 and MEN-03 add modifiers, deals and sold-out handling separately.
+- **GET /tables/{tableToken}/menu** anonymously returns {revision, currency, categories, items} for a valid current table code. Unpublished menus return revision 0 and empty lists. Outside their time windows, categories and their items are omitted. Replaced, retired and unknown codes return 404. Both reads are no-store; the guest response is also noindex and no-referrer. The guest page and authorised staff browse view both use the same availability rules.
 
 ## Handling errors
 

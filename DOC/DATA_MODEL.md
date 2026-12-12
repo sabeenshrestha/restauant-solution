@@ -51,11 +51,19 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 ### Venue settings persistence (VEN-01)
 
-Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. New tables do not receive a QR token from this feature. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address.
+Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. Venue settings do not issue QR codes; Super Admins do that separately in VEN-03. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address.
+
+### Table ordering QR persistence (VEN-03)
+
+`diningTables.orderingTokenDigest` stores only the SHA-256 digest of a random 32-byte code. `orderingQrVersion` is independent of the table’s settings version. Issuance, replacement, permission checking and a token-free audit event are atomic. Only the current digest resolves, and only while the venue and table are active and the table has a valid floor. Table or floor renaming does not rotate the code. Deployment must apply a partial unique digest index; do not log raw table-code paths in production access logs.
 
 ### Audit history (VEN-05)
 
 Audit reads are scoped by internal venue ID and membership. The viewer selects typed fields only and resolves actor and target identities through the same venue, including historic memberships. The role at the time of the event comes from roleAtAction, not the staff member’s current role. The compound (venueId, at descending, _id descending) index supports stable pagination for events sharing a timestamp. Apply node scripts/venue-audit-indexes.mjs in the target database before rollout. The view has no write, export or cross-venue operation.
+
+### Published menu persistence (MEN-01)
+
+The venue ObjectId is both the catalogue _id and its venueId, so the existing primary index enforces one catalogue per venue without a new migration. Publication validates a bounded catalogue (24 categories, 150 items), then checks the active membership, venue and expected revision in a transaction. It stores category time windows and allowlisted item fields, advances the revision and writes a menu-published audit event with price changes in cents and an item-name snapshot (the old name for removals). An absent price is null, not zero. The audit reader projects only revision, safe name and price fields; it does not look up the current catalogue to label historical changes. Photo URLs are stored, not files. Editor drafts remain in the browser and are never returned to the guest. The guest lookup resolves the active QR and menu in the same snapshot and filters categories using the venue’s configured local time zone. Modifiers, deals, sold-out actions and cart repricing are not part of this implementation.
 
 ## Index plan
 

@@ -58,6 +58,7 @@ async function preview(config) {
 
   const root = await mkdtemp('/tmp/restaurant-qa-');
   const app = join(root, 'app'), artifacts = join(root, 'artifacts'), data = join(root, 'mongo');
+  const home = join(root, 'home');
   const children = [], servers = [];
   let shuttingDown = false;
   let serviceFailure;
@@ -120,9 +121,12 @@ async function preview(config) {
     throw new Error('The selected test app did not start.');
   }
 
-  const clean = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NEXT_TELEMETRY_DISABLED: '1' };
+  // Installation must not inherit a user's npm credentials or config.
+  const clean = { PATH: process.env.PATH, HOME: home, TMPDIR: root, NEXT_TELEMETRY_DISABLED: '1',
+    NPM_CONFIG_USERCONFIG: join(home, 'npm-user.conf'), NPM_CONFIG_GLOBALCONFIG: join(home, 'npm-global.conf') };
   try {
-    await Promise.all([mkdir(app), mkdir(artifacts), mkdir(data)]);
+    await Promise.all([mkdir(app), mkdir(artifacts), mkdir(data), mkdir(home)]);
+    await Promise.all([writeFile(clean.NPM_CONFIG_USERCONFIG, ''), writeFile(clean.NPM_CONFIG_GLOBALCONFIG, '')]);
     // Git returns only allowlisted tracked files; untracked .env files and repository-local changes never enter the preview.
     const archive = execFileSync('git', ['archive', revision, '--', ...paths], { cwd: repository, maxBuffer: 64 * 1024 * 1024 });
     execFileSync('tar', ['-xf', '-', '-C', app], { input: archive });
@@ -141,7 +145,7 @@ async function preview(config) {
     const base = { uri, database, issuer, key: sessionKey.toString('base64') };
     const nextBinary = require.resolve('next/dist/bin/next');
     await checked(process.execPath, [nextBinary, 'build', '--webpack'], {
-      env: appEnvironment({ ...base, mode: 'production', origin: publicOrigin || localOrigin }),
+      env: { ...appEnvironment({ ...base, mode: 'production', origin: publicOrigin || localOrigin }), HOME: home, TMPDIR: root },
       message: 'The selected commit could not build for QA.',
     });
     launch(config.mongod, ['--dbpath', data, '--port', String(mongoPort), '--bind_ip', '127.0.0.1',
@@ -185,7 +189,7 @@ async function preview(config) {
     function startNext(port, origin, mode, log) {
       // Official dev origins allow HTTP loopback; phone routes run as a separate production process with an HTTPS origin.
       launch(process.execPath, [nextBinary, 'start', '--hostname', '127.0.0.1', '--port', String(port)],
-        { log, env: appEnvironment({ ...base, mode, origin }), service: true });
+        { log, env: { ...appEnvironment({ ...base, mode, origin }), HOME: home, TMPDIR: root }, service: true });
     }
     startNext(appPort, localOrigin, 'development', 'staff-next.log');
     if (publicOrigin) startNext(guestAppPort, publicOrigin, 'production', 'guest-next.log');
