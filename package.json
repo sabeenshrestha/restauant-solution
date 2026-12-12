@@ -15,7 +15,11 @@
     "test": "node --test",
     "test:frontend": "jest --config jest.frontend.config.cjs --runInBand",
     "test:backend": "jest --config jest.backend.config.cjs --runInBand",
-    "test:predeploy": "npm run test:frontend && npm run test:backend"
+    "test:predeploy": "npm run test:frontend && npm run test:backend",
+    "test:coverage": "node scripts/check-coverage-db.mjs && npm run test:coverage:server && npm run test:coverage:app",
+    "test:coverage:server": "c8 --all --src src --check-coverage --lines 80 --branches 80 --reporter text-summary --reporter lcov --extension .mjs --include \"src/server/**/*.mjs\" --reports-dir coverage/server --temp-directory coverage/server-v8 npm test",
+    "test:coverage:app": "c8 --all --src src --check-coverage --lines 80 --branches 80 --reporter text-summary --reporter lcov --extension .mjs --extension .ts --extension .tsx --include \"src/**/*.{mjs,ts,tsx}\" --exclude \"src/server/**/*.mjs\" --exclude \"src/state/venue-audit-types.ts\" --exclude \"src/state/venue-settings-types.ts\" --reports-dir coverage/app --temp-directory coverage/app-v8 npm run test:coverage:suites",
+    "test:coverage:suites": "npm test && npm run test:predeploy"
   },
   "dependencies": {
     "@reduxjs/toolkit": "2.16.0",
@@ -37,6 +41,7 @@
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
     "babel-jest": "30.5.2",
+    "c8": "12.0.0",
     "jest": "30.5.2",
     "jest-environment-jsdom": "30.5.2",
     "jsdom": "26.1.0",

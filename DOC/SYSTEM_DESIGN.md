@@ -43,9 +43,15 @@ From the repository root on Node 24, run `npm ci`, then:
 
 Place new component suites in `qa/jest/frontend` as `*.spec.tsx` (or `*.spec.jsx`) and backend unit suites in `qa/jest/backend` as `*.spec.mjs`. The `glob` and `test-exclude` dependency overrides pin patched versions for Jest's development dependency tree; review them when upgrading Jest.
 
-The existing `npm test` regression suite stays on `node:test` until its tests are deliberately migrated. Keep running it separately with the disposable MongoDB replica set, as the current **Project checks** workflow does. It still covers transaction and integration paths the Jest unit tests do not. Keep the existing lint, type, production build and smoke checks too.
+The existing `npm test` regression suite stays on `node:test` until its tests are deliberately migrated. It still covers transaction and integration paths the Jest unit tests do not. For the full release check, start a disposable local MongoDB replica set (the **Project checks** workflow shows the setup), then run:
 
-When CI/CD deployment is added, make `npm run test:predeploy` and the existing Project checks prerequisites of the deploy job. Do not treat jsdom as a real browser: test async server-rendered routes, provider integrations and physical-phone QR acceptance separately in the isolated test environment. No deployment workflow is added by this change.
+```sh
+STAFF_TEST_MONGO_URI='mongodb://127.0.0.1:27017/?directConnection=true' npm run test:coverage
+```
+
+This command refuses to run without a writable loopback replica-set primary. It enforces at least **80% lines and 80% branches separately** for the native server modules (`src/server/*.mjs`, regression runner) and for the rest of the executable app source (both regression and Jest runners). Untested executable files count as uncovered. The split avoids combining incompatible native and transpiled offsets for the same server files. The two type-only declarations are not executable and are excluded. LCOV reports are under `coverage/server` and `coverage/app`.
+
+The current **Project checks** workflow runs the full coverage check alongside lint, types, the production build and smoke checks. When a deployment job is added, make **Project checks** a prerequisite. Do not treat jsdom as a real browser: test async server-rendered routes, provider integrations and physical-phone QR acceptance separately in the isolated test environment. No deployment workflow is added by this change.
 
 ## Records and ownership
 

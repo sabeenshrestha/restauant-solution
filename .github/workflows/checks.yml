@@ -36,7 +36,8 @@ jobs:
             sleep 2
           done
           exit 1
-      - run: npm test
+      - name: Test and enforce the coverage floor
+        run: npm run test:coverage
         env:
           STAFF_TEST_MONGO_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
       - run: npm run build
