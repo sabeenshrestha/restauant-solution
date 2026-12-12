@@ -52,7 +52,7 @@ Follow-up review found an old code could still be downloaded while replacement w
 
 [PR #19](https://github.com/sabeenshrestha/restauant-solution/pull/19) merged into `develop` at `80ce4bc`. Post-merge regression passed on that exact revision. In the disposable production-mode preview a Super Admin replaced the QR, the previous link stopped working, and the new link opened Upstairs, Table 12 without sign-in. Manager issuance was denied and stale replacements were rejected. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48962933199).
 
-Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. Final browse acceptance waits for MEN-01. No deployment or pilot release was made.
+Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. MEN-01 has merged; verify both features together on the physical phone. No deployment or pilot release was made.
 
 ## Publish menu verification
 
@@ -61,6 +61,8 @@ Under **Management → Publish menu**, add category names and dishes with AUD pr
 Local lint, TypeScript, the production build and all 32 tests passed (including the disposable MongoDB replica-set tests). The publication tests cover invalid input, weekly windows including overnight and daylight saving, concurrent and stale revisions, venue boundaries, price audit history, and rotated and retired QR rejection. Isolated Chrome QA against the production build confirmed Manager publishing, anonymous browsing at 390 px with a loaded photo and no referrer, Runner browsing, a hidden out-of-window category, role restrictions, stale drafts preserved until reload and rotated QR rejection. Chrome used synthetic staff identities and a disposable database.
 
 Menu publications now show the publisher, historical role and before/after AUD prices under **Management → Audit history → Menu and prices**. Regression coverage exercises actual publish-to-audit reads, older labels, unchanged prices, and role/venue restrictions.
+
+**Merged and rechecked.** [PR #20](https://github.com/sabeenshrestha/restauant-solution/pull/20) merged into `develop` at `7802850`. The reviewed head `a3dc32430b0f72cdb29a8cef1b1b4809671cfee3` passed all 39 tests and [PR checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972847187). The merged tree matched the reviewed tree. Targeted regression and production-mode HTTP QA verified publish, stale-write rejection, anonymous table QR and Runner browsing, price history for both authorized roles, and denied cross-venue and other staff access. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972976516) passed.
 
 Before sign-off: use a Manager in a deployed test venue to publish a small sample menu. Scan the actual QR from a phone, confirm the table and menu with no sign-in, and verify the scheduled category and photos. This covers the remaining deployed acceptance for both MEN-01 and VEN-03. No deployment or pilot release was made.
 
