@@ -62,6 +62,8 @@ Local review and QA covered atomic case and job creation, role and venue boundar
 
 [PR #32](https://github.com/sabeenshrestha/restauant-solution/pull/32) merged at `078d9ff`. It preserves the case through sign-in, including expired sessions, for Managers and Super Admins at the correct venue. The local production redirect, simulated identity-provider callback and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48984855874) passed. Verify a real emailed inbox link through Auth0 in a private hosted preview before release. No deployment.
 
+[PR #38](https://github.com/sabeenshrestha/restauant-solution/pull/38) merged CR-11 at `216bd26`. A notification retry cannot change the job, case or retry key if venue deactivation commits first. Synthetic MongoDB and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49031162429) passed. No live email or deployment.
+
 ## Feedback QR verification
 
 The FB-01 branch starts from develop independently of the local VEN-03 and MEN-01 branches. Lint, TypeScript, the production build and all 29 tests passed, including the disposable MongoDB tests. Isolated production-mode Chrome decoded the generated PNG and opened the mobile guest form. Checks passed for anonymous and optional contact submissions, manager/runner/cross-venue denial of QR issuance, replay after a lost success response without a duplicate case, and old-code rejection after replacement. No emails were sent.
@@ -74,7 +76,7 @@ Connected Chrome QA on 11 December 2026 at 468f51e verified QR issuance and actu
 
 **Signed off on 11 December 2026.** The venue owner confirmed scanning the generated QR with a physical phone camera, opening the temporary HTTPS guest form, and seeing the success message. A separate database check verified the test submission was saved. Test data only; no email was sent. Keep real guest intake disabled until FB-02 and FB-04 are ready. Immediate help stays with staff until RUN-04.
 
-[PR #37](https://github.com/sabeenshrestha/restauant-solution/pull/37) merged CR-10 at `f6a82ac`. Fresh feedback requires the venue and current QR to remain valid in the submission transaction. Synthetic MongoDB and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49030685806) passed. CR-11 notification retries and hosted verification are separate. No deployment.
+[PR #37](https://github.com/sabeenshrestha/restauant-solution/pull/37) merged CR-10 at `f6a82ac`. Fresh feedback requires the venue and current QR to remain valid in the submission transaction. Synthetic MongoDB and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49030685806) passed. Hosted verification is separate. No deployment.
 
 ## Venue configuration verification
 
