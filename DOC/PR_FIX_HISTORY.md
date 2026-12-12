@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#39 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#40 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -43,6 +43,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#39 merged into `develo
 | [#37](https://github.com/sabeenshrestha/restauant-solution/pull/37) | `f6a82ac` | CR-10: New feedback intake is atomic with active venue and current QR checks. Disposable MongoDB verified old and inactive codes are rejected without extra cases, jobs, or quota charges; same-key replay still saves once. Hosted rollout not tested. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49030685806) |
 | [#38](https://github.com/sabeenshrestha/restauant-solution/pull/38) | `216bd26` | CR-11: Feedback notification retries require an active venue in the same transaction as queue changes. Synthetic tests verified that inactive venues cannot change cases, jobs or retry keys, and same-key replays still do not duplicate jobs. No live email or deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49031162429) |
 | [#39](https://github.com/sabeenshrestha/restauant-solution/pull/39) | `d879583` | CR-12: Venue renames remain visible in Audit History when the saved names contain symbols and must be hidden. The audit entry shows the change without revealing hidden names. Formatter and MongoDB regressions passed. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49031833702) |
+| [#40](https://github.com/sabeenshrestha/restauant-solution/pull/40) | `713eeac` | CR-13: Audit History distinguishes same-floor tables whose names contain symbols. Safe punctuation and emoji remain visible; hidden or missing labels use a stable venue-scoped reference without disclosing raw IDs or guessing historical names. Regressions passed. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49032262311) |
 
 ## Other delivery records
 
