@@ -56,6 +56,13 @@ export const staffApi = createApi({
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
     }),
+    issueTableQr: build.mutation<{ url: string, image: string, version: number },
+      { venue: string, table: string, revision: number }>({
+      query: ({ venue, table, revision }) => ({
+        url: `venues/${encodeURIComponent(venue)}/tables/${encodeURIComponent(table)}/qr`,
+        method: 'POST', headers: { 'If-Match': `"${revision}"` },
+      }),
+    }),
     venueAudit: build.query<AuditPage, { venue: string; category: AuditCategory; cursor: string }>({
       query: ({ venue, category, cursor }) => ({
         url: `venues/${encodeURIComponent(venue)}/audit`, params: { category, cursor },

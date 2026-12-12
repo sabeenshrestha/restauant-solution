@@ -6,6 +6,7 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 | --- | --- | --- | --- |
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
+| VEN-03 · Table ordering QR | Ready for QA | Super Admin can issue and replace a downloadable QR; guests see only the venue, floor and table. Replaced and retired codes stop working. | Verify on a physical phone in a deployed test venue; verify menu browsing after MEN-01. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
 | VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access and feedback QR events are visible in a scoped read-only history. | Add and verify price, cancellation and refund history when those workflows ship. |
 
@@ -39,6 +40,16 @@ VEN-01 implements the [S04 settings workflow](https://stitch.withgoogle.com/proj
 **Live Auth0 follow-up:** The hosted Auth0-backed session passed saving, persistence, Manager read-only access, Cook/Runner destinations, venue isolation, stale-write recovery and audit logging. Returning to the open Manager tab initially still left the old data. The follow-up adds Manager-only visibility/focus refetching and a ten-second fallback while the tab is visible; it also types the settings route parameters explicitly. The refetch test verifies a real GET on tab return, fallback behaviour, no hidden-tab requests, listener cleanup and preservation of unsaved Super Admin edits. The latest settings appeared without manual refresh during the live Chrome tab-switch retest; temporary QA access was revoked afterward. The production build, TypeScript and all 27 tests passed, and VS Code reported no route errors. No pilot data was used.
 
 **Signed off on 11 December 2026.** The reviewed follow-up `1b0f1bf` merged in [PR #16](https://github.com/sabeenshrestha/restauant-solution/pull/16) at `7729866`. [Project checks on develop](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48709228038) passed after merge, including both replica-set integration tests and production smoke checks. No pilot release was made.
+
+## Table ordering QR verification
+
+Open **Management → Table ordering QR codes** as a Super Admin, select a table and issue its code. Download the PNG while it is visible; the system does not store the raw link or offer reprinting after you leave. For replacement, acknowledge that earlier copies will stop working. Staff access remains venue-scoped.
+
+Local QA on Node 24 passed lint, types, production build and all 29 tests, including the MongoDB-backed issuance/rotation and access test. An isolated Chrome walkthrough decoded the downloaded QR image, opened the correct table anonymously at mobile width, and verified that replaced and retired codes show the unavailable page. The test used synthetic staff sessions and a disposable MongoDB replica set, not pilot data.
+
+Follow-up review found an old code could still be downloaded while replacement was saving. The panel now removes the old PNG and guest link as soon as replacement starts. If the result is uncertain, reload before retrying. The regression covers a lost response and verifies that only a newly confirmed code is offered after reload.
+
+Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. Final browse acceptance waits for MEN-01. No deployment or pilot release was made.
 
 ## Staff entry verification
 
@@ -76,5 +87,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Sta
 
 ## Resume here
 
-1. Next feature: VEN-03, table ordering QR codes. Use the configured venue, floor and table destinations.
+1. Active feature: VEN-03. Run the physical-phone scan in a deployed test venue, then verify the browse acceptance after MEN-01.
 2. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.

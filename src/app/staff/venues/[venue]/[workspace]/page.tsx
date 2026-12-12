@@ -27,6 +27,7 @@ export default async function Workspace({
       {workspace === 'management' && <nav aria-label="Venue management">
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/staff`}>Staff directory</Link></div>
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/settings`}>Venue settings</Link></div>
+        {authorised.role === 'super_admin' && <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/table-qr`}>Table ordering QR codes</Link></div>}
         {authorised.role === 'super_admin' && feedbackEnabled() && <div><Link
           href={`/staff/venues/${encodeURIComponent(venue)}/management/feedback-qr`}>Feedback QR code</Link></div>}
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/audit`}>Audit history</Link></div>

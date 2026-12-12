@@ -122,6 +122,12 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 | `GET /guest/orders/{orderId}/receipt` | `getGuestReceipt` | guest | 200 | — | PAY-03 |
 | `GET /venues/{venueId}/orders` | `lookupOrders` | authorised venue staff | 200 | — | PAY-02, PAY-03 |
 
+### Table QR implementation (VEN-03)
+
+The printed QR opens `/t/{tableToken}` on the configured application origin. The guest can confirm the venue, floor and table without signing in. The resolver returns only `venueId`, `venueName`, `floorName`, `tableId` and `tableLabel`. Unknown, replaced and retired codes return 404 with the same unavailable message. This is a destination locator, not an order or account credential. Menu browsing is implemented under MEN-01.
+
+`POST /venues/{venueId}/tables/{tableId}/qr` is a same-origin operation for an active Super Admin of that venue. Use the quoted QR revision in `If-Match` (0 before issuance); stale requests return 409. On success it returns 201 with the application URL, the PNG as a data URL, and the new version. Save the PNG when issued. Replacement revokes the previous code, and member access is not broadened. Guest resolution and issuance responses are not cached.
+
 ### Stripe and refunds
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |
