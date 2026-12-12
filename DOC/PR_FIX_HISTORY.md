@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#20 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#21 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -24,6 +24,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#20 merged into `develo
 | [#18](https://github.com/sabeenshrestha/restauant-solution/pull/18) | `bc5fb15` | VEN-05 read-only audit history for venue settings, staff access and feedback QR actions. Typed the optional page cursor after the production build caught its inferred type. Chrome and MongoDB QA covered stable paging, historical roles, venue isolation, permission revocation and removal of private fields. Price, cancellation and refund history remains open; no deployment. | [Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48730556310) |
 | [#19](https://github.com/sabeenshrestha/restauant-solution/pull/19) | `80ce4bc` | VEN-03 table ordering QR. Fixed the previous PNG and guest link remaining available during replacement. Discard both as soon as replacement starts and require a reload after an uncertain result. Post-merge regression and synthetic guest/staff QA verified old-code rejection, correct table and floor, role limits and stale-version rejection. Phone-camera and menu acceptance remain open; no release. | [Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48962933199) |
 | [#20](https://github.com/sabeenshrestha/restauant-solution/pull/20) | `7802850` | MEN-01 menu publishing. Resolved five conflicts with develop without dropping VEN-03 or existing audit and feedback changes. Fixed recorded price changes missing from Manager Audit history by adding a venue-scoped Menu and prices filter with historical labels and before/after AUD amounts. The regression failed before the fix; the reviewed head and merged production preview passed publish-to-audit and guest/Runner browsing checks. Physical-phone acceptance remains open; no deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972976516) |
+| [#21](https://github.com/sabeenshrestha/restauant-solution/pull/21) | `61606bb` | Testing infrastructure only. Added frontend and backend Jest tests, preserved the MongoDB regressions, and made 80% line and branch coverage required in both source groups. Local coverage was 97.06% lines and 86.93% branches for server modules, and 88.64% lines and 86.26% branches for the rest of the app. All 99 tests passed; pre-merge and post-merge Project checks passed. No application source or deployment changes. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48974454815) |
 
 ## Other delivery records
 
