@@ -244,3 +244,12 @@ test('runner assignment API forwards scoped reads and a versioned same-origin up
   expect(await changed.json()).toEqual({version:3});
   expect(assignments.updateRunnerAssignment).toHaveBeenCalledWith(db,identity,'bistro','table-12',{runnerId:null,runnerVersion:null},2);
 });
+
+
+test('saving an unchanged active Runner returns the membership at the same revision', async () => {
+  const membership={ staffId:'staff-1', role:'runner', active:true, version:2 };
+  directory.changeMember.mockResolvedValueOnce(membership);
+  const result=await response(updateStaff,request('PATCH',{},'{"active":true,"role":"runner"}'),200);
+  expect(await result.json()).toEqual(membership);
+  expect(directory.changeMember).toHaveBeenCalledWith(db,identity,'bistro','staff-1',{active:true,role:'runner'},2);
+});
