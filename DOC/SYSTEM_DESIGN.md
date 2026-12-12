@@ -31,6 +31,28 @@ Use **RTK Query**, the data-fetching and caching API included in Redux Toolkit, 
 
 Create the Redux store in a client provider scoped to the current app session. A server-rendered request must never share a mutable store with another request. Reset staff state and the RTK Query cache when the signed-in identity or venue changes. IndexedDB retains the original staff member’s pending offline actions across that reset. On reconnect, replay eligible actions through the existing sync flow and refresh the affected queries after server acknowledgement.
 
+## Testing and release checks
+
+Use **Jest** for new frontend component and backend unit tests. Frontend tests use the jsdom environment and React Testing Library to exercise rendered client components. Backend tests run in Node. Jest transforms the app’s ESM modules for the test runner only; the application build is unchanged. Keep those suites deterministic: use synthetic data, no production credentials, and no calls to live MongoDB, Auth0, Stripe or Resend.
+
+From the repository root on Node 24, run `npm ci`, then:
+
+- `npm run test:frontend` runs the frontend Jest suite.
+- `npm run test:backend` runs the backend Jest suite.
+- `npm run test:predeploy` runs both Jest suites and exits non-zero if either fails.
+
+Place new component suites in `qa/jest/frontend` as `*.spec.tsx` (or `*.spec.jsx`) and backend unit suites in `qa/jest/backend` as `*.spec.mjs`. The `glob` and `test-exclude` dependency overrides pin patched versions for Jest's development dependency tree; review them when upgrading Jest.
+
+The existing `npm test` regression suite stays on `node:test` until its tests are deliberately migrated. It still covers transaction and integration paths the Jest unit tests do not. For the full release check, start a disposable local MongoDB replica set (the **Project checks** workflow shows the setup), then run:
+
+```sh
+STAFF_TEST_MONGO_URI='mongodb://127.0.0.1:27017/?directConnection=true' npm run test:coverage
+```
+
+This command refuses to run without a writable loopback replica-set primary. It enforces at least **80% lines and 80% branches separately** for the native server modules (`src/server/*.mjs`, regression runner) and for the rest of the executable app source (both regression and Jest runners). Untested executable files count as uncovered. The split avoids combining incompatible native and transpiled offsets for the same server files. The two type-only declarations are not executable and are excluded. LCOV reports are under `coverage/server` and `coverage/app`.
+
+The current **Project checks** workflow runs the full coverage check alongside lint, types, the production build and smoke checks. When a deployment job is added, make **Project checks** a prerequisite. Do not treat jsdom as a real browser: test async server-rendered routes, provider integrations and physical-phone QR acceptance separately in the isolated test environment. No deployment workflow is added by this change.
+
 ## Records and ownership
 
 | Collection or record | Fields and invariants |
