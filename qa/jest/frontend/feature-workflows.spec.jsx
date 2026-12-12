@@ -145,6 +145,9 @@ test('audit pagination resets on filter changes and errors clear previously rend
   fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'qr' } });
   expect(staffApi.useVenueAuditQuery).toHaveBeenLastCalledWith({ venue: 'bistro', category: 'qr', cursor: '' });
   expect(screen.getByText('No audit events match this filter.')).toBeVisible();
+  expect(screen.getByRole('option', { name: 'Ordering controls' })).toHaveValue('ordering');
+  fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'ordering' } });
+  expect(staffApi.useVenueAuditQuery).toHaveBeenLastCalledWith({ venue: 'bistro', category: 'ordering', cursor: '' });
   staffApi.useVenueAuditQuery.mockReturnValue({ isError: true, error: { data: { message: 'Access changed.' } },
     currentData: { events: [event] } });
   view.rerender(<VenueAuditPanel venue="bistro" />);

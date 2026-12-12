@@ -122,3 +122,15 @@ test('menu audit shows historical price changes without exposing arbitrary field
     { label: 'Menu item 5', before: '$3.00', after: '$4.00' },
   ]);
 });
+
+test('pause and resume history reports the manual pause and its revision only', () => {
+  const safe = { before: false, after: true, previousVersion: 0, version: 1, contactEmail: 'hidden@example.test' };
+  assert.deepEqual(auditChanges('ordering-paused', safe), [
+    { label: 'Manual ordering pause', before: 'Not paused', after: 'Paused' },
+    { label: 'Ordering version', before: '0', after: '1' },
+  ]);
+  assert.deepEqual(auditChanges('ordering-resumed', { previousVersion: 1, version: 2 }), [
+    { label: 'Manual ordering pause', before: 'Paused', after: 'Not paused' },
+    { label: 'Ordering version', before: '1', after: '2' },
+  ]);
+});

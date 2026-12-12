@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { OrderingControl } from './ordering-control-types';
 import type { FeedbackInbox } from './feedback-types';
 import type { AuditCategory, AuditPage } from './venue-audit-types';
 import type { MenuEditorData, MenuInput } from './menu-types';
@@ -45,7 +46,7 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox'],
+  tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl'],
   endpoints: build => ({
     menuEditor: build.query<MenuEditorData, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/menu`,
@@ -57,6 +58,17 @@ export const staffApi = createApi({
         headers: { 'If-Match': `"${revision}"` },
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'Menu', id: venue }] : [],
+    }),
+    orderingControl: build.query<OrderingControl, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/ordering`,
+      providesTags: (_result, _error, venue) => [{ type: 'OrderingControl', id: venue }],
+    }),
+    updateOrderingControl: build.mutation<OrderingControl, { venue: string; paused: boolean; version: number }>({
+      query: ({ venue, paused, version }) => ({
+        url: `venues/${encodeURIComponent(venue)}/ordering`, method: 'PUT', body: { paused },
+        headers: { 'If-Match': `"${version}"` },
+      }),
+      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'OrderingControl', id: venue }] : [],
     }),
     venueSettings: build.query<VenueSettings, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/settings`,

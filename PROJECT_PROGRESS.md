@@ -11,6 +11,17 @@ Updated 12 December 2026. The planning baseline is main at eb66486. That revisio
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
 | FB-02 · Save case and notify | Ready for QA | Guest reference, venue inbox, retry and one live Resend delivery verified. | Verify the actual inbox link in a private hosted preview; no pilot release. |
 | VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access, feedback QR events and menu price changes are visible in a scoped read-only history. | Add and verify cancellation and refund history when those workflows ship. |
+| VEN-06 · Pause and resume orders | In progress | Venue-scoped Manager and Super Admin control and local service-hours evaluation are implemented; no writes to existing paid work. | Connect both checkout paths and confirm paid receipt and service during a pause. |
+
+## Ordering control verification
+
+**Management → Ordering controls** enables Managers and Super Admins to pause or resume new orders. It shows the difference between a manual pause, closed service hours and unavailable hours. Saves use a separate revision and record who changed the state; stale commands refresh the current state without overwriting it.
+
+Local lint, type check, production build and all 29 automated tests passed with a disposable MongoDB replica set. Local Chrome verified Manager pause and reload at mobile width, stale Super Admin write rejection, resuming outside service hours, and role and venue boundaries. Persisted paid orders, tickets and guest grants were unchanged in integration tests. No GitHub checks or deployed checkout were run for this local branch.
+
+Review found that stored pause/resume events were missing from Manager Audit history. The fix makes both visible under **Audit history → Ordering controls**, including the actor, transition and version.
+
+Before sign-off: connect the availability check to the guest and staff-assisted checkout entry points, test a pause with existing carts and a paid order, and confirm only new checkout is blocked and service can continue. Keep this feature In progress until that full flow is verified.
 
 ## Venue audit verification
 
