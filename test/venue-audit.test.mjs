@@ -137,6 +137,13 @@ test('pause and resume history reports the manual pause and its revision only', 
 });
 
 
+test('table audit floor fallback does not disclose a hidden label or an identifier', () => {
+  assert.deepEqual(auditChanges('table-ordering-qr-issued', {
+    tableLabel: 'Table 12', tableFloorName: 'private@example.test', tableFloorNumber: 2, floorId: 'do-not-display',
+  }), [{ label: 'Table', after: 'Table 12' }, { label: 'Floor', after: 'Floor 2 (name hidden)' }]);
+  assert.deepEqual(auditChanges('table-ordering-qr-issued', { tableFloorNumber: 1000 }), []);
+});
+
 test('settings audit counts table label changes without displaying the labels', () => {
   const before = { id: 't12', floorId: 'main', label: 'Table #12 / Patio' };
   const after = { ...before, label: 'Table #12: Patio 🪴' };
