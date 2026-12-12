@@ -47,6 +47,8 @@ Open **Management → Table ordering QR codes** as a Super Admin, select a table
 
 Local QA on Node 24 passed lint, types, production build and all 29 tests, including the MongoDB-backed issuance/rotation and access test. An isolated Chrome walkthrough decoded the downloaded QR image, opened the correct table anonymously at mobile width, and verified that replaced and retired codes show the unavailable page. The test used synthetic staff sessions and a disposable MongoDB replica set, not pilot data.
 
+Follow-up review found an old code could still be downloaded while replacement was saving. The panel now removes the old PNG and guest link as soon as replacement starts. If the result is uncertain, reload before retrying. The regression covers a lost response and verifies that only a newly confirmed code is offered after reload.
+
 Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. Final browse acceptance waits for MEN-01. No deployment or pilot release was made.
 
 ## Staff entry verification
