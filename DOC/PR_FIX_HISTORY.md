@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#23 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#24 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -27,6 +27,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#23 merged into `develo
 | [#21](https://github.com/sabeenshrestha/restauant-solution/pull/21) | `61606bb` | Testing infrastructure only. Added frontend and backend Jest tests, preserved the MongoDB regressions, and made 80% line and branch coverage required in both source groups. Local coverage was 97.06% lines and 86.93% branches for server modules, and 88.64% lines and 86.26% branches for the rest of the app. All 99 tests passed; pre-merge and post-merge Project checks passed. No application source or deployment changes. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48974454815) |
 | [#22](https://github.com/sabeenshrestha/restauant-solution/pull/22) | `3820188` | Patched Next.js to 16.5.1 and the MongoDB Node driver to 7.10.0. The production npm audit went from two critical and four high findings to zero. All 99 tests and the 80% coverage gate passed. A disposable production preview verified a real menu publish transaction, stale-write rejection, guest QR and Runner browsing and guarded price audit history. Private hosted Atlas connectivity remains to be checked before release; no deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48975268219) |
 | [#23](https://github.com/sabeenshrestha/restauant-solution/pull/23) | `0acaf7c` | QA tooling only. Resolved the package-script conflict without changing the dependency lockfile or coverage scripts. Isolated npm configuration and tightened the guest proxy to keep staff state and framework routing metadata out. Loopback QA verified guest QR pages, synthetic feedback, staff denial on the guest listener, scoped staff access and complete teardown. No tunnel, deployment or physical-phone test. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48976148119) |
+| [#24](https://github.com/sabeenshrestha/restauant-solution/pull/24) | `5cf5a5b` | FB-02 feedback inbox and notifications. Integrated the current menu, audit and coverage checks. Removed guest email collection from the form until FB-04, kept contact fields out of the inbox, and removed unused inbox data from the client cache. Chrome case reference, API venue/role isolation, replay and retry, and the default-off checks passed. Earlier isolated Resend QA delivered one synthetic retry. Hosted link and sign-in remain unverified; no public release. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48977502186) |
 
 ## Other delivery records
 
