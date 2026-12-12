@@ -158,7 +158,7 @@ If an invitation matches a previously claimed, inactive venue membership, POST r
 
 ### Venue audit history (VEN-05)
 
-GET /venues/{venueId}/audit returns up to 20 newest-first audit events to an active Manager or Super Admin of that venue. Optional category values are settings, staff and qr; omit for all implemented categories. Pass nextCursor unchanged to read the next page with the same category. The response is private and no-store. It shows the actor’s venue staff reference, safe display name where available, the role at the event time, timestamp, and allowlisted changes. It does not return raw audit objects, invite addresses, feedback recipient addresses or QR tokens. Unknown event types remain hidden until a reader is explicitly defined for them.
+GET /venues/{venueId}/audit returns up to 20 newest-first audit events to an active Manager or Super Admin of that venue. Optional category values are settings, staff, qr and menu; omit for all implemented categories. Pass nextCursor unchanged to read the next page with the same category. The response is private and no-store. It shows the actor’s venue staff reference, safe display name where available, the role at the event time, timestamp, and allowlisted changes. It does not return raw audit objects, invite addresses, feedback recipient addresses or QR tokens. The menu category shows publication revisions and item price changes in AUD, including additions and removals. Names are snapshots from publication, where safe and available; older entries without names use a numbered label. Unknown event types remain hidden until a reader is explicitly defined for them.
 
 ### Venue settings implementation (VEN-01)
 

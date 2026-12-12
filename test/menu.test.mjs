@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { publishMenu, readAssistedMenu, readGuestMenu, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
+import { readVenueAudit } from '../src/server/venue-audit.mjs';
 import { issueTableQr } from '../src/server/table-qr.mjs';
 
 const menu = {
@@ -118,13 +119,38 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
     const audits = await db.collection('auditEvents').find({ action: 'menu-published' }).sort({ 'safeChange.revision': 1 }).toArray();
     assert.equal(audits.length, 2);
     assert.equal(audits[1].roleAtAction, 'manager');
-    assert.deepEqual(audits[1].safeChange.priceChanges, [{ itemId: 'one', beforeCents: 1845, afterCents: 1950 }]);
+    assert.deepEqual(audits[1].safeChange.priceChanges, [{ itemId: 'one', itemName: 'Momo', beforeCents: 1845, afterCents: 1950 }]);
+
+    const expectedPrice = { label: 'Momo', before: '$18.45', after: '$19.50' };
+    for (const identity of [manager, admin]) {
+      const history = await readVenueAudit(db, identity, 'pilot', { category: 'menu' });
+      assert.equal(history.events.length, 2);
+      const update = history.events.find(event => event.changes[0]?.after === '2');
+      assert.equal(update.action, 'Menu published');
+      assert.equal(update.role, 'Manager');
+      assert.deepEqual(update.changes[1], expectedPrice);
+      assert.doesNotMatch(JSON.stringify(update), /momo\.png|Steamed dumplings|priceCents|itemId/);
+    }
+    for (const identity of [runner, cook, outsider, null]) {
+      await assert.rejects(readVenueAudit(db, identity, 'pilot', { category: 'menu' }), { status: 403 });
+    }
+    assert.deepEqual((await readVenueAudit(db, outsider, 'other', { category: 'menu' })).events, []);
+    assert.deepEqual((await readVenueAudit(db, manager, 'pilot', { category: 'settings' })).events, []);
+    assert.ok((await readVenueAudit(db, manager, 'pilot')).events.some(event => event.action === 'Menu published'));
 
     const nextToken = tokenFrom((await issueTableQr(db, admin, 'pilot', 't12', 1, origin)).url);
     assert.equal(await readGuestMenu(db, token, instant), null);
     assert.equal((await readGuestMenu(db, nextToken, instant)).menu.revision, 2);
     await db.collection('diningTables').updateOne({ _id: table }, { $set: { active: false } });
     assert.equal(await readGuestMenu(db, nextToken, instant), null);
+
+    await publishMenu(db, manager, 'pilot', {
+      ...changed, items: [{ ...changed.items[0], name: 'New menu name' }, ...changed.items.slice(1)],
+    }, 2);
+    const events = (await readVenueAudit(db, manager, 'pilot', { category: 'menu' })).events;
+    const atRevision = revision => events.find(event => event.changes[0]?.after === revision).changes;
+    assert.deepEqual(atRevision('3'), [{ label: 'Menu revision', before: '2', after: '3' }]);
+    assert.deepEqual(atRevision('2')[1], expectedPrice);
   } finally {
     await db.dropDatabase();
     await client.close();

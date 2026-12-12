@@ -7,9 +7,9 @@ Updated 12 December 2026. The planning baseline is main at eb66486. That revisio
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 | VEN-03 · Table ordering QR | Ready for QA | Super Admin can issue and replace a downloadable QR; guests see only the venue, floor and table. Replaced and retired codes stop working. | Verify on a physical phone in a deployed test venue; verify menu browsing after MEN-01. |
-| MEN-01 · Publish the menu | Ready for QA | Managers and Super Admins publish categories, photos, prices, dietary and allergen labels, and venue-local time windows. Guests and assisting staff can browse the same published menu. | Deployed test venue walkthrough and PR checks; no pilot release. |
+| MEN-01 · Publish the menu | Ready for QA | Managers and Super Admins publish categories, photos, prices, dietary and allergen labels, and venue-local time windows. Guests and assisting staff can browse the same published menu. | Deployed test venue walkthrough; no pilot release. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
-| VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access and feedback QR events are visible in a scoped read-only history. | Add and verify price, cancellation and refund history when those workflows ship. |
+| VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access, feedback QR events and menu price changes are visible in a scoped read-only history. | Add and verify cancellation and refund history when those workflows ship. |
 
 ## Venue audit verification
 
@@ -60,7 +60,9 @@ Under **Management → Publish menu**, add category names and dishes with AUD pr
 
 Local lint, TypeScript, the production build and all 32 tests passed (including the disposable MongoDB replica-set tests). The publication tests cover invalid input, weekly windows including overnight and daylight saving, concurrent and stale revisions, venue boundaries, price audit history, and rotated and retired QR rejection. Isolated Chrome QA against the production build confirmed Manager publishing, anonymous browsing at 390 px with a loaded photo and no referrer, Runner browsing, a hidden out-of-window category, role restrictions, stale drafts preserved until reload and rotated QR rejection. Chrome used synthetic staff identities and a disposable database.
 
-Before sign-off: run GitHub checks on the PR, then use a Manager in a deployed test venue to publish a small sample menu. Scan the actual QR from a phone, confirm the table and menu with no sign-in, and verify the scheduled category and photos. This covers the remaining deployed acceptance for both MEN-01 and VEN-03. No deployment or pilot release was made.
+Menu publications now show the publisher, historical role and before/after AUD prices under **Management → Audit history → Menu and prices**. Regression coverage exercises actual publish-to-audit reads, older labels, unchanged prices, and role/venue restrictions.
+
+Before sign-off: use a Manager in a deployed test venue to publish a small sample menu. Scan the actual QR from a phone, confirm the table and menu with no sign-in, and verify the scheduled category and photos. This covers the remaining deployed acceptance for both MEN-01 and VEN-03. No deployment or pilot release was made.
 
 ## Staff entry verification
 

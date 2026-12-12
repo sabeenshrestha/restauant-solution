@@ -156,11 +156,12 @@ export async function publishMenu(db, identity, venuePublicId, input, expectedRe
         await db.collection('menus').insertOne({ ...key(venue), ...body, revision, createdAt: now, updatedAt: now },
           { session });
       }
-      const before = new Map(existing?.items.map(item => [item.id, item.priceCents]));
-      const after = new Map(body.items.map(item => [item.id, item.priceCents]));
+      const before = new Map(existing?.items.map(item => [item.id, item]));
+      const after = new Map(body.items.map(item => [item.id, item]));
       const priceChanges = [...new Set([...before.keys(), ...after.keys()])]
-        .filter(id => before.get(id) !== after.get(id))
-        .map(id => ({ itemId: id, beforeCents: before.get(id) ?? null, afterCents: after.get(id) ?? null }));
+        .filter(id => before.get(id)?.priceCents !== after.get(id)?.priceCents)
+        .map(id => ({ itemId: id, itemName: (after.get(id) ?? before.get(id)).name,
+          beforeCents: before.get(id)?.priceCents ?? null, afterCents: after.get(id)?.priceCents ?? null }));
       await db.collection('auditEvents').insertOne({
         venueId: venue._id, actorId: grant.staffId, roleAtAction: grant.role,
         resourceType: 'menu', resourceId: venue._id, action: 'menu-published', at: now,

@@ -99,3 +99,26 @@ test('audit is read-only, paginates tied timestamps, and restricts roles, venues
     await client.close();
   }
 });
+
+test('menu audit shows historical price changes without exposing arbitrary fields', () => {
+  assert.deepEqual(auditChanges('menu-published', {
+    previousRevision: 3, revision: 4,
+    priceChanges: [
+      { itemName: 'Vegetable momo', beforeCents: 1845, afterCents: 1950, photoUrl: 'https://private.example.test' },
+      { itemName: 'Side salad', beforeCents: null, afterCents: 0 },
+      { itemName: 'Old special', beforeCents: 750, afterCents: null },
+      { itemId: 'legacy', beforeCents: 0, afterCents: 1250 },
+      { itemName: 'private@example.test', beforeCents: 300, afterCents: 400 },
+      { itemName: 'Unchanged', beforeCents: 400, afterCents: 400 },
+      { itemName: 'Bad data', beforeCents: -1, afterCents: 10 },
+      { itemName: 'Missing data', afterCents: 100 },
+    ],
+  }), [
+    { label: 'Menu revision', before: '3', after: '4' },
+    { label: 'Vegetable momo', before: '$18.45', after: '$19.50' },
+    { label: 'Side salad', before: 'Not on menu', after: '$0.00' },
+    { label: 'Old special', before: '$7.50', after: 'Removed from menu' },
+    { label: 'Menu item 4', before: '$0.00', after: '$12.50' },
+    { label: 'Menu item 5', before: '$3.00', after: '$4.00' },
+  ]);
+});

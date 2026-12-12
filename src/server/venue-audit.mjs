@@ -11,9 +11,10 @@ const actions = new Map([
   ['invitation-closed-on-reactivation', { category: 'staff', resource: 'membership', title: 'Invitation closed on reactivation' }],
   ['duplicate-invitation-closed', { category: 'staff', resource: 'membership', title: 'Duplicate invitation closed' }],
   ['invitation-accepted', { category: 'staff', resource: 'membership', title: 'Invitation accepted' }],
+  ['menu-published', { category: 'menu', resource: 'menu', title: 'Menu published' }],
   ['feedback-qr-issued', { category: 'qr', resource: 'venue', title: 'Feedback QR issued or replaced' }],
 ]);
-const categories = ['settings', 'staff', 'qr'];
+const categories = new Set([...actions.values()].map(spec => spec.category));
 const pageSize = 20;
 const ref = value => value?._bsontype === 'ObjectId' ? value.toHexString() : '';
 const snapshotFields = ['name', 'timeZone', 'serviceHours.day', 'serviceHours.opensAt', 'serviceHours.closesAt',
@@ -21,6 +22,8 @@ const snapshotFields = ['name', 'timeZone', 'serviceHours.day', 'serviceHours.op
   'stations.type', 'role', 'active', 'pending'];
 const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourceType: 1, resourceId: 1,
   'safeChange.feedbackRecipientChanged': 1, 'safeChange.previousVersion': 1, 'safeChange.version': 1, 'safeChange.role': 1,
+  'safeChange.previousRevision': 1, 'safeChange.revision': 1, 'safeChange.priceChanges.itemName': 1,
+  'safeChange.priceChanges.beforeCents': 1, 'safeChange.priceChanges.afterCents': 1,
   ...Object.fromEntries(['before', 'after'].flatMap(side =>
     snapshotFields.map(field => [`safeChange.${side}.${field}`, 1]))),
 };
@@ -53,6 +56,23 @@ const change = (collection, label, before, after) => {
   if (before !== after && (before !== '' || after !== '')) collection.push({ label, before: before || 'Not recorded', after: after || 'Not recorded' });
 };
 const integer = value => validInt(value) ? String(value) : '';
+const aud = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
+const validPrice = value => value === null || (validInt(value) && value <= 10000000);
+
+function menuChanges(details, safe) {
+  change(details, 'Menu revision', integer(safe?.previousRevision), integer(safe?.revision));
+  if (!Array.isArray(safe?.priceChanges)) return;
+  // A publish can replace all 150 old items with 150 new ones.
+  for (const [index, row] of safe.priceChanges.slice(0, 300).entries()) {
+    const before = row?.beforeCents, after = row?.afterCents;
+    if (!validPrice(before) || !validPrice(after) || before === after) continue;
+    details.push({
+      label: visibleName(row?.itemName) || `Menu item ${index + 1}`,
+      before: before === null ? 'Not on menu' : aud.format(before / 100),
+      after: after === null ? 'Removed from menu' : aud.format(after / 100),
+    });
+  }
+}
 
 function hours(value) {
   if (!Array.isArray(value) || value.length > 28) return '';
@@ -106,6 +126,8 @@ export function auditChanges(action, safe) {
     layoutChange(details, 'Stations', before?.stations, after?.stations, 'name');
     if (safe?.feedbackRecipientChanged === true)
       details.push({ label: 'Feedback recipient', after: 'Changed (address hidden)' });
+  } else if (action === 'menu-published') {
+    menuChanges(details, safe);
   } else if (action === 'feedback-qr-issued') {
     change(details, 'QR version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'membership-updated') {
@@ -156,7 +178,7 @@ function staffLabel(member, identities) {
 /** @param {{ category?: string, cursor?: string | null }} [options] */
 export async function readVenueAudit(db, identity, publicId, options = {}) {
   const { category = '', cursor } = options;
-  if (category !== '' && !categories.includes(category)) throw new VenueAuditError(400, 'Unknown audit category.');
+  if (category !== '' && !categories.has(category)) throw new VenueAuditError(400, 'Unknown audit category.');
   const page = cursorFilter(cursor);
   return run(db, async session => {
     const venue = await auditVenue(db, identity, publicId, session);
