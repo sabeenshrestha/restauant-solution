@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#25 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#26 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -29,6 +29,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#25 merged into `develo
 | [#23](https://github.com/sabeenshrestha/restauant-solution/pull/23) | `0acaf7c` | QA tooling only. Resolved the package-script conflict without changing the dependency lockfile or coverage scripts. Isolated npm configuration and tightened the guest proxy to keep staff state and framework routing metadata out. Loopback QA verified guest QR pages, synthetic feedback, staff denial on the guest listener, scoped staff access and complete teardown. No tunnel, deployment or physical-phone test. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48976148119) |
 | [#24](https://github.com/sabeenshrestha/restauant-solution/pull/24) | `5cf5a5b` | FB-02 feedback inbox and notifications. Integrated the current menu, audit and coverage checks. Removed guest email collection from the form until FB-04, kept contact fields out of the inbox, and removed unused inbox data from the client cache. Chrome case reference, API venue/role isolation, replay and retry, and the default-off checks passed. Earlier isolated Resend QA delivered one synthetic retry. Hosted link and sign-in remain unverified; no public release. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48977502186) |
 | [#25](https://github.com/sabeenshrestha/restauant-solution/pull/25) | `2e5fae2` | VEN-06 ordering control. Fixed stored pause/resume actions missing from Manager Audit history by showing both in the Ordering controls filter with actor, transition and version. All 116 tests and coverage passed. Post-merge synthetic QA verified pause persistence, stale-write rejection, closed hours after resuming, venue/role boundaries and unchanged paid orders, tickets and receipt grants. Guest and assisted checkout enforcement remains open; no deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48979066497) |
+| [#26](https://github.com/sabeenshrestha/restauant-solution/pull/26) | `9c7942e` | RUN-01 runner assignment and handover controls. Resolved integration conflicts and exposed recorded assignment, handover and clear events to venue managers without returning target runner IDs. All 128 tests and coverage passed; a post-merge two-runner walkthrough checked all assignment states, stale writes, role/venue boundaries and audit details. Live queue and delivery enforcement are not signed off; no deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48979714222) |
 
 ## Other delivery records
 

@@ -20,6 +20,8 @@ Updated 12 December 2026. The planning baseline is main at eb66486. That revisio
 
 Local lint, TypeScript, the production build and all 32 tests passed, including the disposable MongoDB authorization, handover, retirement and staff-reactivation cases. Production-mode Chrome at phone width verified Manager assignment, both Runner views, a rejected stale edit, Super Admin handover, clear, audit and role restrictions. No push or deployment. The integration review found that stored assignment changes were missing from Manager Audit history. The fix adds the Runner assignments filter with the table, action and version without showing runner identifiers. Sign-off still requires a live ticket queue and server-side delivery enforcement.
 
+[PR #26](https://github.com/sabeenshrestha/restauant-solution/pull/26) merged into `develop` at `9c7942e`. The reviewed head `8e3088f` passed all 128 tests and the coverage gate. The exact merged production preview passed assignment, handover, clearing, runner status, and scoped audit checks. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48979714222) passed. No deployment.
+
 ## Ordering control verification
 
 **Management → Ordering controls** enables Managers and Super Admins to pause or resume new orders. It shows the difference between a manual pause, closed service hours and unavailable hours. Saves use a separate revision and record who changed the state; stale commands refresh the current state without overwriting it.
