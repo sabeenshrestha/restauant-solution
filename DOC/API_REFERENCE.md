@@ -158,7 +158,7 @@ If an invitation matches a previously claimed, inactive venue membership, POST r
 
 ### Venue audit history (VEN-05)
 
-GET /venues/{venueId}/audit returns up to 20 newest-first audit events to an active Manager or Super Admin of that venue. Optional category values are settings, staff, qr, menu and ordering; omit for all implemented categories. Pass nextCursor unchanged to read the next page with the same category. The response is private and no-store. It shows the actor’s venue staff reference, safe display name where available, the role at the event time, timestamp, and allowlisted changes. It does not return raw audit objects, invite addresses, feedback recipient addresses or QR tokens. The menu category shows publication revisions and item price changes in AUD, including additions and removals. Names are snapshots from publication, where safe and available; older entries without names use a numbered label. The ordering category shows manual pauses and resumes with their version changes. Resume only lifts the manual pause; it does not imply the venue is inside service hours. Unknown event types remain hidden until a reader is explicitly defined for them.
+GET /venues/{venueId}/audit returns up to 20 newest-first audit events to an active Manager or Super Admin of that venue. Optional category values are settings, staff, qr, menu, ordering and assignments; omit for all implemented categories. Pass nextCursor unchanged to read the next page with the same category. The response is private and no-store. It shows the actor’s venue staff reference, safe display name where available, the role at the event time, timestamp, and allowlisted changes. It does not return raw audit objects, invite addresses, feedback recipient addresses or QR tokens. The menu category shows publication revisions and item price changes in AUD, including additions and removals. Names are snapshots from publication, where safe and available; older entries without names use a numbered label. The ordering category shows manual pauses and resumes with their version changes. Resume only lifts the manual pause; it does not imply the venue is inside service hours. The assignments category shows assignment, handover and clearing events with the table label and version where available; it never exposes the previous or new runner’s identifier. Unknown event types remain hidden until a reader is explicitly defined for them.
 
 ### Ordering control implementation (VEN-06)
 
@@ -190,6 +190,12 @@ Staff invitations create an inactive, pending venue entry. Share the staff sign-
 | `GET /venues/{venueId}/requests` | `readFloorRequests` | authorised venue staff | 200 | — | RUN-04 |
 | `PATCH /venues/{venueId}/requests/{requestId}` | `advanceFloorRequest` | authorised venue staff | 200 | — | RUN-04 |
 | `POST /venues/{venueId}/service/conflicts/import` | `importOfflineReport` | manager or super admin | 200 | Yes | KIT-04, KIT-05 |
+
+### Runner table assignments (RUN-01)
+
+GET /venues/{venueId}/tables/assignments returns active tables and their assignment revisions for the current venue. Managers and Super Admins also receive selectable active runners and their membership revisions. Runner responses contain only the table status (mine, assigned or unassigned), not the other runner’s identity.
+
+PUT /venues/{venueId}/tables/{tableId}/assignment takes a same-origin Manager or Super Admin session and a quoted assignment revision in If-Match. Submit runnerId and runnerVersion from the current roster to assign or hand over, or send both as null to clear. Stale table edits and stale runner membership selections return 409. This updates table ownership only; it does not transfer orders or mark dishes served.
 
 ### Feedback
 

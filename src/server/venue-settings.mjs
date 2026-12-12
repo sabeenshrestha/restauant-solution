@@ -231,7 +231,9 @@ export async function saveVenueSettings(db, identity, venuePublicId, input, expe
     for (const row of existing) {
       if (row.active !== false && !targetIds.has(tableId(row))) changes.push({ updateOne: {
         filter: { _id: row._id, venueId },
-        update: { $set: { active: false, updatedAt: now }, $inc: { version: 1 } },
+        update: { $set: { active: false, updatedAt: now, assignmentUpdatedAt: now },
+          $inc: { version: 1, assignmentVersion: 1 },
+          $unset: { assignedRunnerId: '', assignedRunnerMembershipId: '', assignedRunnerMembershipVersion: '' } },
       } });
     }
     if (changes.length) await db.collection('diningTables').bulkWrite(changes, { session });

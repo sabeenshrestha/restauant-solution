@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { OrderingControl } from './ordering-control-types';
 import type { FeedbackInbox } from './feedback-types';
 import type { AuditCategory, AuditPage } from './venue-audit-types';
@@ -46,7 +47,7 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl'],
+  tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl', 'RunnerAssignments'],
   endpoints: build => ({
     menuEditor: build.query<MenuEditorData, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/menu`,
@@ -80,6 +81,18 @@ export const staffApi = createApi({
         headers: { 'If-Match': `"${version}"` },
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
+    }),
+    runnerAssignments: build.query<VenueAssignments, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/tables/assignments`,
+      providesTags: (_result, _error, venue) => [{ type: 'RunnerAssignments', id: venue }],
+    }),
+    assignRunner: build.mutation<{ version: number }, { venue: string; table: string; version: number; body: AssignmentInput }>({
+      query: ({ venue, table, version, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/tables/${encodeURIComponent(table)}/assignment`,
+        method: 'PUT', body, headers: { 'If-Match': `"${version}"` },
+      }),
+      invalidatesTags: (_result, error, { venue }) =>
+        !error || error.status === 409 ? [{ type: 'RunnerAssignments', id: venue }] : [],
     }),
     feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string }>({
       query: ({ venue, reference }) => ({

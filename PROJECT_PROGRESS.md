@@ -12,6 +12,13 @@ Updated 12 December 2026. The planning baseline is main at eb66486. That revisio
 | FB-02 · Save case and notify | Ready for QA | Guest reference, venue inbox, retry and one live Resend delivery verified. | Verify the actual inbox link in a private hosted preview; no pilot release. |
 | VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access, feedback QR events and menu price changes are visible in a scoped read-only history. | Add and verify cancellation and refund history when those workflows ship. |
 | VEN-06 · Pause and resume orders | In progress | Venue-scoped Manager and Super Admin control and local service-hours evaluation are implemented; no writes to existing paid work. | Connect both checkout paths and confirm paid receipt and service during a pause. |
+| RUN-01 · Assign or hand over a table | In progress | Managers assign, reassign or clear tables. Runner views show current ownership. | Verify outstanding dishes and enforce assignment on the live delivery write. |
+
+## Runner assignment verification
+
+**Management → Table assignments** supports venue-scoped assignments with stale-edit checks and audit records. The Deliveries workspace shows the runner their tables, tables assigned to another runner, and unassigned tables. A retired table or an invalidated runner membership does not silently recover an obsolete assignment.
+
+Local lint, TypeScript, the production build and all 32 tests passed, including the disposable MongoDB authorization, handover, retirement and staff-reactivation cases. Production-mode Chrome at phone width verified Manager assignment, both Runner views, a rejected stale edit, Super Admin handover, clear, audit and role restrictions. No push or deployment. The integration review found that stored assignment changes were missing from Manager Audit history. The fix adds the Runner assignments filter with the table, action and version without showing runner identifiers. Sign-off still requires a live ticket queue and server-side delivery enforcement.
 
 ## Ordering control verification
 

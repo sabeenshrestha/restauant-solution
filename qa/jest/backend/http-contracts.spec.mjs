@@ -7,6 +7,7 @@ import * as qr from '../../../src/server/table-qr.mjs';
 import * as feedback from '../../../src/server/feedback.mjs';
 import * as audit from '../../../src/server/venue-audit.mjs';
 import * as inbox from '../../../src/server/feedback-inbox.mjs';
+import * as assignments from '../../../src/server/runner-assignments.mjs';
 import { readIdentity } from '../../../src/server/staff-session.mjs';
 import { staffDatabase } from '../../../src/server/staff-db.mjs';
 import { GET as listStaff, POST as inviteStaff } from '../../../src/app/api/v1/venues/[venueId]/members/route';
@@ -16,6 +17,8 @@ import { GET as getSettings, PUT as changeSettings } from '../../../src/app/api/
 import { GET as getMenu, PUT as publishMenu } from '../../../src/app/api/v1/venues/[venueId]/menu/route';
 import { GET as getInbox } from '../../../src/app/api/v1/venues/[venueId]/feedback/route';
 import { POST as retryNotification } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/notification-retries/route';
+import { GET as getAssignments } from '../../../src/app/api/v1/venues/[venueId]/tables/assignments/route';
+import { PUT as saveAssignment } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/assignment/route';
 import { GET as getAudit } from '../../../src/app/api/v1/venues/[venueId]/audit/route';
 import { POST as issueTableQr } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/qr/route';
 import { POST as issueFeedbackQr } from '../../../src/app/api/v1/venues/[venueId]/feedback-qr/route';
@@ -60,6 +63,10 @@ jest.mock('../../../src/server/feedback-inbox.mjs', () => ({
   readFeedbackInbox: jest.fn(), retryFeedbackNotification: jest.fn(),
 }));
 
+jest.mock('../../../src/server/runner-assignments.mjs', () => ({
+  RunnerAssignmentError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
+  readRunnerAssignments: jest.fn(), updateRunnerAssignment: jest.fn(),
+}));
 const identity = { subject: 'test-manager' }, db = {};
 const origin = 'https://bistro.example.test';
 const context = (extra = {}) => ({ params: Promise.resolve({ venueId: 'bistro', staffId: 'staff-1',
@@ -91,9 +98,9 @@ afterEach(() => {
   else process.env.STAFF_APP_URL = originalOrigin;
 });
 
-const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox];
+const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox, getAssignments];
 const writers = [[inviteStaff, 'POST'], [updateStaff, 'PATCH'], [changeSettings, 'PUT'], [publishMenu, 'PUT'],
-  [issueTableQr, 'POST'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST']];
+  [issueTableQr, 'POST'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST'], [saveAssignment, 'PUT']];
 
 test.each([...reads.map(handler => [handler, 'GET']), ...writers])('%p denies unsigned requests', async (handler, verb) => {
   cookies.mockResolvedValue({ get: () => undefined });
@@ -220,4 +227,20 @@ test('feedback inbox uses scoped reads and retries the same reference without ec
   const queued=await response(retryNotification,request('POST',{'Idempotency-Key':'synthetic-retry'}),202);
   expect(await queued.json()).toEqual({accepted:true});
   expect(inbox.retryFeedbackNotification).toHaveBeenCalledWith(db,identity,'bistro',reference,'synthetic-retry');
+});
+
+
+test('runner assignment API forwards scoped reads and a versioned same-origin update', async () => {
+  assignments.readRunnerAssignments.mockResolvedValue({tables:[]});
+  await response(getAssignments,request(),200);
+  expect(assignments.readRunnerAssignments).toHaveBeenCalledWith(db,identity,'bistro');
+  await response(saveAssignment,request('PUT',{'Content-Type':'text/plain'},'{}'),400);
+  await response(saveAssignment,request('PUT',{'If-Match':'invalid'},'{}'),400);
+  await response(saveAssignment,request('PUT'),400);
+  await response(saveAssignment,request('PUT',{},'not json'),400);
+  await response(saveAssignment,request('PUT',{},JSON.stringify('x'.repeat(1024))),413);
+  assignments.updateRunnerAssignment.mockResolvedValueOnce({version:3});
+  const changed=await response(saveAssignment,request('PUT',{},'{"runnerId":null,"runnerVersion":null}'),200);
+  expect(await changed.json()).toEqual({version:3});
+  expect(assignments.updateRunnerAssignment).toHaveBeenCalledWith(db,identity,'bistro','table-12',{runnerId:null,runnerVersion:null},2);
 });

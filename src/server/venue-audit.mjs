@@ -14,6 +14,7 @@ const actions = new Map([
   ['duplicate-invitation-closed', { category: 'staff', resource: 'membership', title: 'Duplicate invitation closed' }],
   ['invitation-accepted', { category: 'staff', resource: 'membership', title: 'Invitation accepted' }],
   ['menu-published', { category: 'menu', resource: 'menu', title: 'Menu published' }],
+  ['runner-assignment-changed', { category: 'assignments', resource: 'table', title: 'Runner assignment changed' }],
   ['feedback-qr-issued', { category: 'qr', resource: 'venue', title: 'Feedback QR issued or replaced' }],
 ]);
 const categories = new Set([...actions.values()].map(spec => spec.category));
@@ -23,6 +24,7 @@ const snapshotFields = ['name', 'timeZone', 'serviceHours.day', 'serviceHours.op
   'floors.id', 'floors.name', 'tables.id', 'tables.label', 'tables.floorId', 'stations.id', 'stations.name',
   'stations.type', 'role', 'active', 'pending'];
 const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourceType: 1, resourceId: 1,
+  'safeChange.assignmentChange': 1, 'safeChange.tableLabel': 1,
   'safeChange.feedbackRecipientChanged': 1, 'safeChange.previousVersion': 1, 'safeChange.version': 1, 'safeChange.role': 1,
   'safeChange.previousRevision': 1, 'safeChange.revision': 1, 'safeChange.priceChanges.itemName': 1,
   'safeChange.priceChanges.beforeCents': 1, 'safeChange.priceChanges.afterCents': 1,
@@ -133,6 +135,13 @@ export function auditChanges(action, safe) {
     const paused = action === 'ordering-paused';
     change(details, 'Manual ordering pause', paused ? 'Not paused' : 'Paused', paused ? 'Paused' : 'Not paused');
     change(details, 'Ordering version', integer(safe?.previousVersion), integer(safe?.version));
+  } else if (action === 'runner-assignment-changed') {
+    const table = visibleName(safe?.tableLabel);
+    if (table) details.push({ label: 'Table', after: table });
+    const assignmentChanges = new Map([['assigned', 'Assigned'], ['handed-over', 'Handed over'], ['cleared', 'Cleared']]);
+    const update = assignmentChanges.get(safe?.assignmentChange);
+    if (update) details.push({ label: 'Assignment', after: update });
+    change(details, 'Assignment version', integer(safe?.previousVersion), integer(safe?.version));
   } else if (action === 'menu-published') {
     menuChanges(details, safe);
   } else if (action === 'feedback-qr-issued') {

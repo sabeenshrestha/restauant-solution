@@ -64,6 +64,7 @@ jest.mock('../../../src/server/venue-audit.mjs', () => ({
   assertVenueAuditAccess: jest.fn(), VenueAuditError: class extends Error { constructor(status) { super(); this.status = status; } },
 }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/audit/venue-audit-panel', () => ({ VenueAuditPanel: () => null }));
+jest.mock('../../../src/app/staff/venues/[venue]/runner-assignment-panel', () => ({ RunnerAssignmentPanel: () => <p>Runner assignments</p> }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/menu/menu-editor', () => ({ MenuEditor: () => null }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/table-qr/table-qr-panel', () => () => null);
 jest.mock('../../../src/app/staff/venues/[venue]/management/feedback-qr/feedback-qr-panel', () => ({ FeedbackQrPanel: () => null }));
@@ -145,7 +146,7 @@ test('workspaces show only the destinations and management options appropriate t
   expect(screen.queryByText(/Table 12/)).not.toBeInTheDocument();
   readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, floors:[], role:'runner' });
   v.rerender(await Workspace(ctx({ workspace:'runner' })));
-  expect(screen.getByText('No tables configured.')).toBeVisible();
+  expect(screen.getByText('Runner assignments')).toBeVisible();
   expect(screen.getByRole('link',{name:'Browse published menu'})).toBeVisible();
   expect(screen.queryByRole('navigation',{name:'Venue management'})).not.toBeInTheDocument();
 });

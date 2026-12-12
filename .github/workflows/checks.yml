@@ -84,3 +84,8 @@ jobs:
             code=$(curl --silent --request "$method" --output "$RUNNER_TEMP/ordering.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/ordering)
             test "$code" = 401
           done
+
+          code=$(curl --silent --output "$RUNNER_TEMP/runner-assignments.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/tables/assignments)
+          test "$code" = 401
+          code=$(curl --silent --request PUT --output "$RUNNER_TEMP/write-assignment.json" --write-out '%{http_code}' http://127.0.0.1:3000/api/v1/venues/pilot/tables/t12/assignment)
+          test "$code" = 401

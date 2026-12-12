@@ -69,6 +69,10 @@ The venue ObjectId is both the catalogue _id and its venueId, so the existing pr
 
 orderingPaused defaults to false and orderingPauseVersion defaults to 0. Ordering controls update those fields independently of settingsVersion. A state change checks the active membership and venue, updates the flag and writes an actor-attributed audit event atomically. The venue-scoped audit view shows pauses and resumes with their versions without projecting the raw status snapshots. No migration is required. The derived availability combines the manual flag with weekly service windows in the venue time zone, with absent or invalid hours treated as closed. Paid orders, ticket state and receipt grants are not mutated. Checkout should evaluate the same rule against current venue state inside order admission and protect against concurrent pause and settings changes; do not use the management screen’s cached state to admit orders.
 
+### Runner table assignments (RUN-01)
+
+A table stores one assignedRunnerId, the runner’s venue membership ID and its version, and an independent assignmentVersion. Mutations lock the actor and target membership and update the table and assignment audit event atomically. Renaming a table preserves ownership; retiring it clears ownership and advances the revision so a later reactivation cannot restore an old assignment. If the stored membership is no longer an active Runner at its recorded version, the table is effectively unassigned; Managers can clear or reassign it, and reactivating a runner does not automatically revive the assignment. The audit view shows a safe table label, change kind and version but not the target runner IDs. Delivery writes must later recheck this rule in the same transaction as their ticket changes.
+
 ## Index plan
 
 Create indexes using a reviewed deployment migration. Check existing records for duplicates before adding a unique index. Verify query plans against pilot-sized data before adding further indexes.
