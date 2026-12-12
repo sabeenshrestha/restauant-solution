@@ -24,6 +24,8 @@ Local lint, TypeScript, the production build and all 32 tests passed, including 
 
 [PR #27](https://github.com/sabeenshrestha/restauant-solution/pull/27) fixed unchanged membership saves. The regression reproduced the loss of effective assignment before the fix and passed after. The merged build verified unchanged saves, deactivation and reactivation with test users; [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48981160514) passed. The [PR #29](https://github.com/sabeenshrestha/restauant-solution/pull/29) repair script can restore assignments when every missing membership revision is documented as an unchanged active Runner save. Deactivations, role changes and incomplete histories still require a manager decision. See README for preview and apply commands. No deployment.
 
+[PR #33](https://github.com/sabeenshrestha/restauant-solution/pull/33) merged at `44280e1`. Runner assignment saves and applied recovery now share a transaction with the active venue check. Synthetic MongoDB confirmed that an inactive venue rejects changes without altering assignments or audit history. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48985833019) passed. No deployment.
+
 ## Ordering control verification
 
 **Management → Ordering controls** enables Managers and Super Admins to pause or resume new orders. It shows the difference between a manual pause, closed service hours and unavailable hours. Saves use a separate revision and record who changed the state; stale commands refresh the current state without overwriting it.
