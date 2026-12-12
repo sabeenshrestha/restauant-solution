@@ -50,6 +50,8 @@ Local lint, TypeScript, the production build and all 32 tests passed, including 
 
 [PR #35](https://github.com/sabeenshrestha/restauant-solution/pull/35) merged at `5848f53`. Audit History counts edits to table labels with punctuation and emoji without exposing the labels. Both targeted regressions and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48987151879) passed. No deployment.
 
+[PR #36](https://github.com/sabeenshrestha/restauant-solution/pull/36) merged at `dd228ac`. New table QR and Runner assignment audit events record the floor at the time so tables with the same name can be distinguished. No floor is inferred for older events. Both targeted regressions and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48987714918) passed. No deployment.
+
 ## Feedback inbox verification
 
 The guest receives a stable case reference. Under **Management → Feedback inbox**, venue Managers and Super Admins can find cases, check notification status, and retry an eligible failure. Email sends only a reference and restricted link. FB-03 owns assignment and resolution; FB-04 owns guest contact access and erasure. Public feedback and the email worker remain off by default.

@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#35 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#36 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -39,6 +39,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#35 merged into `develo
 | [#33](https://github.com/sabeenshrestha/restauant-solution/pull/33) | `44280e1` | Serialized Runner assignment saves and applied recovery with the active venue document. Synthetic MongoDB verified inactive-venue denial, unchanged assignments and audit records, and no writes for no-op saves. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48985833019) |
 | [#34](https://github.com/sabeenshrestha/restauant-solution/pull/34) | `bd70aee` | Serialized table QR issuance and replacement with the active venue document. Synthetic MongoDB checks verified that inactive venues cannot change codes and that rejected changes leave the stored QR and audit history intact. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48986699752) |
 | [#35](https://github.com/sabeenshrestha/restauant-solution/pull/35) | `5848f53` | Fixed valid table names with symbols being omitted from Audit History edit counts. Comparison happens before display redaction; summaries still show counts without exposing labels. Both the formatter and MongoDB regressions failed before the fix and passed after. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48987151879) |
+| [#36](https://github.com/sabeenshrestha/restauant-solution/pull/36) | `dd228ac` | Fixed QR and Runner assignment audit events being ambiguous for same-name tables on different floors. New events record the floor at the time, without exposing internal IDs; older events are not relabeled. Both MongoDB regressions failed before the fix and passed after. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48987714918) |
 
 ## Other delivery records
 
