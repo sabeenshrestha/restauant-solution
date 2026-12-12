@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers all 16 PRs merged into `develop` through PR #16. The merge SHA and successful **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers all 18 PRs merged into `develop` through PR #18. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -20,6 +20,8 @@ Backfilled 11 December 2026. This ledger covers all 16 PRs merged into `develop`
 | [#14](https://github.com/sabeenshrestha/restauant-solution/pull/14) | `5de1e55` | Kept old-invitation repairs committed even when a returning/replacement decision returned 409, so the same prompt could proceed. Bound in-flight decisions to the submitted email and role and cleared the prior decision when editing the next address. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48699962906) |
 | [#15](https://github.com/sabeenshrestha/restauant-solution/pull/15) | `6e19d2c` | VEN-01 baseline: validated split/overnight hours and references, retired tables without losing identity, kept venue settings private to authorised roles, and rejected stale saves. Fixed Manager rendering so it uses fetched data, removed a stale duplicate venue name, and preserved unsaved Super Admin drafts. Actual tab-return fetching still needed PR #16. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48705898413) |
 | [#16](https://github.com/sabeenshrestha/restauant-solution/pull/16) | `7729866` | Triggered Manager refetch on tab visibility/focus, with a visible-only fallback. The route uses explicit asynchronous parameter types, removing the VS Code error. Live Auth0 tab-return QA passed after the fix, and all 27 tests passed locally. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48709228038) |
+| [#17](https://github.com/sabeenshrestha/restauant-solution/pull/17) | `b37bb57` | FB-01 feedback QR and anonymous intake, disabled by default. Fixed the revoked PNG remaining downloadable after a lost replacement response: hide the old PNG immediately and require a reload before retrying. Regression passed and connected Chrome verified new and replaced codes, anonymous submission and interrupted replacement recovery. On 11 December 2026, the venue owner scanned the QR with a physical phone and the test submission was verified in the temporary deployment. FB-01 signed off; no pilot release. | [Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48725154216) |
+| [#18](https://github.com/sabeenshrestha/restauant-solution/pull/18) | `bc5fb15` | VEN-05 read-only audit history for venue settings, staff access and feedback QR actions. Typed the optional page cursor after the production build caught its inferred type. Chrome and MongoDB QA covered stable paging, historical roles, venue isolation, permission revocation and removal of private fields. Price, cancellation and refund history remains open; no deployment. | [Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48730556310) |
 
 ## Other delivery records
 

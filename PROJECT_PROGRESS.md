@@ -7,6 +7,27 @@ Updated 11 December 2026. The planning baseline is main at eb66486. That revisio
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 | VEN-03 · Table ordering QR | Ready for QA | Super Admin can issue and replace a downloadable QR; guests see only the venue, floor and table. Replaced and retired codes stop working. | Verify on a physical phone in a deployed test venue; verify menu browsing after MEN-01. |
+| FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
+| VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access and feedback QR events are visible in a scoped read-only history. | Add and verify price, cancellation and refund history when those workflows ship. |
+
+## Venue audit verification
+
+**Management → Audit history** lists the current venue’s settings, staff access and feedback QR events. Managers and Super Admins can filter by type and page through events. The view uses the recorded event role and a venue-scoped staff reference; it hides addresses, raw audit fields and QR codes. Apply the audit index migration to a test database before deployment.
+
+Local lint, TypeScript, the production build and all 32 tests passed, including the disposable MongoDB replica-set test for chronology with tied timestamps, role denial, venue isolation, read-only behavior and field allowlisting. Production-mode Chrome at phone width verified the settings and staff summaries, recorded actor and role, QR filter, paging and clearing the view after membership revocation. The test used synthetic identities. [PR #18](https://github.com/sabeenshrestha/restauant-solution/pull/18) merged to develop at bc5fb15 after GitHub Project checks passed. No deployment. Full acceptance remains open for price, cancellation and refund records.
+
+
+## Feedback QR verification
+
+The FB-01 branch starts from develop independently of the local VEN-03 and MEN-01 branches. Lint, TypeScript, the production build and all 29 tests passed, including the disposable MongoDB tests. Isolated production-mode Chrome decoded the generated PNG and opened the mobile guest form. Checks passed for anonymous and optional contact submissions, manager/runner/cross-venue denial of QR issuance, replay after a lost success response without a duplicate case, and old-code rejection after replacement. No emails were sent.
+
+Follow-up review on 92d2689 found that a successful QR replacement with a lost response left the revoked PNG downloadable. The fix removes the old PNG as soon as replacement starts and requires a full reload before another attempt when the result is uncertain. A component regression test and local Chrome verified the lost-response case and recovery: after reloading, confirming again produces a valid new QR. All 30 automated tests, lint, types and the production build passed locally.
+
+Connected Chrome QA on 11 December 2026 at 468f51e verified QR issuance and actual PNG decoding, anonymous submission saved once, revoked-code rejection, and successful reload and replacement after a simulated lost response. The test used a disposable local venue; it sent no email and did not use a phone camera.
+
+[PR #17](https://github.com/sabeenshrestha/restauant-solution/pull/17) merged into develop at b37bb57 with feedback disabled by default. Post-merge checks passed. There was no pilot release. [Pre-merge Project checks passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48724608650).
+
+**Signed off on 11 December 2026.** The venue owner confirmed scanning the generated QR with a physical phone camera, opening the temporary HTTPS guest form, and seeing the success message. A separate database check verified the test submission was saved. Test data only; no email was sent. Keep real guest intake disabled until FB-02 and FB-04 are ready. Immediate help stays with staff until RUN-04.
 
 ## Venue configuration verification
 
@@ -60,7 +81,7 @@ Production release review remains open. The dependency audit reported seven advi
 
 The Next.js and TypeScript scaffold runs without service credentials. The pinned Node.js and npm versions, install steps and check commands are in README.md. The clean lockfile install, lint, type check, five staff-access tests and production build passed locally. GitHub Actions also starts the production server and checks the home page. See the Project checks run for the committed revision.
 
-The scaffold is infrastructure. Completed Phase 1 PRD features: **2 of 35**. Start the next feature branch from the latest `develop`.
+The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Start the next feature branch from the latest `develop`.
 
 ## Resume here
 

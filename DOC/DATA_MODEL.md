@@ -57,6 +57,10 @@ Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A 
 
 `diningTables.orderingTokenDigest` stores only the SHA-256 digest of a random 32-byte code. `orderingQrVersion` is independent of the table’s settings version. Issuance, replacement, permission checking and a token-free audit event are atomic. Only the current digest resolves, and only while the venue and table are active and the table has a valid floor. Table or floor renaming does not rotate the code. Deployment must apply a partial unique digest index; do not log raw table-code paths in production access logs.
 
+### Audit history (VEN-05)
+
+Audit reads are scoped by internal venue ID and membership. The viewer selects typed fields only and resolves actor and target identities through the same venue, including historic memberships. The role at the time of the event comes from roleAtAction, not the staff member’s current role. The compound (venueId, at descending, _id descending) index supports stable pagination for events sharing a timestamp. Apply node scripts/venue-audit-indexes.mjs in the target database before rollout. The view has no write, export or cross-venue operation.
+
 ## Index plan
 
 Create indexes using a reviewed deployment migration. Check existing records for duplicates before adding a unique index. Verify query plans against pilot-sized data before adding further indexes.
@@ -104,6 +108,10 @@ Use a stable Stripe idempotency key per refund. Confirmed success moves reserved
 Persist an offline report in IndexedDB before acknowledging it locally. Partition by staff identity and venue. On return, recheck authenticated identity, current authorisation, table assignment, ticket version and quantity. Deduplicate by action ID and payload. Commit each independent result and stage transition together. A conflict stores both the reported action and observed state. Block dependent actions while allowing independent siblings to succeed.
 
 If the original runner signs out, hide their pending work from the next user. A manager who takes over recovery on the same device explicitly imports the stranded report as a reconciliation case under their own authenticated session. Retain the original reporter and the resolving manager separately. The server cannot list a report that exists only on a disconnected device. Data lost before upload is a manual reconciliation case.
+
+### Standalone feedback QR and intake (FB-01)
+
+A random venue feedback code is stored only as a SHA-256 digest with an independent feedbackQrVersion, separate from the ordering QR and settings version. Issue or replace it in a venue-scoped transaction with an audit event containing no raw code. Store original guest text and optional contact, table and order fields only under the restricted sensitive subdocument. No public or staff read endpoint for cases ships with this feature. The transaction replays duplicate submission keys without storing a second case. It also enforces a per-venue cap of 60 new cases per minute using a short-lived counter document; no guest IP is stored by the intake handler. The feedback index migration creates the digest and reference constraints and removes expired counters via a TTL index. Cases remain not_queued until the FB-02 delivery workflow is implemented.
 
 ### Feedback closure and restore
 

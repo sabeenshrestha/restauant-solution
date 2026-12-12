@@ -94,7 +94,7 @@ Use `asOf` and station connectivity to show stale data. Connected foreground scr
 
 ## Feedback and follow-up
 
-The separate feedback QR accepts anonymous cases and returns a reference. Resend delivers notifications to the monitored company address. If delivery fails, retry the notification against the saved case. Managers and authorised super admins can assign or resolve the case. Resolution removes contact details and anonymises identifying free text.
+The Phase 1 feedback workflow accepts anonymous cases and returns a reference. Resend delivers notifications to the monitored company address. If delivery fails, retry the notification against the saved case. Managers and authorised super admins can assign or resolve the case. Resolution removes contact details and anonymises identifying free text.
 
 ## Checkout revisions, cancellations and recovery
 
@@ -156,6 +156,10 @@ The printed QR opens `/t/{tableToken}` on the configured application origin. The
 
 If an invitation matches a previously claimed, inactive venue membership, POST returns 409 (`return_or_replacement`) with the eligible records. To approve a returning employee, PATCH the selected membership using its version. To invite a different account, POST with `replacement: true` and a new idempotency key. For a held invitation, GET `/venues/{venueId}/members/{staffId}/review?version=N` and pass the returned `review` reference on the decision. A cancelled or changed invitation returns 409. A confirmed replacement must be cancelled before reactivation. Reopening requires the linked former employees to be inactive. Claiming a replacement permanently closes cancelled invitations for the same venue, issuer and email. For an unlinked legacy replacement, cancel the invitation or select an inactive former employee in Edit access and submit its staffId as formerStaffId with the invitation version. Claims and same-venue, same-issuer reactivation are held until reconciliation or cancellation. A legacy invitation that first encounters a returning account at sign-in flags the directory row for this decision.
 
+### Venue audit history (VEN-05)
+
+GET /venues/{venueId}/audit returns up to 20 newest-first audit events to an active Manager or Super Admin of that venue. Optional category values are settings, staff and qr; omit for all implemented categories. Pass nextCursor unchanged to read the next page with the same category. The response is private and no-store. It shows the actor’s venue staff reference, safe display name where available, the role at the event time, timestamp, and allowlisted changes. It does not return raw audit objects, invite addresses, feedback recipient addresses or QR tokens. Unknown event types remain hidden until a reader is explicitly defined for them.
+
 ### Venue settings implementation (VEN-01)
 
 The management UI reads `GET /venues/{venueId}/settings` with a staff session. It returns `name`, `timeZone`, `serviceHours`, `floors`, `tables`, `stations`, `feedbackRecipient`, and `version`. A super admin sends the same settings fields, without `version`, in a same-origin JSON PUT and passes the quoted latest version via `If-Match`. A stale version returns 409; load the latest settings before retrying. A manager can read settings but cannot save them.
@@ -189,6 +193,12 @@ Staff invitations create an inactive, pending venue entry. Share the staff sign-
 | `GET /venues/{venueId}/feedback` | `listFeedback` | manager or super admin | 200 | — | FB-02, FB-03, FB-04 |
 | `PATCH /venues/{venueId}/feedback/{reference}` | `updateFeedbackCase` | manager or super admin | 200 | — | FB-03, FB-04 |
 | `POST /venues/{venueId}/feedback/{reference}/notification-retries` | `retryNotification` | manager or super admin | 202 | Yes | FB-02 |
+
+### Feedback QR and intake implementation (FB-01)
+
+Enable only in a test deployment with FEEDBACK_QR_ENABLED=true. An active venue Super Admin sends a same-origin POST to /api/v1/venues/{venueId}/feedback-qr with the quoted QR version in If-Match (0 initially). The 201 response contains the printable PNG data URL, the guest URL and the new version. A stale version is rejected. The public /feedback/{feedbackToken} page shows only the venue name and the form. Replaced and inactive codes stop working.
+
+The anonymous POST to /api/v1/feedback/{feedbackToken}/cases takes a same-origin JSON request and a UUID v4 Idempotency-Key. Send category (food_complaint, service_complaint, suggestion or compliment) and message. Optional fields are contactEmail, tableLabel and orderReference. A successful save returns 201 with received=true only. Retry the same payload with the same key. The endpoint limits body size and returns 429 if the venue’s intake cap is reached. It never echoes the submitted text, contact details or notification recipient. FB-02 adds a guest-visible reference, staff inbox and notifications. FB-04 covers contact access and anonymisation.
 
 ## Handling errors
 

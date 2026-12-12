@@ -53,3 +53,7 @@ Run the staff index script after upgrading and before inviting a replacement at 
 ## Table ordering QR codes (VEN-03)
 
 Before first use in a test or pilot database, run `node scripts/table-qr-indexes.mjs` with that database’s already-configured MongoDB environment. The command adds the partial unique digest index. Set the application origin to its reachable HTTPS URL for physical scans; a code generated with a localhost origin does not work from a phone. Use **Management → Table ordering QR codes** as Super Admin and keep the downloaded PNG.
+
+### Test-only feedback QR (FB-01)
+
+In a disposable test deployment, use the existing application HTTPS origin and MongoDB replica-set configuration. Apply the feedback indexes with node scripts/feedback-indexes.mjs and set FEEDBACK_QR_ENABLED=true only in that test deployment. Sign in as a Super Admin, open Management → Feedback QR code, download the PNG and scan it on a phone. Use synthetic submissions only; the feedback inbox, notifications and anonymisation are not released. Leave feedback intake disabled for public deployments. Do not log raw feedback-link paths or request bodies.
