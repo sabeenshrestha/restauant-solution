@@ -59,13 +59,14 @@ export async function issueFeedbackQr(db, identity, publicId, expected, origin) 
   });
 }
 
-const findVenue = (db, token, session) => db.collection('venues').findOne(
-  { feedbackTokenDigest: digest(token), active }, { session, projection: { name: 1 } },
+const activeFeedbackQr = feedbackTokenDigest => ({ feedbackTokenDigest, active });
+const findVenue = (db, tokenDigest, session) => db.collection('venues').findOne(
+  activeFeedbackQr(tokenDigest), { session, projection: { name: 1 } },
 );
 
 export async function resolveFeedbackQr(db, token) {
   if (!isFeedbackToken(token)) return null;
-  const venue = await findVenue(db, token);
+  const venue = await findVenue(db, digest(token));
   return venue?.name ? { venueName: venue.name } : null;
 }
 
@@ -100,10 +101,11 @@ export async function submitFeedback(db, token, key, input, now = new Date()) {
     throw new FeedbackError(400, 'A new feedback submission key is required.');
   }
   const payload = validateFeedback(input);
+  const tokenDigest = digest(token);
   for (let attempt = 0; ; attempt++) {
     try {
       return await run(db, async session => {
-        const venue = await findVenue(db, token, session);
+        const venue = await findVenue(db, tokenDigest, session);
         if (!venue?.name) throw gone();
         const venueId = venue._id;
         const submission = digest(`${venueId.toHexString()}:${key.toLowerCase()}`);
@@ -124,6 +126,11 @@ export async function submitFeedback(db, token, key, input, now = new Date()) {
         const counters = db.collection('feedbackIntakeWindows');
         const current = await counters.findOne({ _id: windowId }, { session });
         if ((current?.count ?? 0) >= 60) throw new FeedbackError(429, 'Please wait a minute and try again.');
+        // The transaction must write the same venue document changed by QR
+        // replacement and deactivation, not just read its earlier snapshot.
+        const admitted = await db.collection('venues').updateOne(
+          { _id: venueId, ...activeFeedbackQr(tokenDigest) }, { $inc: { feedbackIntakeSequence: 1 } }, { session });
+        if (!admitted.matchedCount) throw gone();
         await counters.updateOne({ _id: windowId },
           { $inc: { count: 1 }, $setOnInsert: { expiresAt: new Date((minute + 2) * 60000) } },
           { session, upsert: true });
