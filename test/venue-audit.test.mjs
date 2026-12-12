@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { ensureVenueAuditIndex } from '../scripts/venue-audit-index.mjs';
 import { auditChanges, readVenueAudit } from '../src/server/venue-audit.mjs';
+import { saveVenueSettings } from '../src/server/venue-settings.mjs';
 
 test('audit changes describe settings and roles without copying arbitrary records or secrets', () => {
   const settings = auditChanges('venue-settings-updated', {
@@ -133,4 +134,66 @@ test('pause and resume history reports the manual pause and its revision only', 
     { label: 'Manual ordering pause', before: 'Paused', after: 'Not paused' },
     { label: 'Ordering version', before: '1', after: '2' },
   ]);
+});
+
+
+function largeLayout() {
+  const tables = Array.from({ length: 300 }, (_, i) => ({
+    id: `t${i + 1}`, floorId: 'main', label: `Table ${i + 1}`,
+  }));
+  const updated = tables.map((table, i) => {
+    if (i === 150) return { ...table, label: 'Renamed table' };
+    if (i === 298) return { ...table, floorId: 'upstairs' };
+    if (i === 299) return { id: 'new-table', floorId: 'upstairs', label: 'New table' };
+    return table;
+  });
+  return { tables, updated };
+}
+
+const largeTableSummary = {
+  label: 'Tables', before: '300 configured', after: '300 configured (1 added, 1 removed, 2 edited)',
+};
+
+test('settings audit counts edits, moves and replacements through table 300', () => {
+  const { tables, updated } = largeLayout();
+  const summarize = (before, after) => auditChanges('venue-settings-updated',
+    { before: { tables: before }, after: { tables: after } });
+  assert.deepEqual(summarize(tables, updated), [largeTableSummary]);
+  assert.deepEqual(summarize(tables, [...tables].reverse()), [], 'reordering is not a configuration change');
+});
+
+test('saved large-venue configuration changes appear in the Manager settings history', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`audit_large_layout_${new ObjectId().toHexString()}`);
+  try {
+    const { insertedId: venueId } = await db.collection('venues').insertOne({
+      publicId: 'large-bistro', name: 'Large Bistro', active: true,
+    });
+    for (const [subject, role] of [['admin', 'super_admin'], ['manager', 'manager']]) {
+      const { insertedId: staffId } = await db.collection('staffIdentities')
+        .insertOne({ identityIssuer: 'test', identitySubject: subject, displayName: subject });
+      await db.collection('memberships').insertOne({ venueId, staffId, active: true, role });
+    }
+    const { tables, updated } = largeLayout();
+    const initial = {
+      name: 'Large Bistro', timeZone: 'Australia/Sydney', feedbackRecipient: 'hidden@example.test',
+      serviceHours: [{ day: 0, opensAt: '11:00', closesAt: '15:00' }],
+      floors: [{ id: 'main', name: 'Main' }, { id: 'upstairs', name: 'Upstairs' }],
+      stations: [{ id: 'grill', name: 'Grill', type: 'kitchen' }], tables,
+    };
+    const admin = { issuer: 'test', subject: 'admin' };
+    const manager = { issuer: 'test', subject: 'manager' };
+    await saveVenueSettings(db, admin, 'large-bistro', initial, 0);
+    await saveVenueSettings(db, admin, 'large-bistro', { ...initial, tables: updated }, 1);
+    const audit = await readVenueAudit(db, manager, 'large-bistro', { category: 'settings' });
+    const edit = audit.events.find(event => event.changes.some(change => change.before === '300 configured'));
+    assert.deepEqual(edit?.changes, [largeTableSummary]);
+    assert.equal(edit.role, 'Super Admin');
+    assert.doesNotMatch(JSON.stringify(audit), /hidden@example|Renamed table|New table/);
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
 });
