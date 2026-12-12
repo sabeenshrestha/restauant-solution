@@ -48,6 +48,8 @@ The sign-in page also works before service configuration and shows a retry messa
 
 From a management workspace, open **Staff directory**. Managers administer cooks and runners. Super admins may also administer venue managers. Create an invitation and share the staff sign-in link with the invitee. The invitation is bound to the configured issuer and the verified email in its signed ID token. An invited person must sign in with email verification completed. The application creates the membership on venue entry. The first administrator must already have a provisioned membership.
 
+For assignments lost to unchanged Runner saves before PR #27, run `node --env-file=.env.local scripts/repair-runner-assignments.mjs` to preview the configured database. Append `--apply` to restore eligible assignments across its venues. Each repair advances the table assignment version and records the recovery in Audit history. Reruns skip repaired tables. Managers can review unverified assignments in Table assignments.
+
 Run the staff index script after upgrading and before inviting a replacement at a reused email address. It installs the pending-only unique index before retiring the old reservation index. Older unnamed accounts show a stable venue staff reference matching the membership record ID. Use the identity command above to backfill their names. Membership writes and audit events use transactions and require a MongoDB replica set or Atlas. To run the database integration test, set `STAFF_TEST_MONGO_URI` to a disposable replica set before running `npm test`. The test creates and removes its own randomly named database.
 
 ## Table ordering QR codes (VEN-03)

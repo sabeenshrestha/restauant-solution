@@ -138,7 +138,7 @@ export function auditChanges(action, safe) {
   } else if (action === 'runner-assignment-changed') {
     const table = visibleName(safe?.tableLabel);
     if (table) details.push({ label: 'Table', after: table });
-    const assignmentChanges = new Map([['assigned', 'Assigned'], ['handed-over', 'Handed over'], ['cleared', 'Cleared']]);
+    const assignmentChanges = new Map([['assigned', 'Assigned'], ['handed-over', 'Handed over'], ['cleared', 'Cleared'], ['recovered', 'Recovered after unchanged save']]);
     const update = assignmentChanges.get(safe?.assignmentChange);
     if (update) details.push({ label: 'Assignment', after: update });
     change(details, 'Assignment version', integer(safe?.previousVersion), integer(safe?.version));
@@ -223,7 +223,8 @@ export async function readVenueAudit(db, identity, publicId, options = {}) {
       nextCursor: hasMore ? Buffer.from(JSON.stringify([last.at.toISOString(), ref(last._id)])).toString('base64url') : null,
       events: rows.map(row => ({
         id: ref(row._id), at: row.at.toISOString(), action: actions.get(row.action).title,
-        actor: staffLabel(actors.get(ref(row.actorId)), identities), role: role(row.roleAtAction) || 'Role unavailable',
+        actor: row.roleAtAction === 'system' ? 'Assignment repair' : staffLabel(actors.get(ref(row.actorId)), identities),
+        role: row.roleAtAction === 'system' ? 'System' : role(row.roleAtAction) || 'Role unavailable',
         ...(row.resourceType === 'membership' && { target: staffLabel(targets.get(ref(row.resourceId)), identities) }),
         changes: auditChanges(row.action, row.safeChange),
       })),

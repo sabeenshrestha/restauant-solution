@@ -22,7 +22,7 @@ Local lint, TypeScript, the production build and all 32 tests passed, including 
 
 [PR #26](https://github.com/sabeenshrestha/restauant-solution/pull/26) merged into `develop` at `9c7942e`. The reviewed head `8e3088f` passed all 128 tests and the coverage gate. The exact merged production preview passed assignment, handover, clearing, runner status, and scoped audit checks. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48979714222) passed. No deployment.
 
-[PR #27](https://github.com/sabeenshrestha/restauant-solution/pull/27) fixed unchanged membership saves. The regression reproduced the loss of effective assignment before the fix and passed after. The merged build verified unchanged saves, deactivation and reactivation with test users; [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48981160514) passed. Any assignments already affected must be reassigned explicitly. No deployment.
+[PR #27](https://github.com/sabeenshrestha/restauant-solution/pull/27) fixed unchanged membership saves. The regression reproduced the loss of effective assignment before the fix and passed after. The merged build verified unchanged saves, deactivation and reactivation with test users; [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48981160514) passed. The Runner repair script can restore assignments when every missing membership revision is documented as an unchanged active Runner save. Deactivations, role changes and incomplete histories still require a manager decision. See README for preview and apply commands. No deployment.
 
 ## Ordering control verification
 
