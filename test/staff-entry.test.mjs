@@ -111,7 +111,7 @@ test('hosted sign-in binds state, PKCE, nonce, issuer, and account to the browse
 
 test('verified sign-in keeps a feedback case destination out of the provider URL', async t => {
   const { config, jar, start } = await loginFixture(t);
-  const destination = '/staff/venues/bistro/management/feedback?reference=FB-0123456789ABCDEF01234567';
+  const destination = '/staff/venues/bistro.v2/management/feedback?reference=FB-0123456789ABCDEF01234567';
   const callback = await start(destination);
   // A callback query is not trusted as a source of the destination.
   callback.set('returnTo', '/staff/venues/different/management/feedback?reference=FB-FEDCBA9876543210FEDCBA98');

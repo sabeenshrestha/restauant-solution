@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/internal/feedback-email",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}
