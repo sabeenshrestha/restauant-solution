@@ -143,3 +143,65 @@ export async function updateRunnerAssignment(db, identity, publicId, tableId, in
     return { version: next };
   });
 }
+
+function unchangedRunnerSave({ safeChange }) {
+  const { before, after } = safeChange ?? {};
+  return [before, after].every(state =>
+    state?.role === 'runner' && state.active === true && state.pending === false
+  ) && after.unclaimed === false;
+}
+
+// Older membership audit events have no revision number. Require one unchanged
+// save per missing revision, strictly after the last recorded assignment.
+async function repairTable(db, tableId, apply, session) {
+  const tables = db.collection('diningTables');
+  const table = await tables.findOne({ _id: tableId, active, assignedRunnerId: { $type: 'objectId' } }, { session });
+  if (!table) return 'skipped';
+  const { venueId, assignedRunnerId: staffId, assignedRunnerMembershipId: memberId,
+    assignedRunnerMembershipVersion: previous, assignmentVersion: version, assignmentUpdatedAt: at } = table;
+  const members = db.collection('memberships');
+  const target = { ...activeRunners(venueId), _id: memberId, staffId };
+  const runner = await members.findOne(target, { session });
+  if (!runner || revision(runner) === previous) return 'skipped';
+  if (!asId(memberId) || !Number.isSafeInteger(previous) || previous < 0 ||
+      !Number.isSafeInteger(runner.version) || runner.version <= previous ||
+      !Number.isSafeInteger(version) || version < 1 || version >= Number.MAX_SAFE_INTEGER ||
+      !(at instanceof Date)) return 'unverified';
+  const venue = await db.collection('venues').findOne({ _id: venueId, active, 'floors.id': table.floorId }, { session });
+  if (!venue || !await db.collection('staffIdentities').findOne({ _id: staffId }, { session })) return 'unverified';
+  const events = db.collection('auditEvents');
+  const assignment = await events.findOne({ venueId, resourceType: 'table', resourceId: tableId,
+    action: 'runner-assignment-changed', at, 'safeChange.version': version, 'safeChange.after': staffId }, { session });
+  if (!assignment) return 'unverified';
+  const saves = await events.find({ venueId, resourceType: 'membership', resourceId: memberId,
+    action: 'membership-updated', at: { $gte: at } }, { session }).toArray();
+  if (saves.length !== runner.version - previous ||
+      !saves.every(event => event.at > at && unchangedRunnerSave(event))) return 'unverified';
+  if (!apply) return 'eligible';
+
+  const locked = await members.updateOne({ ...target, version: runner.version },
+    { $inc: { administrationSequence: 1 } }, { session });
+  if (!locked.matchedCount) throw stale();
+  const now = new Date();
+  const saved = await tables.updateOne({ _id: tableId, venueId, active, assignmentVersion: version,
+    assignedRunnerId: staffId, assignedRunnerMembershipId: memberId, assignedRunnerMembershipVersion: previous },
+    { $set: { assignedRunnerMembershipVersion: runner.version, assignmentUpdatedAt: now },
+      $inc: { assignmentVersion: 1 } }, { session });
+  if (!saved.matchedCount) throw stale();
+  await events.insertOne({ venueId, actorId: null, roleAtAction: 'system', resourceType: 'table',
+    resourceId: tableId, action: 'runner-assignment-changed', at: now,
+    safeChange: { before: staffId, after: staffId, previousVersion: version, version: version + 1,
+      tableLabel: table.label, assignmentChange: 'recovered' } }, { session });
+  return 'repaired';
+}
+
+export async function repairRunnerAssignments(db, apply = false) {
+  const totals = { eligible: 0, repaired: 0, unverified: 0, skipped: 0 };
+  const tables = db.collection('diningTables').find({ active, assignedRunnerId: { $type: 'objectId' } },
+    { projection: { _id: 1 } });
+  for await (const table of tables) {
+    const outcome = await run(db, session => repairTable(db, table._id, apply, session));
+    totals[outcome]++;
+  }
+  return totals;
+}

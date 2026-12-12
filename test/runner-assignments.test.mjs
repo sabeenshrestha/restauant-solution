@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { readRunnerAssignments, runnerCanDeliver, updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
+import { repairRunnerAssignments, readRunnerAssignments, runnerCanDeliver, updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
 import { readVenueSettings, saveVenueSettings } from '../src/server/venue-settings.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
 import { changeMember } from '../src/server/staff-directory.mjs';
@@ -104,6 +104,8 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
       { active:true, role:'runner' }, deactivated.version);
     assert.equal(reactivated.version,3);
     assert.equal(assigned(await read(b.identity)).status,'unassigned');
+    await repairRunnerAssignments(db, true);
+    assert.equal(assigned(await read(b.identity)).status,'unassigned','repair must respect deactivation');
     await assert.rejects(write(manager.identity,'t12',select(b),2),{status:409});
     assert.deepEqual(await write(manager.identity,'t12',clear,2),{version:3});
     assert.equal((await db.collection('diningTables').findOne({_id:t12})).assignedRunnerId,undefined);
@@ -145,6 +147,37 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
     await saveVenueSettings(db,admin.identity,'pilot',renamed,settingsVersion+2);
     assert.equal(assigned(await read(a.identity)).status,'unassigned');
     await assert.rejects(write(manager.identity,'t12',select(a),4),{status:409});
+
+    // Reproduce two pre-#27 saves on an active Runner membership.
+    await write(manager.identity, 't13', select(a), 0);
+    const table = await db.collection('diningTables').findOne({ _id: t13 });
+    const before = { role: 'runner', active: true, pending: false };
+    const after = { ...before, unclaimed: false };
+    const historicalSave = offset => ({
+      venueId: venue, resourceType: 'membership', resourceId: a.memberId, action: 'membership-updated',
+      at: new Date(table.assignmentUpdatedAt.getTime() + offset), safeChange: { before, after },
+    });
+    await db.collection('memberships').updateOne({ _id: a.memberId }, { $inc: { version: 2 } });
+    await db.collection('auditEvents').insertOne(historicalSave(1));
+    const myTable = async () => (await read(a.identity)).tables.find(row => row.id === 't13');
+    assert.equal((await myTable()).status, 'unassigned');
+    assert.equal((await repairRunnerAssignments(db, true)).unverified, 1, 'missing history');
+    await db.collection('auditEvents').insertOne(historicalSave(2));
+    assert.equal((await repairRunnerAssignments(db)).eligible, 1);
+    assert.deepEqual(await db.collection('diningTables').findOne({ _id: t13 }), table);
+    const repairs = await Promise.all([repairRunnerAssignments(db, true), repairRunnerAssignments(db, true)]);
+    assert.equal(repairs[0].repaired + repairs[1].repaired, 1);
+    assert.equal((await myTable()).status, 'mine');
+    assert.equal((await myTable()).version, 2);
+    assert.equal((await repairRunnerAssignments(db, true)).repaired, 0);
+    await assert.rejects(write(manager.identity, 't13', clear, 1), { status: 409 });
+    const history = await readVenueAudit(db, manager.identity, 'pilot', { category: 'assignments' });
+    const recovered = history.events.filter(event => event.actor === 'Assignment repair');
+    assert.equal(recovered.length, 1);
+    assert.equal(recovered[0].changes[1].after, 'Recovered after unchanged save');
+    await write(manager.identity, 't13', select(b, 3), 2);
+    await repairRunnerAssignments(db, true);
+    assert.equal((await myTable()).status, 'assigned', 'keep the later handover');
   } finally {
     await db.dropDatabase();
     await client.close();
