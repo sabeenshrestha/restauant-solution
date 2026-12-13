@@ -143,3 +143,54 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
     await client.close();
   }
 });
+
+test('attention view finds older unresolved failures, pages ties, and stays venue-scoped', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`feedback_attention_${new ObjectId().toHexString()}`);
+  const venueId = new ObjectId(), otherId = new ObjectId(), staffId = new ObjectId(), runnerId = new ObjectId();
+  const manager = { issuer:'test', subject:'manager' }, runner = { issuer:'test', subject:'runner' };
+  const reference = n => `FB-${n.toString(16).padStart(24,'0').toUpperCase()}`;
+  const receivedAt = new Date('2026-12-12T00:00:00Z');
+  const row = (n, fields = {}) => ({
+    venueId, reference:reference(n), receivedAt, category:'suggestion', state:'new', emailState:'failed',
+    sensitive:{message:'Synthetic fixture',contactEmail:'private@example.test'}, ...fields,
+  });
+  try {
+    await ensureFeedbackIndexes(db);
+    await db.collection('venues').insertMany([{_id:venueId,publicId:'pilot',name:'Pilot'},{_id:otherId,publicId:'other',name:'Other'}]);
+    await db.collection('staffIdentities').insertMany([
+      {_id:staffId,identityIssuer:'test',identitySubject:'manager'},
+      {_id:runnerId,identityIssuer:'test',identitySubject:'runner'},
+    ]);
+    await db.collection('memberships').insertMany([
+      {venueId,staffId,active:true,role:'manager'},
+      {venueId,staffId:runnerId,active:true,role:'runner'},
+    ]);
+    await db.collection('feedbackCases').insertMany([
+      ...Array.from({length:51}, (_,i) => row(i+1, {emailState:i===0 ? 'needs_review' : 'failed'})),
+      ...Array.from({length:51}, (_,i) => row(200+i, {emailState:'sent',receivedAt:new Date(receivedAt.getTime()+1)})),
+      row(301,{state:'resolved'}), row(302,{venueId:otherId}),
+    ]);
+    const latest = await readFeedbackInbox(db,manager,'pilot');
+    assert.equal(latest.cases.length,50);
+    assert.ok(latest.cases.every(item => item.emailState==='sent'));
+    const first = await readFeedbackInbox(db,manager,'pilot','',{view:'attention'});
+    assert.equal(first.cases.length,50);
+    assert.equal(first.cases[0].reference,reference(51));
+    assert.equal(first.cases.at(-1).reference,reference(2));
+    assert.doesNotMatch(JSON.stringify(first),/private@example.test/);
+    const older = await readFeedbackInbox(db,manager,'pilot','',{view:'attention',cursor:first.nextCursor});
+    assert.deepEqual(older.cases.map(({reference,emailState})=>[reference,emailState]),[[reference(1),'needs_review']]);
+    assert.equal(older.nextCursor,null);
+    assert.equal((await readFeedbackInbox(db,manager,'pilot',reference(1))).cases[0].emailState,'needs_review');
+    await assert.rejects(readFeedbackInbox(db,runner,'pilot','',{view:'attention'}),{status:403});
+    await assert.rejects(readFeedbackInbox(db,manager,'other','',{view:'attention'}),{status:403});
+    await assert.rejects(readFeedbackInbox(db,manager,'pilot','',{view:'attention',cursor:'bad'}),{status:400});
+    await assert.rejects(readFeedbackInbox(db,manager,'pilot',reference(1),{view:'attention'}),{status:400});
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});

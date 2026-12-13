@@ -8,4 +8,4 @@ export type FeedbackCase = {
   tableLabel?: string;
   orderReference?: string;
 };
-export type FeedbackInbox = { venueName: string; hasMore: boolean; cases: FeedbackCase[] };
+export type FeedbackInbox = { venueName: string; hasMore: boolean; nextCursor?: string | null; cases: FeedbackCase[] };

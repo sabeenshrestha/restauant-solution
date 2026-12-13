@@ -112,6 +112,19 @@ test('independent queue monitor uses a different secret and does not expose data
     env: { FEEDBACK_QUEUE_HEALTH_SECRET: healthSecret }, database,
   });
   assert.equal(off.status, 204);
+  for (const CRON_SECRET of [undefined, 'short', ' '.repeat(40), 'ok-but-contains-a-space in-this-secret']) {
+    let opened = false;
+    const invalid = await readFeedbackQueueHealth(request(healthSecret), {
+      env: { ...enabled, CRON_SECRET },
+      database: async () => {
+        opened = true;
+        return { collection: () => ({ findOne: async () => null }) };
+      },
+    });
+    assert.equal(invalid.status, 503);
+    assert.deepEqual(await invalid.json(), { status: 'unavailable' });
+    assert.equal(opened, false);
+  }
   const failed = await readFeedbackQueueHealth(request(healthSecret), { env: enabled, database });
   assert.equal(failed.status, 503);
   assert.equal(failed.headers.get('cache-control'), 'no-store');

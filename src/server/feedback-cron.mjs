@@ -10,10 +10,14 @@ const alertAgeMs = 10 * 60_000;
 // Leave time for the current provider request and database finalization.
 const startBudgetMs = 35_000;
 
+function validSecret(secret) {
+  return typeof secret === 'string' && /^[!-~]{32,}$/.test(secret);
+}
+
 function rejectRequest(request, secret) {
   if (request.method !== 'GET') return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET' } });
   const actual = request.headers.get('authorization');
-  if (!secret || secret.length < 32 || !actual) return new Response(null, { status: 404, headers });
+  if (!validSecret(secret) || !actual) return new Response(null, { status: 404, headers });
   const expected = Buffer.from(`Bearer ${secret}`);
   const supplied = Buffer.from(actual);
   if (supplied.length !== expected.length || !timingSafeEqual(expected, supplied))
@@ -64,6 +68,7 @@ export async function readFeedbackQueueHealth(request, {
   if (rejected) return rejected;
   if (env.FEEDBACK_EMAIL_ENABLED !== 'true') return new Response(null, { status: 204, headers });
   try {
+    if (!validSecret(env.CRON_SECRET)) return Response.json({ status: 'unavailable' }, { status: 503, headers });
     notificationConfig(env);
     const at = now();
     const stale = new Date(at.getTime() - alertAgeMs);
