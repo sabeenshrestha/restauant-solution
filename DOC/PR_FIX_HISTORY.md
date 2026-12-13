@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#40 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#42 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -44,6 +44,8 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#40 merged into `develo
 | [#38](https://github.com/sabeenshrestha/restauant-solution/pull/38) | `216bd26` | CR-11: Feedback notification retries require an active venue in the same transaction as queue changes. Synthetic tests verified that inactive venues cannot change cases, jobs or retry keys, and same-key replays still do not duplicate jobs. No live email or deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49031162429) |
 | [#39](https://github.com/sabeenshrestha/restauant-solution/pull/39) | `d879583` | CR-12: Venue renames remain visible in Audit History when the saved names contain symbols and must be hidden. The audit entry shows the change without revealing hidden names. Formatter and MongoDB regressions passed. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49031833702) |
 | [#40](https://github.com/sabeenshrestha/restauant-solution/pull/40) | `713eeac` | CR-13: Audit History distinguishes same-floor tables whose names contain symbols. Safe punctuation and emoji remain visible; hidden or missing labels use a stable venue-scoped reference without disclosing raw IDs or guessing historical names. Regressions passed. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49032262311) |
+| [#41](https://github.com/sabeenshrestha/restauant-solution/pull/41) | `169cdb8` | Preserved feedback case destinations for dotted venue IDs after sign-in. Added an authenticated Vercel queue drain and an opt-in cron template. Reviewed `afdf585`; local synthetic inbox and email checks passed. No live email or deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49043636256) |
+| [#42](https://github.com/sabeenshrestha/restauant-solution/pull/42) | `a781c98` | Increased the bounded feedback batch to 20 and added pacing, a stop on provider rate limiting, and a separate health signal for stalled work. Reviewed `c2bcaa7`; synthetic burst, monitor, and production smoke checks passed. No live monitoring or email enabled. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49068044049) |
 
 ## Other delivery records
 

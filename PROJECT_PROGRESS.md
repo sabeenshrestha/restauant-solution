@@ -68,6 +68,8 @@ Local review and QA covered atomic case and job creation, role and venue boundar
 
 [PR #38](https://github.com/sabeenshrestha/restauant-solution/pull/38) merged CR-11 at `216bd26`. A notification retry cannot change the job, case or retry key if venue deactivation commits first. Synthetic MongoDB and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49031162429) passed. No live email or deployment.
 
+[PR #41](https://github.com/sabeenshrestha/restauant-solution/pull/41) preserved feedback links for dotted venue IDs and added an opt-in Vercel queue drain. [PR #42](https://github.com/sabeenshrestha/restauant-solution/pull/42) merged at `a781c98` and raised batch capacity while adding a separate, read-only backlog signal. Synthetic QA verified backlog detection and recovery, and [post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49068044049) passed. The schedule and live email are off; an independent uptime monitor and one real Resend-to-Auth0 test are still required before live feedback. No deployment.
+
 ## Feedback QR verification
 
 The FB-01 branch starts from develop independently of the local VEN-03 and MEN-01 branches. Lint, TypeScript, the production build and all 29 tests passed, including the disposable MongoDB tests. Isolated production-mode Chrome decoded the generated PNG and opened the mobile guest form. Checks passed for anonymous and optional contact submissions, manager/runner/cross-venue denial of QR issuance, replay after a lost success response without a duplicate case, and old-code rejection after replacement. No emails were sent.
