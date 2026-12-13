@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
+import { feedbackReturn } from '../src/server/staff-return.ts';
 import { ensureFeedbackIndexes } from '../scripts/feedback-index.mjs';
 import { issueFeedbackQr, submitFeedback } from '../src/server/feedback.mjs';
 import { readFeedbackInbox, retryFeedbackNotification } from '../src/server/feedback-inbox.mjs';
@@ -54,14 +55,14 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
   } };
   try {
     await ensureFeedbackIndexes(db);
-    await db.collection('venues').insertMany([{ _id: first, name: 'QA Bistro', publicId: 'pilot', feedbackRecipient: company },
+    await db.collection('venues').insertMany([{ _id: first, name: 'QA Bistro', publicId: 'pilot.v2', feedbackRecipient: company },
       { _id: other, name: 'Different venue', publicId: 'other' }]);
     const admin = await staff('admin', 'super_admin', first);
     const manager = await staff('manager', 'manager', first);
     const runner = await staff('runner', 'runner', first);
     const cook = await staff('cook', 'cook', first);
     const outsider = await staff('outsider', 'manager', other);
-    const qr = await issueFeedbackQr(db, admin, 'pilot', 0, origin);
+    const qr = await issueFeedbackQr(db, admin, 'pilot.v2', 0, origin);
     const token = new URL(qr.url).pathname.split('/').at(-1);
 
     // Force the outbox insert to conflict; the associated case must not survive the aborted transaction.
@@ -80,11 +81,11 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
     assert.match(submitted.reference, /^FB-[A-F0-9]{24}$/);
     assert.equal(await db.collection('jobs').countDocuments({ venueId: first }), 1);
     for (const forbidden of [null, runner, cook, outsider]) {
-      await assert.rejects(readFeedbackInbox(db, forbidden, 'pilot'), { status: 403 });
-      await assert.rejects(retryFeedbackNotification(db, forbidden, 'pilot', submitted.reference, randomUUID(), now), { status: 403 });
+      await assert.rejects(readFeedbackInbox(db, forbidden, 'pilot.v2'), { status: 403 });
+      await assert.rejects(retryFeedbackNotification(db, forbidden, 'pilot.v2', submitted.reference, randomUUID(), now), { status: 403 });
     }
     assert.deepEqual((await readFeedbackInbox(db, outsider, 'other', submitted.reference)).cases, []);
-    const before = (await readFeedbackInbox(db, manager, 'pilot', submitted.reference.toLowerCase())).cases[0];
+    const before = (await readFeedbackInbox(db, manager, 'pilot.v2', submitted.reference.toLowerCase())).cases[0];
     assert.equal(before.message, payload.message);
     assert.equal(before.emailState, 'queued');
     assert.equal(before.contactEmail, undefined);
@@ -93,7 +94,9 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
     const claims = await Promise.all([processFeedbackNotification(db, sender, now), processFeedbackNotification(db, sender, now)]);
     assert.equal(claims.filter(Boolean).length, 1);
     assert.equal(calls.length, 1);
-    assert.equal((await readFeedbackInbox(db, admin, 'pilot')).cases[0].emailState, 'failed');
+    const link = new URL(calls[0].msg.text.split(' ').at(-1));
+    assert.deepEqual(feedbackReturn(link.pathname + link.search), { path: link.pathname + link.search, venue: 'pilot.v2' });
+    assert.equal((await readFeedbackInbox(db, admin, 'pilot.v2')).cases[0].emailState, 'failed');
     assert.equal(calls[0].msg.to[0], company);
     assert.ok(calls[0].msg.text.includes(`/management/feedback?reference=${submitted.reference}`));
     for (const value of [guest, payload.message, payload.tableLabel, payload.orderReference, token])
@@ -101,39 +104,39 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
 
     const retry = randomUUID();
     await Promise.all([
-      retryFeedbackNotification(db, manager, 'pilot', submitted.reference, retry, later(1)),
-      retryFeedbackNotification(db, manager, 'pilot', submitted.reference, retry, later(1)),
+      retryFeedbackNotification(db, manager, 'pilot.v2', submitted.reference, retry, later(1)),
+      retryFeedbackNotification(db, manager, 'pilot.v2', submitted.reference, retry, later(1)),
     ]);
     outcome = { ok: true };
     await processFeedbackNotification(db, sender, later(1));
     assert.deepEqual(calls[1], calls[0], 'uncertain delivery must replay the exact same provider key and payload');
-    assert.equal((await readFeedbackInbox(db, admin, 'pilot')).cases[0].emailState, 'sent');
-    assert.deepEqual(await retryFeedbackNotification(db, manager, 'pilot', submitted.reference, retry, later(2)), { accepted: true });
+    assert.equal((await readFeedbackInbox(db, admin, 'pilot.v2')).cases[0].emailState, 'sent');
+    assert.deepEqual(await retryFeedbackNotification(db, manager, 'pilot.v2', submitted.reference, retry, later(2)), { accepted: true });
     assert.equal(await processFeedbackNotification(db, sender, later(2)), false);
     assert.equal(calls.length, 2);
 
     outcome = { uncertain: true, code: 'provider_unconfirmed' };
     const second = await submitFeedback(db, token, randomUUID(), { ...payload, category: 'compliment' }, later(2));
     await processFeedbackNotification(db, sender, later(2));
-    await assert.rejects(retryFeedbackNotification(db, manager, 'pilot', second.reference, retry, later(2)), { status: 409 });
-    await retryFeedbackNotification(db, manager, 'pilot', second.reference, randomUUID(), later(1440));
+    await assert.rejects(retryFeedbackNotification(db, manager, 'pilot.v2', second.reference, retry, later(2)), { status: 409 });
+    await retryFeedbackNotification(db, manager, 'pilot.v2', second.reference, randomUUID(), later(1440));
     await processFeedbackNotification(db, sender, later(1440));
     assert.equal(calls.length, 3);
-    assert.equal((await readFeedbackInbox(db, admin, 'pilot', second.reference)).cases[0].emailState, 'needs_review');
-    await assert.rejects(retryFeedbackNotification(db, manager, 'pilot', second.reference, randomUUID(), later(1441)), { status: 409 });
+    assert.equal((await readFeedbackInbox(db, admin, 'pilot.v2', second.reference)).cases[0].emailState, 'needs_review');
+    await assert.rejects(retryFeedbackNotification(db, manager, 'pilot.v2', second.reference, randomUUID(), later(1441)), { status: 409 });
 
     // Missing history must not re-queue a notification whose earlier outcome can't be established.
     const lost = await submitFeedback(db, token, randomUUID(), payload, later(1442));
     const missing = await db.collection('feedbackCases').findOne({ reference: lost.reference });
     await db.collection('jobs').deleteOne({ resourceId: missing._id });
     await db.collection('feedbackCases').updateOne({ _id: missing._id }, { $set: { emailState: 'failed' } });
-    await assert.rejects(retryFeedbackNotification(db, manager, 'pilot', lost.reference, randomUUID(), later(1443)), { status: 409 });
+    await assert.rejects(retryFeedbackNotification(db, manager, 'pilot.v2', lost.reference, randomUUID(), later(1443)), { status: 409 });
 
     const legacy = await submitFeedback(db, token, randomUUID(), payload, later(1442));
     const row = await db.collection('feedbackCases').findOne({ reference: legacy.reference });
     await db.collection('jobs').deleteOne({ resourceId: row._id });
     await db.collection('feedbackCases').updateOne({ _id: row._id }, { $set: { emailState: 'not_queued' } });
-    await retryFeedbackNotification(db, manager, 'pilot', legacy.reference, randomUUID(), later(1443));
+    await retryFeedbackNotification(db, manager, 'pilot.v2', legacy.reference, randomUUID(), later(1443));
     assert.equal(await db.collection('jobs').countDocuments({ resourceId: row._id }), 1);
   } finally {
     await db.dropDatabase();

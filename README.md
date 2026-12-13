@@ -64,6 +64,14 @@ In a disposable test deployment, use the existing application HTTPS origin and M
 
 Run the app and worker against the same isolated test database. Re-run node scripts/feedback-indexes.mjs. Configure the venue’s monitored test mailbox in Venue settings, and give the worker an HTTPS STAFF_APP_URL, a verified sender address in FEEDBACK_EMAIL_FROM and a sending-only RESEND_API_KEY in deployment secrets. Set FEEDBACK_EMAIL_ENABLED=true only for the intended test worker. Run node scripts/feedback-notification-worker.mjs --watch alongside the app, or omit --watch for a bounded one-off drain. With the flag off, the worker exits without sending. The guest form uses its separate FEEDBACK_QR_ENABLED flag; leave it off for real guests until the privacy workflow is ready.
 
+#### Scheduled delivery on Vercel
+
+The web app includes a bounded queue drain at `GET /api/internal/feedback-email`. It accepts only the scheduler's `Authorization: Bearer ...` header using `CRON_SECRET` (use a randomly generated value of at least 32 characters), returns no case details, and does nothing unless `FEEDBACK_EMAIL_ENABLED=true`. It uses the same MongoDB queue and Resend idempotency keys as the standalone worker. A run handles at most three jobs; a result counts handled jobs, not delivered messages. Inspect test cases in the feedback inbox for the delivery result; a failed send still needs staff review/retry.
+
+- **Protected Preview:** Vercel's built-in cron runs on Production deployments only. For an isolated email test, run the standalone worker against the same synthetic database and preview HTTPS origin. A Vercel Preview with email off requires no scheduler or email credentials.
+- **Approved future Production rollout:** On a plan supporting five-minute cron, copy the opt-in [configuration](deploy/vercel-feedback-cron.json) to root `vercel.json` (merge the `crons` entry if one already exists) as part of the release. Configure `CRON_SECRET`, the MongoDB connection, `STAFF_APP_URL`, verified `FEEDBACK_EMAIL_FROM`, and sending-only `RESEND_API_KEY` in the target environment before enabling email. Confirm the invocation in Vercel and one synthetic delivery and sign-in round trip in the inbox. [Vercel cron limits and schedules](https://vercel.com/docs/cron-jobs/usage-and-pricing). Keep real feedback disabled until the privacy workflow is signed off.
+- **Operations:** Do not run both schedulers routinely; leases and stored provider keys protect retries but do not replace queue monitoring. Confirm the oldest queued job is clearing under expected load and investigate `failed` or `needs_review` cases. Disable the email flag and remove the schedule to stop future runs; an already in-flight provider request cannot be recalled.
+
 ### Reusable QA preview
 
 Use [the disposable QA preview](DOC/QA_PREVIEW.md) to test a committed branch with five synthetic staff roles, sample tables, and QR images. It leaves your checkout and existing database untouched.

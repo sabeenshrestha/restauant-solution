@@ -123,7 +123,7 @@ test('sign-in pages and session actions recover from expired and failed sign-ins
 
 test('a feedback email link resumes its case after staff sign-in only for venue management', async () => {
   const reference = 'FB-0123456789ABCDEF01234567';
-  const target = `/staff/venues/bistro/management/feedback?reference=${reference}`;
+  const target = `/staff/venues/bistro.v2/management/feedback?reference=${reference}`;
   const requestHeaders = proxy({ headers: new Headers(), nextUrl: new URL(target, 'https://app.example.test') }).headers;
   expect(requestHeaders.get('x-restaurant-feedback-return')).toBe(target);
   const ordinary = proxy({ headers: requestHeaders, nextUrl: new URL('https://app.example.test/staff/venues') });
@@ -147,7 +147,7 @@ test('a feedback email link resumes its case after staff sign-in only for venue 
   await expect(finish({ url:'https://app.example.test/staff/auth/callback?code=fixture' }))
     .rejects.toThrow(`redirect:/staff/venues?${returnQuery}`);
   const afterLogin = { searchParams: Promise.resolve({ returnTo: target }) };
-  availableVenues.mockResolvedValueOnce([{ id:'bistro', name:'Bistro', workspace:'management' },
+  availableVenues.mockResolvedValueOnce([{ id:'bistro.v2', name:'Bistro', workspace:'management' },
     { id:'another', name:'Another Venue', workspace:'management' }]);
   await expect(Venues(afterLogin)).rejects.toThrow(`redirect:${target}`);
   expect(acceptInvitations).toHaveBeenCalledWith({}, identity);
