@@ -31,14 +31,30 @@ export function feedbackReference(value) {
   return reference;
 }
 
-export async function readFeedbackInbox(db, identity, publicId, reference = '') {
+export async function readFeedbackInbox(db, identity, publicId, reference = '', { view = '', cursor = '' } = {}) {
   const ref = feedbackReference(reference);
+  if ((view && view !== 'attention') || (ref && view) || (cursor && view !== 'attention'))
+    throw new FeedbackInboxError(400, 'Choose a feedback view or search by reference.');
+  let boundary = {};
+  if (cursor) {
+    const [stamp, tail, extra] = cursor.split('|');
+    const at = new Date(stamp);
+    if (extra !== undefined || !refPattern.test(tail ?? '') || !Number.isFinite(at.getTime()) || at.toISOString() !== stamp)
+      throw new FeedbackInboxError(400, 'Refresh the notification list to start again.');
+    boundary = { $or: [{ receivedAt: { $lt: at } }, { receivedAt: at, reference: { $lt: tail } }] };
+  }
+  const attention = view === 'attention';
   return run(db, async session => {
     const { venue } = await feedbackGrant(db, identity, publicId, session);
-    const cases = await db.collection('feedbackCases').find({ venueId: venue._id, ...(ref && { reference: ref }) },
+    const cases = await db.collection('feedbackCases').find({ venueId: venue._id, ...(ref && { reference: ref }),
+      ...(attention && { state: { $ne: 'resolved' }, emailState: { $in: ['failed', 'needs_review'] } }), ...boundary },
       { session, projection: { _id: 0, reference: 1, category: 1, state: 1, receivedAt: 1, 'sensitive.message': 1, 'sensitive.tableLabel': 1, 'sensitive.orderReference': 1, emailState: 1, summary: 1 } })
       .sort({ receivedAt: -1, reference: -1 }).limit(51).toArray();
-    return { venueName: venue.name, hasMore: cases.length > 50, cases: cases.slice(0, 50).map(row => ({
+    const hasMore = cases.length > 50;
+    const last = cases[49];
+    return { venueName: venue.name, hasMore,
+      ...(attention && { nextCursor: hasMore ? `${last.receivedAt.toISOString()}|${last.reference}` : null }),
+      cases: cases.slice(0, 50).map(row => ({
       reference: row.reference, category: row.category, state: row.state,
       receivedAt: row.receivedAt.toISOString(), emailState: row.emailState ?? 'not_queued',
       ...(row.state === 'resolved' ? { message: row.summary ?? '' } : {

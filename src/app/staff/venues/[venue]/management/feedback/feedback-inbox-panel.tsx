@@ -20,8 +20,10 @@ function feedbackError(error: unknown, fallback: string) {
 export function FeedbackInboxPanel({ venue, initialReference }: { venue: string; initialReference: string }) {
   const [search, setSearch] = useState(initialReference);
   const [reference, setReference] = useState(initialReference);
+  const [attention, setAttention] = useState(false);
+  const [cursor, setCursor] = useState('');
   const [status, setStatus] = useState<{ message: string; failed?: boolean }>();
-  const query = staffApi.useFeedbackInboxQuery({ venue, reference }, {
+  const query = staffApi.useFeedbackInboxQuery({ venue, reference, ...(attention && { view: 'attention', cursor }) }, {
     pollingInterval: 15000, skipPollingIfUnfocused: true,
   });
   const [retry, sending] = staffApi.useRetryFeedbackNotificationMutation();
@@ -30,9 +32,19 @@ export function FeedbackInboxPanel({ venue, initialReference }: { venue: string;
 
   function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setAttention(false);
+    setCursor('');
     setReference(search.trim());
     setStatus(undefined);
-    if (search.trim() === reference) void query.refetch();
+    if (!attention && search.trim() === reference) void query.refetch();
+  }
+
+  function showList(nextAttention: boolean) {
+    setReference('');
+    setSearch('');
+    setCursor('');
+    setAttention(nextAttention);
+    setStatus(undefined);
   }
 
   async function queue(caseReference: string) {
@@ -57,14 +69,16 @@ export function FeedbackInboxPanel({ venue, initialReference }: { venue: string;
     <form onSubmit={find}>
       <label>Find case by reference <input value={search} onChange={e => setSearch(e.target.value)} placeholder="FB-…" maxLength={30} /></label>
       <button type="submit">Find case</button>
-      {reference && <button type="button" onClick={() => { setReference(''); setSearch(''); setStatus(undefined); }}>Show latest cases</button>}
+      {(reference || attention) && <button type="button" onClick={() => showList(false)}>Show latest cases</button>}
     </form>
+    <button type="button" aria-pressed={attention} onClick={() => showList(true)}>Notifications needing attention</button>
+    {attention && <p>Failed notifications and cases that need delivery reviewed.</p>}
     <button type="button" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh list</button>
     {query.isFetching && !data && <p>Loading feedback…</p>}
     {query.isError && <p role="alert">{feedbackError(query.error, 'Couldn’t load feedback. Try refreshing the list.')}</p>}
     {status && <p role={status.failed ? 'alert' : 'status'}>{status.message}</p>}
-    {!query.isError && data?.cases.length === 0 && <p>{reference ? 'No case matches this reference.' : 'No feedback yet.'}</p>}
-    {!query.isError && data?.hasMore && <p>Showing the latest 50 cases. Find an older case by its reference.</p>}
+    {!query.isError && data?.cases.length === 0 && <p>{reference ? 'No case matches this reference.' : attention ? 'No notifications need attention on this page.' : 'No feedback yet.'}</p>}
+    {!query.isError && !attention && data?.hasMore && <p>Showing the latest 50 cases. Find an older case by its reference.</p>}
     {!query.isError && data && <ul>{data.cases.map(row => <li key={row.reference}>
       <h2>{categories[row.category] ?? 'Feedback'}</h2>
       <p><strong>{row.reference}</strong> · <time dateTime={row.receivedAt}>{new Date(row.receivedAt).toLocaleString('en-AU')}</time></p>
@@ -78,5 +92,10 @@ export function FeedbackInboxPanel({ venue, initialReference }: { venue: string;
           {row.emailState === 'failed' ? 'Retry notification' : 'Queue notification'}
         </button>}
     </li>)}</ul>}
+    {attention && !query.isError && data?.nextCursor && <button type="button" onClick={() => {
+      setStatus(undefined);
+      setCursor(data.nextCursor ?? '');
+    }}>Older notifications</button>}
+    {attention && cursor && <button type="button" onClick={() => { setStatus(undefined); setCursor(''); }}>Newest notifications</button>}
   </section>;
 }

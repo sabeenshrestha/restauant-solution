@@ -127,7 +127,7 @@ A random venue feedback code is stored only as a SHA-256 digest with an independ
 
 ### Feedback notifications (FB-02)
 
-New submissions insert the case and one keyed feedback-email job atomically. The worker claims the job under a lease and stores the exact provider request and idempotency key before sending. It replays an uncertain result within a conservative 23-hour window using the same payload and key. A changed recipient or expired deduplication window requires manual review. Definitive provider rejection can be retried with current settings. The case remains visible if email fails or the worker is unavailable. A retry key is scoped to the venue and original case. Guest email fields are not projected into the inbox, and the provider receives only a case reference and protected link.
+New submissions insert the case and one keyed feedback-email job atomically. The worker claims the job under a lease and stores the exact provider request and idempotency key before sending. It replays an uncertain result within a conservative 23-hour window using the same payload and key. A changed recipient or expired deduplication window requires manual review. Definitive provider rejection can be retried with current settings. The case remains visible if email fails or the worker is unavailable. The inbox has a venue-scoped attention view over unresolved failed or needs-review cases, with paging by received time and reference. Reapply the feedback indexes to add the attention-query index before rollout. A retry key is scoped to the venue and original case. Guest email fields are not projected into the inbox, and the provider receives only a case reference and protected link.
 
 ### Feedback closure and restore
 

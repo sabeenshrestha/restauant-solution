@@ -58,3 +58,22 @@ test('hides prior feedback after access is lost and does not retry a resolved ca
   expect(screen.getByRole('alert')).toHaveTextContent('Access denied');
   expect(screen.queryByText('Synthetic case text')).not.toBeInTheDocument();
 });
+
+test('opens notification triage, pages older failures, and returns to latest cases', () => {
+  query({currentData:{cases:[],hasMore:false}});
+  const view = render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  fireEvent.click(screen.getByRole('button',{name:'Notifications needing attention'}));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith(
+    {venue:'bistro',reference:'',view:'attention',cursor:''}, expect.any(Object));
+  query({currentData:{cases:[row],hasMore:true,nextCursor:'older-fixture'}});
+  view.rerender(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  expect(screen.getByRole('button',{name:'Retry notification'})).toBeVisible();
+  fireEvent.click(screen.getByRole('button',{name:'Older notifications'}));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith(
+    {venue:'bistro',reference:'',view:'attention',cursor:'older-fixture'}, expect.any(Object));
+  fireEvent.click(screen.getByRole('button',{name:'Newest notifications'}));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith(
+    {venue:'bistro',reference:'',view:'attention',cursor:''}, expect.any(Object));
+  fireEvent.click(screen.getByRole('button',{name:'Show latest cases'}));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith({venue:'bistro',reference:''}, expect.any(Object));
+});

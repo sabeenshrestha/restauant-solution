@@ -220,9 +220,12 @@ test('feedback inbox uses scoped reads and retries the same reference without ec
   inbox.readFeedbackInbox.mockResolvedValueOnce({cases:[]}).mockRejectedValueOnce(Error('internal diagnostic'));
   const found = await response(getInbox,request('GET',{},undefined,'?reference='+reference),200);
   expect(await found.json()).toEqual({cases:[]});
-  expect(inbox.readFeedbackInbox).toHaveBeenCalledWith(db,identity,'bistro',reference);
+  expect(inbox.readFeedbackInbox).toHaveBeenCalledWith(db,identity,'bistro',reference,{view:'',cursor:''});
   const unavailable=await response(getInbox,request(),503);
   expect(await unavailable.json()).not.toHaveProperty('message','internal diagnostic');
+  inbox.readFeedbackInbox.mockResolvedValueOnce({cases:[],nextCursor:null});
+  await response(getInbox,request('GET',{},undefined,'?view=attention&cursor=test'),200);
+  expect(inbox.readFeedbackInbox).toHaveBeenLastCalledWith(db,identity,'bistro','',{view:'attention',cursor:'test'});
   inbox.retryFeedbackNotification.mockResolvedValueOnce({accepted:true});
   const queued=await response(retryNotification,request('POST',{'Idempotency-Key':'synthetic-retry'}),202);
   expect(await queued.json()).toEqual({accepted:true});

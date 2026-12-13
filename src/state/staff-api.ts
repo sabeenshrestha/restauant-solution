@@ -94,9 +94,10 @@ export const staffApi = createApi({
       invalidatesTags: (_result, error, { venue }) =>
         !error || error.status === 409 ? [{ type: 'RunnerAssignments', id: venue }] : [],
     }),
-    feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string }>({
-      query: ({ venue, reference }) => ({
-        url: `venues/${encodeURIComponent(venue)}/feedback`, params: reference ? { reference } : undefined,
+    feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string; view?: 'attention'; cursor?: string }>({
+      query: ({ venue, reference, view, cursor }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback`,
+        params: reference ? { reference } : view ? { view, ...(cursor && { cursor }) } : undefined,
       }),
       providesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],
       keepUnusedDataFor: 0,

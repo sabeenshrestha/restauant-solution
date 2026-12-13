@@ -19,8 +19,11 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }
     if (reference === undefined) {
-      const search = new URL(req.url).searchParams.get('reference') ?? '';
-      return Response.json(await readFeedbackInbox(await staffDatabase(), identity, venue, search), { headers });
+      const params = new URL(req.url).searchParams;
+      const search = params.get('reference') ?? '';
+      const view = params.get('view') ?? '';
+      const cursor = params.get('cursor') ?? '';
+      return Response.json(await readFeedbackInbox(await staffDatabase(), identity, venue, search, { view, cursor }), { headers });
     }
     if (req.headers.get('origin') !== config.origin)
       throw new FeedbackInboxError(403, 'A same-origin request is required.');
