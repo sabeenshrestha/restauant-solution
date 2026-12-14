@@ -79,8 +79,16 @@ export function FeedbackInboxPanel({ venue, initialReference }: { venue: string;
     }
   }
 
+  function openCase(caseReference: string) {
+    setAttention(false);
+    setCursor('');
+    setSearch(caseReference);
+    setReference(caseReference);
+    setStatus(undefined);
+  }
+
   const data = query.currentData;
-  return <section className="directory" aria-label="Venue feedback cases">
+  return <section className="directory staff-operation" aria-label="Venue feedback cases">
     <form onSubmit={find}>
       <label>Find case by reference <input value={search} onChange={e => setSearch(e.target.value)} placeholder="FB-…" maxLength={30} /></label>
       <button type="submit">Find case</button>
@@ -98,9 +106,12 @@ export function FeedbackInboxPanel({ venue, initialReference }: { venue: string;
       <h2>{categories[row.category] ?? 'Feedback'}</h2>
       <p><strong>{row.reference}</strong> · <time dateTime={row.receivedAt}>{new Date(row.receivedAt).toLocaleString('en-AU')}</time></p>
       <p>Case: {row.state === 'resolved' ? 'Resolved' : row.state === 'assigned' ? 'Assigned' : 'New'}</p>
-      <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.message}</p>
-      {row.tableLabel && <p>Table: {row.tableLabel}</p>}
-      {row.orderReference && <p>Order reference: {row.orderReference}</p>}
+      {reference ? <section aria-label="Case detail">
+        <p className="feedback-case-text">{row.message}</p>
+        {row.tableLabel && <p>Table: {row.tableLabel}</p>}
+        {row.orderReference && <p>Order reference: {row.orderReference}</p>}
+      </section> : <button type="button" onClick={() => openCase(row.reference)}
+        aria-label={`Open case ${row.reference}`}>Open case</button>}
       <p>Notification: {emailStatus[row.emailState] ?? 'Unknown'}</p>
       {data.previewSend && row.state !== 'resolved' && row.emailState === 'queued' &&
         <button type="button" onClick={() => void sendTestEmail(row.reference)}

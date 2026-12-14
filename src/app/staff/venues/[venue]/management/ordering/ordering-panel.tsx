@@ -36,9 +36,12 @@ export function OrderingPanel({ venue, initial }: { venue: string; initial: Orde
     }
   }
 
-  async function change() {
-    if (saving.isLoading || live.isError || needsRefresh) return;
-    const paused = !state.paused;
+  const [confirmPause, setConfirmPause] = useState(false);
+  const cannotChange = saving.isLoading || live.isError || needsRefresh || live.isLoading;
+
+  async function change(paused: boolean) {
+    if (cannotChange || state.paused === paused) return;
+    setConfirmPause(false);
     setNotice('');
     setError('');
     try {
@@ -58,17 +61,23 @@ export function OrderingPanel({ venue, initial }: { venue: string; initial: Orde
     : state.service === 'open' ? 'Accepting new orders'
     : state.service === 'outside_hours' ? 'Closed outside service hours'
     : 'Closed: service hours unavailable';
-  return <section aria-label="New order availability">
+  return <section className="staff-operation rs-guest-card" aria-label="New order availability">
     <h2>{label}</h2>
     <p>Service hours use {state.timeZone}. Resuming doesn’t open the venue outside service hours.</p>
     <p>This setting applies to new orders only. It does not edit existing order records.</p>
     {(live.isError || needsRefresh) && <p role="status">The latest ordering status couldn’t be verified. Refresh before changing it.</p>}
-    <button type="button" onClick={change} disabled={saving.isLoading || live.isError || needsRefresh || live.isLoading}>
+    <button type="button" onClick={() => state.paused ? void change(false) : setConfirmPause(true)} disabled={cannotChange}>
       {saving.isLoading ? 'Saving…' : state.paused ? 'Resume new orders' : 'Pause new orders'}
     </button>
     {' '}<button type="button" onClick={() => { setError(''); void refresh(); }} disabled={saving.isLoading || live.isFetching}>
       Refresh ordering status
     </button>
+    {confirmPause && !state.paused && <section className="rs-confirm-panel" aria-label="Confirm ordering pause">
+      <h3>Pause new orders?</h3>
+      <p>This changes new-order availability only. Existing order records aren’t edited.</p>
+      <button type="button" disabled={cannotChange} onClick={() => void change(true)}>Confirm pause</button>{' '}
+      <button type="button" onClick={() => setConfirmPause(false)}>Keep current setting</button>
+    </section>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
   </section>;

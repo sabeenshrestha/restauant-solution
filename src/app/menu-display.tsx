@@ -9,7 +9,10 @@ export function MenuDisplay({ menu }: { menu: PublicMenu }) {
     {menu.categories.length === 0 && <p>{menu.revision === 0
       ? 'The menu hasn’t been published yet. Please ask a staff member.'
       : 'No menu categories are available at this time.'}</p>}
-    {menu.categories.map(category => <section key={category.id}>
+    {menu.categories.length > 1 && <nav className="rs-category-links" aria-label="Menu categories">
+      {menu.categories.map(category => <a key={category.id} href={`#menu-${category.id}`}>{category.name}</a>)}
+    </nav>}
+    {menu.categories.map(category => <section key={category.id} id={`menu-${category.id}`}>
       <h3>{category.name}</h3>
       <ul>{menu.items.filter(item => item.categoryId === category.id).map(item => <li key={item.id}>
         {item.photoUrl && (
