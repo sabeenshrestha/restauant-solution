@@ -26,6 +26,24 @@ function errorText(error: unknown) {
   return 'Could not reach the menu service. Your edits are still here.';
 }
 
+function PhotoThumbnail({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <p className="menu-editor-photo-note" role="status">Photo couldn’t load. Check the link.</p>;
+  // biome-ignore lint/performance/noImgElement: Preview the public URL in the browser without a server-side fetch or referrer.
+  return <img className="menu-editor-photo-thumbnail" src={src} alt={name ? `Photo preview for ${name}` : 'Menu item photo preview'}
+    width={96} height={72} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+}
+
+function MenuPhotoPreview({ value, name }: { value: string; name: string }) {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const url = URL.canParse(trimmed) ? new URL(trimmed) : null;
+  if (!url || url.protocol !== 'https:' || url.username || url.password) {
+    return <p className="menu-editor-photo-note">Enter a public HTTPS image link to preview the photo.</p>;
+  }
+  return <PhotoThumbnail key={url.href} src={url.href} name={name} />;
+}
+
 export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEditorData }) {
   const [published, setPublished] = useState(initial);
   const [categories, setCategories] = useState(draftCategories(initial));
@@ -142,8 +160,11 @@ export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEdi
         </div>
         <label>Description <textarea maxLength={500} value={item.description}
           onChange={event => changeItem(item.id, { description: event.target.value })} /></label>
-        <label>Public HTTPS photo URL (optional) <input type="url" maxLength={1024} value={item.photoUrl}
-          onChange={event => changeItem(item.id, { photoUrl: event.target.value })} /></label>
+        <div className="menu-editor-photo-field">
+          <label>Public HTTPS photo URL (optional) <input type="url" maxLength={1024} value={item.photoUrl}
+            onChange={event => changeItem(item.id, { photoUrl: event.target.value })} /></label>
+          <MenuPhotoPreview value={item.photoUrl} name={item.name} />
+        </div>
         <label>Dietary labels (comma separated) <input value={item.dietary}
           onChange={event => changeItem(item.id, { dietary: event.target.value })} /></label>
         <label>Allergen labels (comma separated) <input value={item.allergens}
