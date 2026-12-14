@@ -1,5 +1,4 @@
 import { createHash, hkdfSync, randomBytes } from 'node:crypto';
-import { CompactEncrypt, compactDecrypt } from 'jose';
 import QRCode from 'qrcode';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 import { tableAuditLocation } from './table-audit-location.mjs';
@@ -64,6 +63,7 @@ const printKey = key => Buffer.from(hkdfSync('sha256', key, '', 'table-qr-print-
 const printContext = (table, version) => `${table._id.toHexString()}:${version}`;
 
 async function encryptPrintToken(key, token, table, version) {
+  const { CompactEncrypt } = await import('jose');
   return new CompactEncrypt(Buffer.from(token, 'ascii'))
     .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', ctx: printContext(table, version) })
     .encrypt(printKey(key));
@@ -94,6 +94,7 @@ export async function readTableQr(db, identity, venuePublicId, publicTableId, or
     const version = row.orderingQrVersion ?? 0;
     if (!table?.orderingQrPrint) return { token: null, version };
     try {
+      const { compactDecrypt } = await import('jose');
       const { plaintext, protectedHeader } = await compactDecrypt(table.orderingQrPrint, printKey(key),
         { keyManagementAlgorithms: ['dir'], contentEncryptionAlgorithms: ['A256GCM'] });
       const token = Buffer.from(plaintext).toString('utf8');
