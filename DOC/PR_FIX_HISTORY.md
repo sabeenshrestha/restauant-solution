@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#43 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#43 and #46 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -47,6 +47,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#43 merged into `develo
 | [#41](https://github.com/sabeenshrestha/restauant-solution/pull/41) | `169cdb8` | Preserved feedback case destinations for dotted venue IDs after sign-in. Added an authenticated Vercel queue drain and an opt-in cron template. Reviewed `afdf585`; local synthetic inbox and email checks passed. No live email or deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49043636256) |
 | [#42](https://github.com/sabeenshrestha/restauant-solution/pull/42) | `a781c98` | Increased the bounded feedback batch to 20 and added pacing, a stop on provider rate limiting, and a separate health signal for stalled work. Reviewed `c2bcaa7`; synthetic burst, monitor, and production smoke checks passed. No live monitoring or email enabled. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49068044049) |
 | [#43](https://github.com/sabeenshrestha/restauant-solution/pull/43) | `cd8cb33` | CR-14 adds a venue-scoped paginated view for older notification failures and delivery reviews. CR-15 makes missing or unusable scheduler configuration unhealthy. Reviewed `61c6cc4`; disposable MongoDB and inbox regressions passed after merge. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49069202432) |
+| [#46](https://github.com/sabeenshrestha/restauant-solution/pull/46) | `47965e2` | The Publish menu editor showed only the photo URL. Added browser-loaded thumbnails for saved and draft HTTPS URLs, with useful invalid or broken URL states. Seven targeted Jest cases and local Manager browser QA passed; hosted Preview rendered the thumbnails. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49203290650) |
 
 ## Other delivery records
 

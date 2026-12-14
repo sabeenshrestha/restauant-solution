@@ -4,7 +4,7 @@ export type FeedbackCase = {
   state: string;
   receivedAt: string;
   emailState: string;
-  message: string;
+  message?: string;
   tableLabel?: string;
   orderReference?: string;
 };

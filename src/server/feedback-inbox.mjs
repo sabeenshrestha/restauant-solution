@@ -48,7 +48,11 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
     const { venue } = await feedbackGrant(db, identity, publicId, session);
     const cases = await db.collection('feedbackCases').find({ venueId: venue._id, ...(ref && { reference: ref }),
       ...(attention && { state: { $ne: 'resolved' }, emailState: { $in: ['failed', 'needs_review'] } }), ...boundary },
-      { session, projection: { _id: 0, reference: 1, category: 1, state: 1, receivedAt: 1, 'sensitive.message': 1, 'sensitive.tableLabel': 1, 'sensitive.orderReference': 1, emailState: 1, summary: 1 } })
+      {
+        session,
+        projection: { _id: 0, reference: 1, category: 1, state: 1, receivedAt: 1, emailState: 1,
+          ...(ref && { 'sensitive.message': 1, 'sensitive.tableLabel': 1, 'sensitive.orderReference': 1, summary: 1 }) },
+      })
       .sort({ receivedAt: -1, reference: -1 }).limit(51).toArray();
     const hasMore = cases.length > 50;
     const last = cases[49];
@@ -57,10 +61,10 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
       cases: cases.slice(0, 50).map(row => ({
       reference: row.reference, category: row.category, state: row.state,
       receivedAt: row.receivedAt.toISOString(), emailState: row.emailState ?? 'not_queued',
-      ...(row.state === 'resolved' ? { message: row.summary ?? '' } : {
+      ...(ref && (row.state === 'resolved' ? { message: row.summary ?? '' } : {
         message: row.sensitive?.message ?? '', tableLabel: row.sensitive?.tableLabel ?? '',
         orderReference: row.sensitive?.orderReference ?? '',
-      }),
+      })),
     })) };
   });
 }

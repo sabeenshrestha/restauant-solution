@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { staffDatabase } from '../../../server/staff-db.mjs';
 import { isTableQrToken } from '../../../server/table-qr.mjs';
 import { readGuestMenu } from '../../../server/menu.mjs';
+import { RestaurantBrand } from '../../restaurant-brand';
 import { MenuDisplay } from '../../menu-display';
 import '../table-entry.css';
 
@@ -27,9 +28,12 @@ export default async function TableEntry({ params }: { params: Promise<{ tableTo
   const { table, menu } = result;
   return (
     <main className="table-entry">
-      <p>{table.venueName}</p>
-      <h1>{table.tableLabel}</h1>
-      <p>{table.floorName}</p>
+      <RestaurantBrand context="Table menu" />
+      <header className="rs-guest-card">
+        <p className="rs-eyebrow">{table.venueName}</p>
+        <h1>{table.tableLabel}</h1>
+        <p>{table.floorName}</p>
+      </header>
       <MenuDisplay menu={menu} />
     </main>
   );

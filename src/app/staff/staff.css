@@ -79,4 +79,56 @@ body:has(.staff-shell) {
 .menu-editor-days, .menu-editor-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .menu-editor-days label { display: flex; gap: .35rem; align-items: center; flex: 0 0 auto; padding: .25rem; min-height: 2rem; }
 .menu-editor-days input { width: auto; min-height: auto; }
+.menu-editor-photo-field { display: flex; flex-wrap: wrap; align-items: center; column-gap: .75rem; margin-block: .5rem; }
+.menu-editor-photo-field label { flex: 1 1 14rem; }
+.menu-editor-photo-thumbnail { display: block; object-fit: cover; border-radius: .5rem; background: #f0f4f2; border: 1px solid #d7dfdc; margin-bottom: .5rem; }
+.menu-editor-photo-note { flex: 1 0 100%; color: #465650; font-size: .875rem; }
 .menu-editor textarea { display: block; width: 100%; min-height: 4rem; box-sizing: border-box; padding: .5rem; font: inherit; }
+
+/* Shared staff treatment across sign-in, operations and management screens. */
+.staff-shell { box-sizing: border-box; padding: clamp(.65rem, 3vw, 2rem); align-items: start; background: var(--rs-paper); color: var(--rs-ink); }
+.staff-card { border-color: var(--rs-line); border-radius: var(--rs-radius); color: var(--rs-ink); }
+.staff-card:not(:has(.directory, .venue-settings, .staff-workspace, .staff-operation)) { margin-block: clamp(1rem, 10vh, 6rem); }
+.staff-card:has(.staff-workspace, .staff-operation) { width: min(66rem, 100%); }
+.staff-card:has(.menu-editor) { width: min(74rem, 100%); }
+.staff-card .rs-brand { padding-block-end: 1rem; border-bottom: 1px solid var(--rs-line); }
+.staff-card button { background: var(--rs-teal); }
+.staff-card button:hover:not(:disabled) { background: var(--rs-teal-dark); }
+.staff-card button:disabled { cursor: not-allowed; opacity: .6; }
+.staff-card :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  color: var(--rs-ink);
+  background: var(--rs-surface);
+  border: 1px solid var(--rs-line);
+  border-radius: .45rem;
+}
+.staff-card :is(h1, h2, h3, p, a, button, summary) { overflow-wrap: anywhere; }
+.staff-card .directory li { border: 1px solid var(--rs-line); border-radius: var(--rs-radius); padding: 1rem; margin-block: .65rem; background: var(--rs-surface); }
+.staff-card .directory li p { margin: .5rem 0; }
+.staff-card .directory li h2 { margin: 0; }
+.staff-card .directory label + button { justify-self: start; }
+.staff-card [role="alert"] { border-inline-start: .25rem solid var(--rs-danger); padding-inline-start: .65rem; }
+.staff-card .staff-workspace-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: .55rem; }
+.staff-card .staff-workspace-nav a { display: flex; align-items: center; min-height: 44px; padding: .55rem .75rem; box-sizing: border-box; font-weight: 650; border: 1px solid var(--rs-line); border-radius: .55rem; background: var(--rs-muted); text-decoration: none; }
+.staff-card .staff-workspace-nav a:hover { background: var(--rs-teal-soft); }
+.staff-card .rs-category-links a { padding: .2rem .75rem; }
+.menu-editor-categories { display: grid; gap: .85rem; min-width: 0; }
+.menu-editor-categories > fieldset { margin: 0; scroll-margin-block: .75rem; }
+@media (min-width: 58rem) {
+  .menu-editor-columns:has(nav) { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); gap: 1rem; }
+  .menu-editor-columns .rs-category-links { align-content: start; flex-direction: column; }
+}
+.staff-card .feedback-case-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.staff-card .rs-qr-card { width: fit-content; max-width: 100%; margin-block: 1rem; text-align: center; }
+.staff-card .rs-qr-card :is(h2,p) { margin: .25rem 0; }
+.staff-card .rs-qr-card img { display: block; width: min(100%, 16rem); height: auto; margin: .75rem auto 0; }
+.staff-card .rs-confirm-panel { margin-top: 1rem; padding: .9rem; border: 1px solid var(--rs-line); border-radius: var(--rs-radius); background: var(--rs-muted); }
+.staff-card .rs-confirm-panel h3 { margin: 0; }
+@media print {
+  body:has(.rs-qr-card) .staff-shell { min-height: 0; padding: 0; display: block; background: white; }
+  body:has(.rs-qr-card) .staff-card { width: auto; padding: 0; margin: 0; border: 0; }
+  body:has(.rs-qr-card) .staff-card > :not(.qr-flow),
+  .qr-flow:has(.rs-qr-card) > :not(.rs-qr-result, .rs-qr-card),
+  .qr-flow .rs-qr-result > :not(.rs-qr-card),
+  .rs-qr-card :is(button, a) { display: none; }
+  .staff-card .rs-qr-card { margin: 0 auto; break-inside: avoid; }
+}
