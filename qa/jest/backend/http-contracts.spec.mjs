@@ -21,7 +21,7 @@ import { POST as sendPreviewNotification } from '../../../src/app/api/v1/venues/
 import { GET as getAssignments } from '../../../src/app/api/v1/venues/[venueId]/tables/assignments/route';
 import { PUT as saveAssignment } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/assignment/route';
 import { GET as getAudit } from '../../../src/app/api/v1/venues/[venueId]/audit/route';
-import { POST as issueTableQr } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/qr/route';
+import { GET as getTableQr, PATCH as restoreTableQr, POST as issueTableQr } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/qr/route';
 import { POST as issueFeedbackQr } from '../../../src/app/api/v1/venues/[venueId]/feedback-qr/route';
 import { POST as sendFeedback } from '../../../src/app/api/v1/feedback/[feedbackToken]/cases/route';
 import { GET as guestTable } from '../../../src/app/api/v1/tables/[tableToken]/route';
@@ -49,7 +49,7 @@ jest.mock('../../../src/server/menu.mjs', () => ({
 }));
 jest.mock('../../../src/server/table-qr.mjs', () => ({
   TableQrError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
-  issueTableQr: jest.fn(), resolveTableQr: jest.fn(), isTableQrToken: jest.fn(),
+  issueTableQr: jest.fn(), readTableQr: jest.fn(), resolveTableQr: jest.fn(), isTableQrToken: jest.fn(),
 }));
 jest.mock('../../../src/server/feedback.mjs', () => ({
   FeedbackError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
@@ -100,9 +100,9 @@ afterEach(() => {
   else process.env.STAFF_APP_URL = originalOrigin;
 });
 
-const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox, getAssignments];
+const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox, getAssignments, getTableQr];
 const writers = [[inviteStaff, 'POST'], [updateStaff, 'PATCH'], [changeSettings, 'PUT'], [publishMenu, 'PUT'],
-  [issueTableQr, 'POST'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST'], [sendPreviewNotification, 'POST'], [saveAssignment, 'PUT']];
+  [issueTableQr, 'POST'], [restoreTableQr, 'PATCH'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST'], [sendPreviewNotification, 'POST'], [saveAssignment, 'PUT']];
 
 test.each([...reads.map(handler => [handler, 'GET']), ...writers])('%p denies unsigned requests', async (handler, verb) => {
   cookies.mockResolvedValue({ get: () => undefined });
@@ -181,10 +181,25 @@ test('table and feedback QR issuance validate version and keep feedback gated', 
     await response(handler, request('POST', { 'If-Match': '2' }), 400);
     await response(handler, request('POST'), 201);
   }
-  expect(qr.issueTableQr).toHaveBeenCalledWith(db, identity, 'bistro', 'table-12', 2, origin);
+  expect(qr.issueTableQr).toHaveBeenCalledWith(db, identity, 'bistro', 'table-12', 2, origin, undefined, undefined);
   expect(feedback.issueFeedbackQr).toHaveBeenCalledWith(db, identity, 'bistro', 2, origin);
   feedback.feedbackEnabled.mockReturnValue(false);
   await response(issueFeedbackQr, request('POST'), 404);
+});
+
+test('table QR reprint is private and restoration checks scope, origin and bounded input', async () => {
+  qr.readTableQr.mockResolvedValue({ version: 2, code: null });
+  await response(getTableQr, request('GET', { 'X-Staff-Scope': 'different' }), 409);
+  await response(getTableQr, request(), 200);
+  expect(qr.readTableQr).toHaveBeenCalledTimes(1);
+  const token = 'A'.repeat(43);
+  qr.issueTableQr.mockResolvedValue({ version: 2 });
+  await response(restoreTableQr, request('PATCH', { origin: 'https://other.example.test' }, token), 403);
+  await response(restoreTableQr, request('PATCH', {}, 'A'.repeat(44)), 400);
+  await response(restoreTableQr, request('PATCH', { 'If-Match': '2' }, token), 400);
+  await response(restoreTableQr, request('PATCH', {}, token), 200);
+  expect(qr.issueTableQr).toHaveBeenCalledTimes(1);
+  expect(qr.issueTableQr).toHaveBeenCalledWith(db, identity, 'bistro', 'table-12', 2, origin, undefined, token);
 });
 
 test.each([[guestTable, qr.resolveTableQr, { tableLabel: 'Table 12' }], [guestMenu, menu.readGuestMenu, { menu: { revision: 2 } }]])(

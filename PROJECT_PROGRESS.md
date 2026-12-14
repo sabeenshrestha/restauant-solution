@@ -112,6 +112,8 @@ Follow-up review found an old code could still be downloaded while replacement w
 
 [PR #19](https://github.com/sabeenshrestha/restauant-solution/pull/19) merged into `develop` at `80ce4bc`. Post-merge regression passed on that exact revision. In the disposable production-mode preview a Super Admin replaced the QR, the previous link stopped working, and the new link opened Upstairs, Table 12 without sign-in. Manager issuance was denied and stale replacements were rejected. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48962933199).
 
+**VEN-03 reprinting.** Super Admins can view and reprint the selected table’s current code without replacement. For older digest-only codes, restoring from the original guest link preserves the printed code.
+
 **VEN-03 QA signed off, 14 December 2026.** The Android screenshot submitted for the Table 12 QR check on `3daf1f3` showed QA Bistro (synthetic), Upstairs, Table 12 and the guest menu without sign-in. The guest-only HTTPS tunnel returned 200 for the table page and 404 for the staff page. This used a disposable local build and database, not Vercel or pilot data.
 
 [PR #34](https://github.com/sabeenshrestha/restauant-solution/pull/34) merged at `bd70aee`. Table QR issuance and replacement now share the active venue transaction. Synthetic tests verified denied changes leave the previous QR and audit history intact. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48986699752) passed. No deployment.

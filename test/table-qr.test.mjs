@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomBytes } from 'node:crypto';
 import { MongoClient, ObjectId } from 'mongodb';
-import { issueTableQr, listTableQr, resolveTableQr } from '../src/server/table-qr.mjs';
+import { issueTableQr, listTableQr, readTableQr, resolveTableQr } from '../src/server/table-qr.mjs';
 import { ensureTableQrIndex } from '../scripts/table-qr-index.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
 
@@ -20,6 +20,7 @@ test('the table QR identifies only an active table, rotates atomically, and leak
   const db = client.db(`table_qr_test_${new ObjectId().toHexString()}`);
   const first = new ObjectId(), second = new ObjectId(), id = new ObjectId(), legacy = new ObjectId();
   const origin = 'https://restaurant.example.test';
+  const key = randomBytes(32);
   const getToken = url => new URL(url).pathname.split('/').at(-1);
   async function staff(subject, role, venueId) {
     const staffId = new ObjectId();
@@ -72,7 +73,23 @@ test('the table QR identifies only an active table, rotates atomically, and leak
     assert.match(stored.orderingTokenDigest, /^[0-9a-f]{64}$/);
     assert.equal(stored.version, 1, 'QR version must not interfere with table edits');
     assert.ok(!JSON.stringify(stored).includes(token));
-    const rotated = await issueTableQr(db, admin, 'pilot', 'table12', 1, origin);
+    assert.deepEqual(await readTableQr(db, admin, 'pilot', 'table12', origin, key), { version: 1, code: null });
+    await assert.rejects(issueTableQr(db, admin, 'pilot', 'table12', 1, origin, key, randomBytes(32).toString('base64url')), { status: 422 });
+    const restored = await issueTableQr(db, admin, 'pilot', 'table12', 1, origin, key, token);
+    assert.deepEqual(restored, issued);
+    const restoredRow = await db.collection('diningTables').findOne({ _id: id });
+    assert.equal(restoredRow.orderingQrVersion, 1);
+    assert.equal(restoredRow.orderingTokenDigest, stored.orderingTokenDigest);
+    assert.ok(!JSON.stringify(restoredRow).includes(token));
+    assert.deepEqual(await readTableQr(db, admin, 'pilot', 'table12', origin, key), { version: 1, code: issued });
+    assert.deepEqual(await readTableQr(db, admin, 'pilot', 'table12', origin, randomBytes(32)), { version: 1, code: null });
+    assert.equal(await db.collection('auditEvents').countDocuments({ venueId: first }), 1);
+    await assert.rejects(readTableQr(db, manager, 'pilot', 'table12', origin, key), { status: 403 });
+    await assert.rejects(readTableQr(db, otherAdmin, 'pilot', 'table12', origin, key), { status: 403 });
+    await assert.rejects(readTableQr(db, admin, 'pilot', 'otherTable', origin, key), { status: 404 });
+    const rotated = await issueTableQr(db, admin, 'pilot', 'table12', 1, origin, key);
+    assert.deepEqual(await readTableQr(db, admin, 'pilot', 'table12', origin, key), { version: 2, code: rotated });
+    await assert.rejects(issueTableQr(db, admin, 'pilot', 'table12', 2, origin, key, token), { status: 422 });
     assert.equal(await resolveTableQr(db, token), null);
     const current = getToken(rotated.url);
     assert.equal((await resolveTableQr(db, current)).floorName, 'Upstairs');
@@ -82,18 +99,20 @@ test('the table QR identifies only an active table, rotates atomically, and leak
     const venues = db.collection('venues');
     const tables = db.collection('diningTables');
     const storedBeforeDeactivation = await tables.findOne({ _id: id });
-    assert.equal((await venues.findOne({ _id: first })).tableOrderingQrSequence, 2,
-      'only successful issuance and replacement write the venue');
+    assert.equal((await venues.findOne({ _id: first })).tableOrderingQrSequence, 3,
+      'only successful issuance, restoration and replacement write the venue');
     await venues.updateOne({ _id: first }, { $set: { active: false } });
+    await assert.rejects(readTableQr(db, admin, 'pilot', 'table12', origin, key), { status: 403 });
     await assert.rejects(issueTableQr(db, admin, 'pilot', 'table12', 2, origin), { status: 403 });
     await assert.rejects(issueTableQr(db, admin, 'pilot', legacy.toHexString(), 0, origin), { status: 403 });
     assert.deepEqual(await tables.findOne({ _id: id }), storedBeforeDeactivation);
     assert.equal(await db.collection('auditEvents').countDocuments({ venueId: first }), 2);
-    assert.equal((await venues.findOne({ _id: first })).tableOrderingQrSequence, 2);
+    assert.equal((await venues.findOne({ _id: first })).tableOrderingQrSequence, 3);
     assert.equal(await resolveTableQr(db, current), null);
     await db.collection('venues').updateOne({ _id: first }, { $set: { active: true } });
     await db.collection('diningTables').updateOne({ _id: id }, { $set: { active: false } });
     assert.equal(await resolveTableQr(db, current), null);
+    await assert.rejects(readTableQr(db, admin, 'pilot', 'table12', origin, key), { status: 404 });
     await assert.rejects(issueTableQr(db, admin, 'pilot', 'table12', 2, origin), { status: 404 });
 
     const audits = await db.collection('auditEvents').find({ venueId: first }).toArray();

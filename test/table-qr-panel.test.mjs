@@ -38,6 +38,9 @@ test('table QR replacement hides the old download and guest link until a new cod
   const originalUrl = 'https://venue.test/t/original';
   const currentUrl = 'https://venue.test/t/current';
   t.mock.method(globalThis, 'fetch', request => {
+    if (request.method === 'GET') return Promise.resolve(Response.json({
+      version: 2, code: { url: currentUrl, image: currentImage, version: 2 },
+    }));
     versions.push(request.headers.get('if-match'));
     if (versions.length === 1) return Promise.resolve(Response.json({ version: 1, image: originalImage, url: originalUrl }, { status: 201 }));
     if (versions.length === 2) {
@@ -50,7 +53,10 @@ test('table QR replacement hides the old download and guest link until a new cod
   const download = () => window.document.querySelector('a[download]');
   const guestLink = () => window.document.querySelector('a[target=_blank]');
   const confirm = () => window.document.querySelector('input[type=checkbox]');
-  const settle = async () => { await Promise.all(store.dispatch(staffApi.util.getRunningMutationsThunk())); };
+  const settle = async () => {
+    await Promise.all([...store.dispatch(staffApi.util.getRunningMutationsThunk()),
+      ...store.dispatch(staffApi.util.getRunningQueriesThunk())]);
+  };
   const view = (initialVersion, key) => createElement(Provider, { store },
     createElement(TableQrPanel, { key, venue: 'test',
       tables: [{ id: 'table12', label: 'Table 12', floor: 'Upstairs', revision: initialVersion }],
@@ -78,10 +84,14 @@ test('table QR replacement hides the old download and guest link until a new cod
     assert.ok(button('Reload'));
     assert.deepEqual(versions, ['"0"', '"1"']);
 
-    // Simulate a full reload whose server data confirms version 2 committed.
+    // A full reload reprints the server's current code without a mutation.
     await act(async () => root.render(view(2, 'after-reload')));
-    assert.ok(download() === null);
-    assert.ok(guestLink() === null);
+    for (let i = 0; i < 15 && !download(); i++) {
+      await act(async () => { await settle(); await new Promise(resolve => setTimeout(resolve, 20)); });
+    }
+    assert.equal(download()?.getAttribute('href'), currentImage, window.document.querySelector('main').textContent);
+    assert.equal(guestLink()?.getAttribute('href'), currentUrl);
+    assert.deepEqual(versions, ['"0"', '"1"']);
     assert.equal(button('Replace code').disabled, true);
     await act(async () => confirm().click());
     await act(async () => { button('Replace code').click(); await settle(); });
