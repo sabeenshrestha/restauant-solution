@@ -5,11 +5,12 @@ import { Provider, useDispatch, useSelector } from 'react-redux';
 import { MenuDisplay } from '../../menu-display';
 import { RestaurantBrand } from '../../restaurant-brand';
 import { guestCartActions as actions, makeGuestCartStore, maxCartNote, maxCartQuantity, readCart, type GuestCartStore } from '../../../state/guest-cart';
+import { CartReviewPanel, formatReviewTotal, type ReviewResponse, type ServiceBlock } from './cart-review-panel';
 import type { PublicMenu } from '../../../state/menu-types';
 
 type Table = { venueName: string; floorName: string; tableLabel: string };
 type Ordering = 'open' | 'paused' | 'outside_hours' | 'hours_unavailable';
-type Props = { scope: string; menu: PublicMenu; table: Table; ordering: Ordering };
+type Props = { scope: string; menu: PublicMenu; table: Table; ordering: Ordering; reviewUrl?: string };
 const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
 const serviceLabels: Record<Ordering, string> = {
   open: 'Active table', paused: 'Ordering paused', outside_hours: 'Outside service hours', hours_unavailable: 'Service hours unavailable',
@@ -28,7 +29,13 @@ function monitorView(notify: () => void) {
   return () => window.removeEventListener('hashchange', notify);
 }
 
-function Cart({ menu, table, ordering, canSave }: Omit<Props, 'scope'> & { canSave: boolean }) {
+function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<Props, 'scope'> & { canSave: boolean }) {
+  const [menu, setMenu] = useState(initialMenu);
+  const [review, setReview] = useState<{ key: string; response: ReviewResponse }>();
+  const [checking, setChecking] = useState(false);
+  const activeCheck = useRef<AbortController>(null);
+  const [serviceBlock, setServiceBlock] = useState<ServiceBlock>();
+  useEffect(() => () => activeCheck.current?.abort(), []);
   const { ready, lines } = useSelector((state: ReturnType<GuestCartStore['getState']>) => state);
   const dispatch = useDispatch<GuestCartStore['dispatch']>();
   const online = useSyncExternalStore(monitorConnection, () => navigator.onLine, () => true);
@@ -45,7 +52,37 @@ function Cart({ menu, table, ordering, canSave }: Omit<Props, 'scope'> & { canSa
   const count = lines.reduce((n, line) => n + line.quantity, 0);
   const cents = lines.reduce((n, line) => n + (visibleItems.get(line.id)?.priceCents ?? 0) * line.quantity, 0);
   const unavailable = lines.some(line => !visibleItems.has(line.id));
-  const readOnly = ordering !== 'open';
+  const service = serviceBlock ?? ordering;
+  const readOnly = service !== 'open';
+  const request = { revision: menu.revision, totalCents: cents, lines: lines.map(line => ({
+    id: line.id, quantity: line.quantity, unitPriceCents: visibleItems.get(line.id)?.priceCents ?? 0,
+  })) };
+  const reviewKey = JSON.stringify(request);
+  const result = review?.key === reviewKey ? review.response : undefined;
+
+  async function checkCart() {
+    if (!reviewUrl || !online || readOnly || activeCheck.current || !count) return;
+    const controller = new AbortController();
+    activeCheck.current = controller;
+    setChecking(true);
+    setReview(undefined);
+    try {
+      const res = await fetch(reviewUrl, { method: 'POST', body: reviewKey, cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' }, referrerPolicy: 'no-referrer', signal: controller.signal });
+      const reply = await res.json();
+      if (controller.signal.aborted) return;
+      const parsed: ReviewResponse = (
+        res.ok && reply.kind === 'ready' || res.status === 409 && ['changed', 'blocked'].includes(reply.kind)
+      ) ? reply : { kind: 'error', message: typeof reply.message === 'string' ? reply.message : 'Try checking the cart again.' };
+      if (parsed.kind === 'blocked') setServiceBlock(parsed.reason);
+      setReview({ key: reviewKey, response: parsed });
+    } catch {
+      if (!controller.signal.aborted) setReview({ key: reviewKey, response: { kind: 'error', message: 'Couldn’t check the cart. Your draft hasn’t changed.' } });
+    } finally {
+      activeCheck.current = null;
+      if (!controller.signal.aborted) setChecking(false);
+    }
+  }
   const add = ready && !readOnly ? (id: string) => dispatch(actions.increment(id)) : undefined;
 
   return <div className="guest-cart" id={isOrder ? 'order' : 'menu'}>
@@ -53,13 +90,13 @@ function Cart({ menu, table, ordering, canSave }: Omit<Props, 'scope'> & { canSa
     <header className="rs-guest-card cart-table">
       <div className="cart-table-heading">
         <p className="rs-eyebrow">{isOrder ? 'Confirmed seating' : table.venueName}</p>
-        <span className="cart-badge" data-notice={!online || readOnly}>{online ? serviceLabels[ordering] : 'Offline'}</span>
+        <span className="cart-badge" data-notice={!online || readOnly}>{online ? serviceLabels[service] : 'Offline'}</span>
       </div>
       <h1 ref={tableHeading} tabIndex={-1}>{isOrder ? table.venueName : table.tableLabel}</h1>
       <p>{isOrder ? `${table.floorName} · ${table.tableLabel}` : table.floorName}</p>
     </header>
     {!online && <p className="cart-notice" role="status">Connection lost. {canSave ? 'Your cart is saved on this device.' : 'Keep this page open to retain your cart.'} No order will be sent.</p>}
-    {readOnly && <p className="cart-notice" role="status">{serviceLabels[ordering]}. You can browse the menu and review your existing cart.</p>}
+    {readOnly && <p className="cart-notice" role="status">{serviceLabels[service]}. You can browse the menu and review your existing cart. <button type="button" disabled={!online} onClick={() => window.location.reload()}>Refresh service status</button></p>}
     {!canSave && <p className="cart-notice" role="status">This browser can’t save your cart. Keep this page open to retain it.</p>}
     {isOrder ? <section className="cart-order" aria-labelledby="guest-cart-title">
       <div className="cart-section-heading">
@@ -112,9 +149,24 @@ function Cart({ menu, table, ordering, canSave }: Omit<Props, 'scope'> & { canSa
             <strong>{unavailable ? 'Available items subtotal' : 'Cart total'} (AUD):</strong> <strong>{money.format(cents / 100)}</strong>
           </p>
         </div>
-        <button className="cart-primary cart-checkout" type="button" disabled aria-describedby="cart-checkout-hint">
-          Continue to payment · {money.format(cents / 100)}
-        </button>
+        {result?.kind === 'changed' ? <CartReviewPanel review={result} previous={cents}
+          nameById={id => visibleItems.get(id)?.name ?? 'A saved item'}
+          cancel={() => setReview(undefined)} accept={() => {
+            setMenu(result.menu);
+            dispatch(actions.removeUnavailable(result.changes.filter(change => change.kind === 'unavailable').map(change => change.id)));
+            setReview(undefined);
+          }} /> : <>
+          {reviewUrl && <button className="cart-primary cart-checkout" type="button"
+            disabled={checking || !online || readOnly} onClick={() => void checkCart()}>
+            {checking ? 'Checking cart…' : 'Check cart'}
+          </button>}
+          {result?.kind === 'ready' && <p className="cart-notice" role="status">
+            Cart verified at {formatReviewTotal(result.totalCents)}. No order was placed.
+          </p>}
+          {result?.kind === 'error' && <p className="cart-notice" role="alert">{result.message}</p>}
+          {(!reviewUrl || result?.kind === 'ready') && <button className="cart-primary cart-checkout" type="button"
+            disabled aria-describedby="cart-checkout-hint">Continue to payment · {money.format(cents / 100)}</button>}
+        </>}
         <p className="cart-secondary cart-checkout-hint" id="cart-checkout-hint">Ordering and payment aren’t available yet.</p>
         <p className="cart-continue"><a href="#menu">{readOnly ? 'Browse menu (read-only)' : 'Add more items'}</a></p>
       </>}
@@ -126,7 +178,7 @@ function Cart({ menu, table, ordering, canSave }: Omit<Props, 'scope'> & { canSa
   </div>;
 }
 
-export function GuestCart({ scope, menu, table, ordering }: Props) {
+export function GuestCart({ scope, menu, table, ordering, reviewUrl }: Props) {
   const [store] = useState(makeGuestCartStore);
   const [canSave, setCanSave] = useState(true);
   useEffect(() => {
@@ -151,6 +203,6 @@ export function GuestCart({ scope, menu, table, ordering }: Props) {
   }, [scope, store]);
 
   return <Provider store={store}>
-    <Cart menu={menu} table={table} ordering={ordering} canSave={canSave} />
+    <Cart menu={menu} table={table} ordering={ordering} reviewUrl={reviewUrl} canSave={canSave} />
   </Provider>;
 }

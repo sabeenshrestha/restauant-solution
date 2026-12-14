@@ -12,6 +12,9 @@ A table QR identifies the venue and table. The guest session grants access to th
 
 ## Guest and staff-assisted checkout
 
+**Implemented cart review (Stitch S11–S12):** POST `/api/v1/tables/{tableToken}/cart-review` with JSON containing `revision`, `totalCents` and 1–150 unique `lines` of `id`, `quantity` (1–99) and `unitPriceCents`. Notes stay on the device. The server resolves the current active table and checks venue pause, local service hours, published category availability, menu revision and AUD prices from one snapshot. A matching cart returns 200 `kind: "ready"`; a changed one returns 409 `kind: "changed"` with the current visible menu, changes and proposed total; a closed or paused venue returns 409 `kind: "blocked"`. A no-longer-valid table code returns 404. This is a read-only check, not a quote guarantee, order, or payment. The write path must revalidate before creating anything.
+
+
 1. Resolve the table token, fetch the menu and show the table and total. Send the menu revision and confirmed total when submitting the cart.
 2. A guest submits on their own phone using `submitGuestOrder`. For an assisted order, staff use `submitAssistedOrder` on their device and give the guest the returned application link. The guest’s phone exchanges its secret using `resolvePaymentLink`, then follows the indicated action.
 3. If the order is paid, show its digital receipt. If the outcome is uncertain, show **Checking payment** and recover the same order. An expired unpaid checkout needs a fresh availability and price check before another attempt. A 409 after a cart change requires the guest to review the revised total.
@@ -114,6 +117,7 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 |---|---|---|---:|---|---|
 | `GET /tables/{tableToken}` | `resolveTable` | public | 200 | — | VEN-03 |
 | `GET /tables/{tableToken}/menu` | `browseMenu` | public | 200 | — | MEN-01, MEN-02, MEN-03, VEN-06 |
+| `POST /tables/{tableToken}/cart-review` | `reviewGuestCart` | public, same-origin | 200 / 409 | — | ORD-01, ORD-04 (read-only check) |
 | `POST /tables/{tableToken}/orders` | `submitGuestOrder` | public | 201 | Yes | ORD-01, ORD-02, ORD-04, PAY-01, PAY-02 |
 | `POST /venues/{venueId}/tables/{tableId}/orders` | `submitAssistedOrder` | authorised venue staff | 201 | Yes | ORD-03, ORD-04, PAY-01 |
 | `POST /guest/payment-links/resolve` | `resolvePaymentLink` | public | 200 | — | ORD-03, PAY-02, PAY-03 |

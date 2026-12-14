@@ -28,6 +28,6 @@ export default async function TableEntry({ params }: { params: Promise<{ tableTo
   const { table, menu, ordering = 'hours_unavailable' } = result;
   const scope = createHash('sha256').update(`guest-cart-v1:${tableToken}`).digest('hex');
   return <main className="table-entry">
-    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} />
+    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} reviewUrl={`/api/v1/tables/${encodeURIComponent(tableToken)}/cart-review`} />
   </main>;
 }
