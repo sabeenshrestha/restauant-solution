@@ -106,7 +106,7 @@ test('feedback retry uses the same key until the guest changes the submission', 
   try {
     render(<FeedbackForm token="sample-table-code" />);
     expect(screen.queryByLabelText(/Email for follow-up/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Feedback type'), { target: { value: 'suggestion' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Suggestion' }));
     const message = screen.getByLabelText('Feedback', { exact: true });
     const send = screen.getByRole('button', { name: 'Send feedback' });
     fireEvent.change(message, { target: { value: 'More vegan options' } });

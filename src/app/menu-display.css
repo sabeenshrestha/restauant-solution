@@ -5,3 +5,9 @@
 .menu-display h4 { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: space-between; margin: 0; }
 .menu-display p { margin: .4rem 0; }
 .menu-display small { font-size: .65em; font-weight: normal; }
+
+.menu-display li { background: var(--rs-surface); border: 1px solid var(--rs-line); border-radius: var(--rs-radius); padding: .85rem; margin-block: .55rem; }
+.menu-display h3 { margin-block: 1.15rem .45rem; }
+.menu-display section { scroll-margin-block: 1rem; }
+.menu-display h4 span { color: var(--rs-teal-dark); }
+.menu-display p { color: var(--rs-secondary); }

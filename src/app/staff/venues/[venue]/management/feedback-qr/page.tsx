@@ -18,6 +18,6 @@ export default async function FeedbackQrPage({ params }: { params: Promise<{ ven
     <h1>Feedback QR code</h1>
     <p>{qr.name}</p>
     <p>This code is for feedback, not table orders. Use synthetic feedback in the test venue until the feedback inbox and email notifications are ready.</p>
-    <FeedbackQrPanel venue={venue} initialVersion={qr.version} />
+    <FeedbackQrPanel venue={venue} venueName={qr.name} initialVersion={qr.version} />
   </>;
 }

@@ -2,11 +2,12 @@ import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolki
 
 export const maxCartQuantity = 99;
 const maxLines = 150;
-export type CartLine = { id: string; quantity: number };
+export const maxCartNote = 160;
+export type CartLine = { id: string; quantity: number; note?: string };
 type CartState = { lines: CartLine[]; ready: boolean };
 
 export function readCart(value: string | null): CartLine[] {
-  if (!value || value.length > 50000) return [];
+  if (!value || value.length > 200000) return [];
   try {
     const rows: unknown = JSON.parse(value);
     if (!Array.isArray(rows) || rows.length > maxLines) return [];
@@ -17,7 +18,8 @@ export function readCart(value: string | null): CartLine[] {
       if (typeof id !== 'string' || !id || id.length > 128 || seen.has(id) ||
         typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > maxCartQuantity) return [];
       seen.add(id);
-      return [{ id, quantity }];
+      const note = 'note' in row && typeof row.note === 'string' ? row.note.slice(0, maxCartNote) : '';
+      return [{ id, quantity, ...(note && { note }) }];
     });
   } catch {
     return [];
@@ -44,6 +46,13 @@ const cart = createSlice({
       if (!line) return;
       if (line.quantity === 1) state.lines.splice(index, 1);
       else line.quantity -= 1;
+    },
+    setNote(state, action: PayloadAction<{ id: string; note: string }>) {
+      const line = state.lines.find(row => row.id === action.payload.id);
+      if (!line) return;
+      const note = action.payload.note.slice(0, maxCartNote);
+      if (note) line.note = note;
+      else delete line.note;
     },
     remove(state, action: PayloadAction<string>) {
       state.lines = state.lines.filter(row => row.id !== action.payload);

@@ -7,55 +7,91 @@ const items = [{ id: 'momo', categoryId: 'mains', name: 'Vegetable Momo', priceC
   description: '', photoUrl: '', dietary: [], allergens: [] }];
 const menu = { revision: 4, currency: 'AUD', categories: [{ id: 'mains', name: 'Mains' }], items };
 const key = 'restaurant:guest-cart:v1:test-table';
-const cart = () => within(screen.getByRole('region', { name: 'Your cart' }));
+const cart = () => within(screen.getByRole('region', { name: /Your order|Preserved cart/ }));
 const add = () => fireEvent.click(screen.getByRole('button', { name: 'Add Vegetable Momo to cart' }));
+const show = (id) => {
+  window.history.replaceState(null, '', id);
+  fireEvent(window, new Event('hashchange'));
+};
+const viewCart = (extra = {}) => render(<GuestCart scope="test-table" menu={menu} table={table} ordering="open" {...extra} />);
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  localStorage.clear();
+  window.history.replaceState(null, '', '/');
+});
 afterEach(() => jest.restoreAllMocks());
 
-test('adds dishes, edits quantities, calculates AUD totals and returns to an empty cart', () => {
-  render(<GuestCart scope="test-table" menu={menu} table={table} />);
-  expect(cart().getByText(/QA Bistro.*Upstairs.*Ama Dablam/)).toBeVisible();
-  expect(cart().getByText(/Your cart is empty/)).toBeVisible();
+test('switches between menu and order, edits quantities and calculates AUD totals', () => {
+  viewCart();
+  expect(screen.getByRole('heading', { name: 'Ama Dablam' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Order 0' })).toHaveAttribute('href', '#order');
+  show('#order');
+  expect(cart().getByText('Your cart is empty')).toBeVisible();
+  expect(cart().getByRole('link', { name: 'Return to menu' })).toHaveAttribute('href', '#menu');
+  show('#menu');
   add();
+  show('#order');
+  expect(screen.getByRole('heading', { name: 'QA Bistro' })).toBeVisible();
+  expect(screen.getByText('Upstairs · Ama Dablam')).toBeVisible();
   fireEvent.click(cart().getByRole('button', { name: 'Increase Vegetable Momo quantity' }));
   expect(cart().getByText('Qty 2')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'View cart (2)' })).toHaveAttribute('href', '#your-cart');
+  expect(screen.getByRole('link', { name: 'Order 2' })).toHaveAttribute('aria-current', 'page');
   expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$29.00');
+  expect(cart().getByRole('button', { name: /Continue to payment/ })).toBeDisabled();
   for (let i = 0; i < 2; i++) fireEvent.click(cart().getByRole('button', { name: 'Decrease Vegetable Momo quantity' }));
-  expect(cart().getByText(/Your cart is empty/)).toBeVisible();
+  expect(cart().getByText('Your cart is empty')).toBeVisible();
   expect(localStorage.getItem(key)).toBeNull();
-  expect(screen.queryByRole('button', { name: /pay|submit/i })).toBeNull();
 });
 
-test('restores only the matching table draft and totals the current published price', () => {
-  const view = render(<GuestCart scope="test-table" menu={menu} table={table} />);
+test('restores only the matching table draft with notes and current published prices', () => {
+  const page = viewCart();
   add();
-  view.unmount();
-  const different = render(<GuestCart scope="other-table" menu={menu} table={table} />);
-  expect(cart().getByText(/Your cart is empty/)).toBeVisible();
+  show('#order');
+  fireEvent.click(cart().getByText('Add note'));
+  fireEvent.change(cart().getByRole('textbox', { name: 'Note for Vegetable Momo' }), { target: { value: 'No chilli' } });
+  page.unmount();
+  const different = viewCart({ scope: 'other-table' });
+  expect(cart().getByText('Your cart is empty')).toBeVisible();
   different.unmount();
-  render(<GuestCart scope="test-table" menu={{ ...menu, items: [{ ...items[0], priceCents: 1500 }] }} table={table} />);
+  viewCart({ menu: { ...menu, items: [{ ...items[0], priceCents: 1500 }] } });
   expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$15.00');
+  fireEvent.click(cart().getByText('Edit note'));
+  expect(cart().getByRole('textbox', { name: 'Note for Vegetable Momo' })).toHaveValue('No chilli');
 });
 
-test('retains the draft when the connection drops', () => {
+test('shows the offline treatment and preserves the draft while reconnecting', () => {
   const link = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true);
-  render(<GuestCart scope="test-table" menu={menu} table={table} />);
+  viewCart();
   add();
+  show('#order');
   link.mockReturnValue(false);
   fireEvent(window, new Event('offline'));
-  expect(cart().getByRole('status')).toHaveTextContent('You’re offline.');
+  expect(screen.getByRole('status')).toHaveTextContent('Connection lost');
+  expect(screen.getByText('Offline')).toBeVisible();
   expect(cart().getByText('Qty 1')).toBeVisible();
   expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1 }]);
   link.mockReturnValue(true);
   fireEvent(window, new Event('online'));
-  expect(cart().queryByRole('status')).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
+test.each(['paused', 'outside_hours', 'hours_unavailable'])('keeps the cart read-only while service is %s', ordering => {
+  localStorage.setItem(key, JSON.stringify([{ id: 'momo', quantity: 1, note: 'No chilli' }]));
+  viewCart({ ordering });
+  expect(screen.queryByRole('button', { name: /Add Vegetable Momo/ })).toBeNull();
+  show('#order');
+  expect(cart().getByText('Note: No chilli')).toBeVisible();
+  expect(cart().getByText('Qty 1')).toBeVisible();
+  expect(cart().queryByRole('button', { name: /Increase|Decrease/ })).toBeNull();
+  expect(cart().getByRole('link', { name: 'Browse menu (read-only)' })).toBeVisible();
+  expect(cart().getByRole('button', { name: /Continue to payment/ })).toBeDisabled();
 });
 
 test('does not price dishes absent from the visible menu and lets the guest remove them', () => {
   localStorage.setItem(key, JSON.stringify([{ id: 'out-of-window', quantity: 2 }, { id: 'momo', quantity: 1 }]));
-  render(<GuestCart scope="test-table" menu={menu} table={table} />);
+  viewCart();
+  show('#order');
   expect(cart().getByText(/Available items subtotal/).parentElement).toHaveTextContent('$14.50');
   fireEvent.click(cart().getByRole('button', { name: 'Remove unavailable item' }));
   expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$14.50');
@@ -64,9 +100,9 @@ test('does not price dishes absent from the visible menu and lets the guest remo
 test('ignores malformed saved carts and works if storage is denied', () => {
   localStorage.setItem(key, 'not a valid draft');
   jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw Error('blocked'); });
-  render(<GuestCart scope="test-table" menu={menu} table={table} />);
-  expect(cart().getByText(/Your cart is empty/)).toBeVisible();
+  viewCart();
   add();
+  show('#order');
   expect(cart().getByText('Qty 1')).toBeVisible();
-  expect(cart().getByRole('status')).toHaveTextContent('can’t save your cart');
+  expect(screen.getByRole('status')).toHaveTextContent('can’t save your cart');
 });
