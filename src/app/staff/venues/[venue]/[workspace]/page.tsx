@@ -22,10 +22,10 @@ export default async function Workspace({
   );
   if (!authorised) notFound();
   return (
-    <>
+    <div className="staff-workspace">
       <h1>{workspaceLabels[workspace]}</h1>
       <p>{authorised.name}</p>
-      {workspace === 'management' && <nav aria-label="Venue management">
+      {workspace === 'management' && <nav className="staff-workspace-nav" aria-label="Venue management">
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/staff`}>Staff directory</Link></div>
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/settings`}>Venue settings</Link></div>
         <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/table-assignments`}>Table assignments</Link></div>
@@ -61,6 +61,6 @@ export default async function Workspace({
       <form action={signOut}>
         <button type="submit">Sign out</button>
       </form>
-    </>
+    </div>
   );
 }

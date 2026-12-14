@@ -4,7 +4,7 @@ import Image from 'next/image';
 import { useState, type FormEvent } from 'react';
 import { staffApi } from '../../../../../../state/staff-api';
 
-type Table = { id: string, label: string, floor: string, revision: number };
+type Table = { id: string, label: string, floor: string, venueName: string, revision: number };
 type TableQrState = { version: number, code?: { url: string, image: string } };
 
 export default function TableQrPanel({ venue, tables }: { venue: string, tables: Table[] }) {
@@ -43,7 +43,7 @@ export default function TableQrPanel({ venue, tables }: { venue: string, tables:
     }
   }
 
-  return <>
+  return <div className="qr-flow staff-operation">
     <p>Download and keep the QR image when you issue it. Replacing a code disables its previous printed copies.</p>
     <form onSubmit={submit}>
       <label>Table
@@ -61,11 +61,15 @@ export default function TableQrPanel({ venue, tables }: { venue: string, tables:
       </button>
     </form>
     {message && <p role="alert">{message} <button type="button" onClick={() => window.location.reload()}>Reload</button></p>}
-    {result && !isLoading && !conflict && <section aria-label="Issued table code">
-      <h2>{table.floor}: {table.label}</h2>
-      <Image src={result.image} alt={`Ordering QR for ${table.floor}: ${table.label}`} width={256} height={256} unoptimized />
+    {result && !isLoading && !conflict && <section className="rs-qr-result" aria-label="Issued table code">
+      <div className="rs-qr-card rs-guest-card">
+        <p className="rs-eyebrow">{table.venueName}</p><p>{table.floor} · {table.label}</p>
+        <h2>Scan for the table menu</h2>
+        <Image src={result.image} alt={`Ordering QR for ${table.floor}: ${table.label}`} width={256} height={256} unoptimized />
+      </div>
+      <p><button type="button" onClick={() => window.print()}>Print table card</button></p>
       <p><a href={result.image} download={`table-${table.id}-qr.png`}>Download QR image</a></p>
       <p><a href={result.url} target="_blank" rel="noreferrer">Open guest table page</a></p>
     </section>}
-  </>;
+  </div>;
 }

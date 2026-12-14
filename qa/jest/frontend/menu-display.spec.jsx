@@ -27,3 +27,17 @@ describe('guest menu display', () => {
     expect(screen.getByText(message)).toBeVisible();
   });
 });
+
+test('adds category jump links without hiding items or enabling checkout', () => {
+  render(<MenuDisplay menu={{
+    revision: 1, currency: 'AUD',
+    categories: [{ id: 'mains', name: 'Mains' }, { id: 'drinks', name: 'Drinks' }],
+    items: [],
+  }} />);
+  const categories = screen.getByRole('navigation', { name: 'Menu categories' });
+  const drinkLink = screen.getByRole('link', { name: 'Drinks' });
+  expect(categories).toContainElement(drinkLink);
+  expect(drinkLink).toHaveAttribute('href', '#menu-drinks');
+  expect(document.getElementById('menu-drinks')).toContainElement(screen.getByRole('heading', { name: 'Drinks' }));
+  expect(screen.queryByRole('button', { name: /order|pay/i })).not.toBeInTheDocument();
+});

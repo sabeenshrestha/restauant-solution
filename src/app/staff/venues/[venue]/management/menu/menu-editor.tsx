@@ -112,7 +112,14 @@ export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEdi
     <p>{published.revision ? `Published revision ${published.revision}` : 'No menu published yet'}.
       Edits aren’t saved until you publish. Availability times use {published.timeZone}.</p>
     <Link prefetch={false} href={`/staff/venues/${encodeURIComponent(venue)}/menu`}>Browse published menu</Link>
-    {categories.map((category, categoryIndex) => <fieldset key={category.id} disabled={busy}>
+    <div className="menu-editor-columns">
+      {categories.length > 0 && <nav className="rs-category-links" aria-label="Jump to menu category">
+        {categories.map((category, index) => <a key={category.id} href={`#edit-${category.id}`}>
+          {category.name || `Category ${index + 1}`}
+        </a>)}
+      </nav>}
+      <div className="menu-editor-categories">
+    {categories.map((category, categoryIndex) => <fieldset key={category.id} id={`edit-${category.id}`} disabled={busy}>
       <legend>{category.name || `Category ${categoryIndex + 1}`}</legend>
       <label>Category name
         <input required maxLength={80} value={category.name} onChange={event => changeCategory(category.id, { name: event.target.value })} />
@@ -175,6 +182,8 @@ export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEdi
       </fieldset>)}
       <button type="button" disabled={items.length >= 150} onClick={() => addItem(category.id)}>Add item</button>
     </fieldset>)}
+      </div>
+    </div>
     <div className="menu-editor-actions">
       <button type="button" disabled={busy || categories.length >= 24 || items.length >= 150} onClick={() => {
         const id = crypto.randomUUID();

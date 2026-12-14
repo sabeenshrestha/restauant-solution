@@ -1,0 +1,19 @@
+# Phase 1 Stitch alignment
+
+Reference: [Restaurant Solution — Phase 1 screen review](https://stitch.withgoogle.com/projects/8063786424285650992).
+This UI pass keeps the existing feature boundaries and permissions. It does not turn a mockup into a claim that its workflow is implemented.
+
+| Stitch | Aligned in this pass | Still separate |
+| --- | --- | --- |
+| S01–S04 Staff sign-in, venue entry, directory and settings | Shared staff brand, surfaces, focus, responsive controls and workspace navigation cards | Exact desktop detail panes, invitation drawers and distinct tablet variants |
+| S05 QR cards | Separate print cards for freshly issued ordering and feedback PNGs, with existing replacement rules | Combined printable card library and role-design decision. Issuance still requires Super Admin |
+| S06 Pause/resume | Styled service states and confirmation before pausing | Checkout enforcement and active paid-order queue |
+| S07 Menu publication | Desktop category sidebar, wrapped links on smaller screens, existing item photo thumbnails and publish workflow | Station/routing attributes, full draft guest preview and visual comparison of competing revisions |
+| S09 Guest menu | Phone-oriented venue/floor/table header, category jump links, dish cards and existing price, photo and dietary details | Sold-out states, table help, and live paused/closed checkout states |
+| S11 Guest cart | Tracked separately in draft PR #47; this branch does not merge it | Apply the shared design to the final cart once the branches are integrated; modifiers, submit and checkout are separate |
+| S17 Guest feedback | Category tiles, optional table/order disclosure, visible confirmation; existing anonymous reference and contact policy preserved | Immediate table help and contact lifecycle, including privacy sign-off |
+| S19/S21/S22/S26 Kitchen, deliveries and assignments | Shared staff presentation on existing station and assignment surfaces | Actual live orders, ticket actions, outstanding/ready quantities, alerts and handover of pending work |
+| S32 Audit history | Consistent event cards, filters and read-only styling | Separate detail/tablet layout and transfer, cancellation and refund events |
+| S33/S34 Feedback inbox and case detail | Metadata-only latest and attention lists; opening an authorised exact case reveals existing details. Search and retries retained | Assignment, follow-up and anonymised closure; this is not FB-04 sign-off |
+
+The design uses the Stitch palette and local system typography rather than depending on externally downloaded fonts. Protected Preview and Production are unchanged until this branch is integrated. For QA, use the disposable preview procedure in [QA_PREVIEW.md](QA_PREVIEW.md).
