@@ -109,6 +109,13 @@ export const staffApi = createApi({
       }),
       invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'FeedbackInbox', id: venue }] : [],
     }),
+    sendPreviewFeedback: build.mutation<{ processed: boolean }, { venue: string; reference: string }>({
+      query: ({ venue, reference }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback/${encodeURIComponent(reference)}/preview-send`,
+        method: 'POST',
+      }),
+      invalidatesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],
+    }),
     issueTableQr: build.mutation<{ url: string, image: string, version: number },
       { venue: string, table: string, revision: number }>({
       query: ({ venue, table, revision }) => ({

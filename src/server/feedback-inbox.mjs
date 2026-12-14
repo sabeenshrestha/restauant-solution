@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
-import { newFeedbackJob, notificationId } from './feedback-notifications.mjs';
+import { newFeedbackJob, notificationId, processFeedbackNotification } from './feedback-notifications.mjs';
 
 export class FeedbackInboxError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -31,7 +31,7 @@ export function feedbackReference(value) {
   return reference;
 }
 
-export async function readFeedbackInbox(db, identity, publicId, reference = '', { view = '', cursor = '' } = {}) {
+export async function readFeedbackInbox(db, identity, publicId, reference = '', { view = '', cursor = '', previewSend = false } = {}) {
   const ref = feedbackReference(reference);
   if ((view && view !== 'attention') || (ref && view) || (cursor && view !== 'attention'))
     throw new FeedbackInboxError(400, 'Choose a feedback view or search by reference.');
@@ -45,7 +45,7 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
   }
   const attention = view === 'attention';
   return run(db, async session => {
-    const { venue } = await feedbackGrant(db, identity, publicId, session);
+    const { venue, grant } = await feedbackGrant(db, identity, publicId, session);
     const cases = await db.collection('feedbackCases').find({ venueId: venue._id, ...(ref && { reference: ref }),
       ...(attention && { state: { $ne: 'resolved' }, emailState: { $in: ['failed', 'needs_review'] } }), ...boundary },
       {
@@ -57,6 +57,7 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
     const hasMore = cases.length > 50;
     const last = cases[49];
     return { venueName: venue.name, hasMore,
+      ...(previewSend && grant.role === 'super_admin' && { previewSend: true }),
       ...(attention && { nextCursor: hasMore ? `${last.receivedAt.toISOString()}|${last.reference}` : null }),
       cases: cases.slice(0, 50).map(row => ({
       reference: row.reference, category: row.category, state: row.state,
@@ -67,6 +68,34 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
       })),
     })) };
   });
+}
+
+export async function sendPreviewFeedbackNotification(db, identity, publicId, reference, delivery, now = new Date()) {
+  const ref = feedbackReference(reference);
+  if (!ref) throw new FeedbackInboxError(400, 'Enter a complete feedback reference.');
+  if (!delivery.allowedRecipient) throw new FeedbackInboxError(503, 'Preview test recipient is not configured.');
+  const processed = await processFeedbackNotification(db, delivery, now, async session => {
+    const { venue, grant } = await feedbackGrant(db, identity, publicId, session);
+    if (grant.role !== 'super_admin') throw new FeedbackInboxError(403, 'Only a Super Admin can send a test email.');
+    const record = await db.collection('feedbackCases').findOne({ venueId: venue._id, reference: ref },
+      { session, projection: { emailState: 1, state: 1 } });
+    if (!record) throw new FeedbackInboxError(404, 'Feedback case not found.');
+    if (record.state === 'resolved' || record.emailState !== 'queued') {
+      throw new FeedbackInboxError(409, 'This notification is no longer queued. Refresh the inbox.');
+    }
+    // Serialize the claim with venue deactivation, membership changes and recipient edits.
+    const member = await db.collection('memberships').updateOne({
+      venueId: venue._id, staffId: grant.staffId, role: 'super_admin', active: true,
+    }, { $inc: { administrationSequence: 1 } }, { session });
+    if (!member.matchedCount) throw new FeedbackInboxError(403, 'Your venue access changed.');
+    const locked = await db.collection('venues').updateOne({
+      _id: venue._id, active: activeVenue, feedbackRecipient: delivery.allowedRecipient,
+    }, { $inc: { feedbackManualSendSequence: 1 } }, { session });
+    if (!locked.matchedCount) throw new FeedbackInboxError(409, 'Set the venue feedback email to the approved Preview test inbox.');
+    return { _id: notificationId(record._id), venueId: venue._id, resourceId: record._id };
+  });
+  if (!processed) throw new FeedbackInboxError(409, 'This notification is already being processed or is no longer queued.');
+  return { processed: true };
 }
 
 export async function retryFeedbackNotification(db, identity, publicId, reference, key, now = new Date()) {

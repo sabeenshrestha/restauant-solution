@@ -2,11 +2,12 @@ import { cookies } from 'next/headers';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { staffScope } from './staff-scope.mjs';
-import { FeedbackInboxError, readFeedbackInbox, retryFeedbackNotification } from './feedback-inbox.mjs';
+import { FeedbackInboxError, readFeedbackInbox, retryFeedbackNotification, sendPreviewFeedbackNotification } from './feedback-inbox.mjs';
+import { notificationConfig, previewFeedbackRecipient, resendFeedback } from './feedback-notifications.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
-export async function feedbackInboxRequest(req: Request, venue: string, reference?: string) {
+export async function feedbackInboxRequest(req: Request, venue: string, reference?: string, sendInPreview = false) {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new FeedbackInboxError(401, 'Sign in to continue.');
@@ -23,10 +24,24 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
       const search = params.get('reference') ?? '';
       const view = params.get('view') ?? '';
       const cursor = params.get('cursor') ?? '';
-      return Response.json(await readFeedbackInbox(await staffDatabase(), identity, venue, search, { view, cursor }), { headers });
+      return Response.json(await readFeedbackInbox(await staffDatabase(), identity, venue, search, { view, cursor, ...(previewFeedbackRecipient() && { previewSend: true }) }), { headers });
     }
     if (req.headers.get('origin') !== config.origin)
       throw new FeedbackInboxError(403, 'A same-origin request is required.');
+    if (sendInPreview) {
+      const allowedRecipient = previewFeedbackRecipient();
+      if (!allowedRecipient) throw new FeedbackInboxError(404, 'Preview test sending is not available.');
+      let delivery: ReturnType<typeof notificationConfig>;
+      try {
+        // Manual Preview testing does not enable the scheduler or the standalone worker.
+        delivery = notificationConfig({ ...process.env, FEEDBACK_EMAIL_ENABLED: 'true' });
+      } catch {
+        throw new FeedbackInboxError(503, 'Set the Preview-only Resend API key and sender first.');
+      }
+      if (!delivery) throw new FeedbackInboxError(503, 'Preview email is not configured.');
+      return Response.json(await sendPreviewFeedbackNotification(await staffDatabase(), identity, venue, reference,
+        { ...delivery, allowedRecipient, send: resendFeedback(delivery.apiKey) }), { headers });
+    }
     return Response.json(await retryFeedbackNotification(await staffDatabase(), identity, venue, reference,
       req.headers.get('Idempotency-Key')), { status: 202, headers });
   } catch (error) {
