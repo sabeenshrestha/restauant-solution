@@ -34,3 +34,9 @@
 .cart-navigation a { display: inline-flex; align-items: center; justify-content: center; flex: 1; gap: .45rem; text-decoration: none; }
 .cart-navigation a[aria-current] { background: var(--rs-teal-dark); color: white; }
 .cart-count { font-size: .8rem; }
+
+.cart-review-panel { margin-top: .85rem; }
+.cart-review-panel h3 { margin: .25rem 0; }
+.cart-review-panel ul { padding-inline-start: 1.25rem; }
+.cart-review-totals div { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; padding-block: .3rem; }
+.cart-review-totals dd { margin: 0; font-weight: 700; white-space: nowrap; }

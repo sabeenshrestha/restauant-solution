@@ -107,3 +107,41 @@ test('ignores malformed saved carts and works if storage is denied', () => {
   expect(cart().getByText('Qty 1')).toBeVisible();
   expect(screen.getByRole('status')).toHaveTextContent('can’t save your cart');
 });
+
+const restoreFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = restoreFetch; });
+
+test('shows a server price change without changing the draft until the guest accepts', async () => {
+  const updatedMenu = { ...menu, revision: 5, items: [{ ...items[0], priceCents: 1500 }] };
+  globalThis.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ kind: 'changed', menu: updatedMenu,
+      totalCents: 1500, changes: [{ id: 'momo', kind: 'price', name: 'Vegetable Momo', beforeCents: 1450, afterCents: 1500 }] }) })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ kind: 'ready', totalCents: 1500 }) });
+  viewCart({ reviewUrl: '/cart-review' });
+  add();
+  show('#order');
+  fireEvent.click(cart().getByText('Add note'));
+  fireEvent.change(cart().getByRole('textbox', { name: 'Note for Vegetable Momo' }), { target: { value: 'No chilli' } });
+  fireEvent.click(cart().getByRole('button', { name: 'Check cart' }));
+  const panel = within(await screen.findByRole('region', { name: 'Review changed cart' }));
+  expect(panel.getByText(/Vegetable Momo:.*14\.50.*15\.00/)).toBeVisible();
+  expect(cart().getByText('Cart total (AUD):').parentElement).toHaveTextContent('$14.50');
+  expect(globalThis.fetch.mock.calls[0][1].body).not.toContain('No chilli');
+  fireEvent.click(panel.getByRole('button', { name: 'Accept updated cart' }));
+  expect(cart().getByText('Cart total (AUD):').parentElement).toHaveTextContent('$15.00');
+  fireEvent.click(cart().getByRole('button', { name: 'Check cart' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('No order was placed');
+  expect(cart().getByRole('button', { name: /Continue to payment/ })).toBeDisabled();
+});
+
+test('stops review when the server reports a new pause and preserves the draft', async () => {
+  globalThis.fetch = jest.fn().mockResolvedValueOnce({ ok: false, status: 409,
+    json: async () => ({ kind: 'blocked', reason: 'paused' }) });
+  viewCart({ reviewUrl: '/cart-review' });
+  add();
+  show('#order');
+  fireEvent.click(cart().getByRole('button', { name: 'Check cart' }));
+  expect(await screen.findByRole('heading', { name: 'Preserved cart' })).toBeVisible();
+  expect(cart().getByRole('button', { name: 'Check cart' })).toBeDisabled();
+  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1 }]);
+});

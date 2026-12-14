@@ -25,6 +25,7 @@ import { POST as issueTableQr } from '../../../src/app/api/v1/venues/[venueId]/t
 import { POST as issueFeedbackQr } from '../../../src/app/api/v1/venues/[venueId]/feedback-qr/route';
 import { POST as sendFeedback } from '../../../src/app/api/v1/feedback/[feedbackToken]/cases/route';
 import { GET as guestTable } from '../../../src/app/api/v1/tables/[tableToken]/route';
+import { POST as guestCartReview } from '../../../src/app/api/v1/tables/[tableToken]/cart-review/route';
 import { GET as guestMenu } from '../../../src/app/api/v1/tables/[tableToken]/menu/route';
 
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
@@ -281,4 +282,31 @@ test('manual feedback send is blocked outside Preview and requires a same-origin
   } finally {
     replaced.restore();
   }
+});
+
+test('guest cart review validates current table and service before returning a read-only quote', async () => {
+  const body = JSON.stringify({ revision: 2, totalCents: 1450, lines: [{ id: 'momo', quantity: 1, unitPriceCents: 1450 }] });
+  qr.isTableQrToken.mockReturnValueOnce(false);
+  await response(guestCartReview, request('POST', {}, body), 404);
+  await response(guestCartReview, request('POST', { origin: 'https://different.example.test' }, body), 403);
+  await response(guestCartReview, request('POST', { 'Content-Type': 'text/plain' }, body), 400);
+  await response(guestCartReview, request('POST', {}, 'not json'), 400);
+  await response(guestCartReview, request('POST', {}, JSON.stringify('x'.repeat(25 * 1024))), 413);
+  expect(menu.readGuestMenu).not.toHaveBeenCalled();
+  const current = { revision: 2, currency: 'AUD', categories: [],
+    items: [{ id: 'momo', name: 'Momo', priceCents: 1450 }] };
+  menu.readGuestMenu.mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ menu: current, ordering: 'paused' })
+    .mockResolvedValueOnce({ menu: { ...current, items: [] }, ordering: 'open' })
+    .mockResolvedValueOnce({ menu: current, ordering: 'open' })
+    .mockRejectedValueOnce(new Error('internal database diagnostic'));
+  await response(guestCartReview, request('POST', {}, body), 404);
+  expect(await (await response(guestCartReview, request('POST', {}, body), 409)).json()).toEqual({ kind: 'blocked', reason: 'paused' });
+  const changed = await (await response(guestCartReview, request('POST', {}, body), 409)).json();
+  expect(changed).toMatchObject({ kind: 'changed', totalCents: 0, changes: [{ id: 'momo', kind: 'unavailable' }] });
+  expect(await (await response(guestCartReview, request('POST', {}, body), 200)).json()).toEqual({
+    kind: 'ready', revision: 2, currency: 'AUD', totalCents: 1450,
+  });
+  expect(await (await response(guestCartReview, request('POST', {}, body), 503)).text()).not.toContain('diagnostic');
+  expect(menu.readGuestMenu).toHaveBeenCalledWith(db, 'test-table-code', expect.any(Date), true);
 });

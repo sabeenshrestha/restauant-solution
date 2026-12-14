@@ -54,6 +54,10 @@ const cart = createSlice({
       if (note) line.note = note;
       else delete line.note;
     },
+    removeUnavailable(state, action: PayloadAction<string[]>) {
+      const ids = new Set(action.payload);
+      state.lines = state.lines.filter(row => !ids.has(row.id));
+    },
     remove(state, action: PayloadAction<string>) {
       state.lines = state.lines.filter(row => row.id !== action.payload);
     },

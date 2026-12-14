@@ -17,6 +17,8 @@ export function guestPolicy({ method, url, origin, publicOrigin, paths }) {
   const read = method === 'GET' || method === 'HEAD';
   if (read) return paths.has(path) || asset.test(path);
   if (method !== 'POST' || origin !== publicOrigin) return false;
+  const cartReview = /^\/api\/v1\/tables\/([A-Za-z0-9_-]+)\/cart-review$/.exec(path);
+  if (cartReview) return paths.has(`/t/${cartReview[1]}`);
   return path.startsWith('/api/v1/feedback/') && path.endsWith('/cases') &&
     paths.has(path.slice('/api/v1'.length, -'/cases'.length));
 }
