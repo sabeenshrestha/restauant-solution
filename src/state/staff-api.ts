@@ -21,6 +21,8 @@ export type Member = {
 export type Review = { id: string; version: number };
 export type Candidate = Omit<Member, 'displayLabel'> & { name: string; venueStaffRef: string };
 type ReviewOptions = { email: string; role: string; review: Review; returningMembers: Candidate[] };
+type TableQrCode = { url: string, image: string, version: number };
+const tableQrPath = (venue: string, table: string) => `venues/${encodeURIComponent(venue)}/tables/${encodeURIComponent(table)}/qr`;
 type SaveRequest = { venue: string; payload: string };
 const membersPath = (venue: string) => `venues/${encodeURIComponent(venue)}/members`;
 const directoryTag = (venue: string) => ({ type: 'Directory' as const, id: venue });
@@ -116,11 +118,16 @@ export const staffApi = createApi({
       }),
       invalidatesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],
     }),
-    issueTableQr: build.mutation<{ url: string, image: string, version: number },
-      { venue: string, table: string, revision: number }>({
-      query: ({ venue, table, revision }) => ({
-        url: `venues/${encodeURIComponent(venue)}/tables/${encodeURIComponent(table)}/qr`,
-        method: 'POST', headers: { 'If-Match': `"${revision}"` },
+    tableQr: build.query<{ version: number, code: TableQrCode | null }, { venue: string, table: string }>({
+      query: ({ venue, table }) => tableQrPath(venue, table),
+      keepUnusedDataFor: 0,
+    }),
+    issueTableQr: build.mutation<TableQrCode,
+      { venue: string, table: string, revision: number, restoreToken?: string }>({
+      query: ({ venue, table, revision, restoreToken }) => ({
+        url: tableQrPath(venue, table),
+        method: restoreToken ? 'PATCH' : 'POST', body: restoreToken,
+        headers: { 'If-Match': `"${revision}"` },
       }),
     }),
     venueAudit: build.query<AuditPage, { venue: string; category: AuditCategory; cursor: string }>({

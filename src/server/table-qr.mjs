@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { CompactEncrypt, compactDecrypt } from 'jose';
 import QRCode from 'qrcode';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 import { tableAuditLocation } from './table-audit-location.mjs';
@@ -59,26 +60,73 @@ export async function listTableQr(db, identity, venuePublicId) {
   });
 }
 
-export async function issueTableQr(db, identity, venuePublicId, publicTableId, expectedRevision, origin) {
+const printKey = key => Buffer.from(hkdfSync('sha256', key, '', 'table-qr-print-v1', 32));
+const printContext = (table, version) => `${table._id.toHexString()}:${version}`;
+
+async function encryptPrintToken(key, token, table, version) {
+  return new CompactEncrypt(Buffer.from(token, 'ascii'))
+    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM', ctx: printContext(table, version) })
+    .encrypt(printKey(key));
+}
+
+async function renderCode(token, origin, version) {
+  const url = new URL(`/t/${token}`, origin).href;
+  const image = await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 4, width: 384 });
+  return { url, image, version };
+}
+
+async function findTable(db, venue, publicTableId, session) {
+  // Resolve public IDs within the venue, retaining the existing ObjectId fallback.
+  const rows = await db.collection('diningTables').find({ venueId: venue._id, active },
+    { session, projection: { publicId: 1, floorId: 1, label: 1, orderingQrVersion: 1 } }).toArray();
+  const row = rows.find(table => tableId(table) === publicTableId);
+  if (!row || !floorName(venue, row.floorId)) throw new TableQrError(404, 'Table unavailable.');
+  return row;
+}
+
+/** @returns {Promise<{version: number, code: {url: string, image: string, version: number} | null}>} */
+export async function readTableQr(db, identity, venuePublicId, publicTableId, origin, key) {
+  const { token, version } = await runSnapshot(db, async session => {
+    const { venue } = await venueGrant(db, identity, venuePublicId, session);
+    const row = await findTable(db, venue, publicTableId, session);
+    const table = await db.collection('diningTables').findOne({ _id: row._id },
+      { session, projection: { orderingTokenDigest: 1, orderingQrPrint: 1 } });
+    const version = row.orderingQrVersion ?? 0;
+    if (!table?.orderingQrPrint) return { token: null, version };
+    try {
+      const { plaintext, protectedHeader } = await compactDecrypt(table.orderingQrPrint, printKey(key),
+        { keyManagementAlgorithms: ['dir'], contentEncryptionAlgorithms: ['A256GCM'] });
+      const token = Buffer.from(plaintext).toString('utf8');
+      if (protectedHeader.ctx === printContext(row, version) &&
+          isTableQrToken(token) && digest(token) === table.orderingTokenDigest) return { token, version };
+    } catch {
+      // A changed key or damaged record never changes or invalidates the underlying guest code.
+    }
+    return { token: null, version };
+  });
+  return { version, code: token ? await renderCode(token, origin, version) : null };
+}
+
+/** @param {Buffer} [key] @param {string} [recoveryToken] */
+export async function issueTableQr(db, identity, venuePublicId, publicTableId, expectedRevision, origin, key = undefined, recoveryToken = undefined) {
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || expectedRevision === Number.MAX_SAFE_INTEGER)
     throw new TableQrError(400, 'A quoted QR version is required.');
-  const token = randomBytes(32).toString('base64url');
-  const url = new URL(`/t/${token}`, origin).href;
+  const recovering = recoveryToken !== undefined;
+  if (recovering && (!key || expectedRevision === 0 || !isTableQrToken(recoveryToken)))
+    throw new TableQrError(400, 'Paste the existing guest table link.');
+  const token = recovering ? recoveryToken : randomBytes(32).toString('base64url');
   return runSnapshot(db, async session => {
     const { venue, grant } = await venueGrant(db, identity, venuePublicId, session);
     const membership = await db.collection('memberships').updateOne({
       venueId: venue._id, staffId: grant.staffId, role: 'super_admin', active: true,
     }, { $inc: { administrationSequence: 1 } }, { session });
     if (!membership.matchedCount) throw new TableQrError(403, 'Super Admin access is required.');
-    // Resolve public IDs within this venue and retain the existing legacy ObjectId fallback.
-    const rows = await db.collection('diningTables').find({ venueId: venue._id, active },
-      { session, projection: { publicId: 1, floorId: 1, label: 1, orderingQrVersion: 1 } }).toArray();
-    const table = rows.find(row => tableId(row) === publicTableId);
-    if (!table || !floorName(venue, table.floorId)) throw new TableQrError(404, 'Table unavailable.');
+    const table = await findTable(db, venue, publicTableId, session);
     if ((table.orderingQrVersion ?? 0) !== expectedRevision)
       throw new TableQrError(409, 'This code changed. Reload the page before issuing another code.');
-    const image = await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 4, width: 384 });
-    const version = expectedRevision + 1;
+    const version = recovering ? expectedRevision : expectedRevision + 1;
+    const code = await renderCode(token, origin, version);
+    const orderingQrPrint = key ? await encryptPrintToken(key, token, table, version) : undefined;
     const now = new Date();
     // Write the same document that deactivation changes, so the QR update
     // cannot commit using an active venue from an earlier snapshot.
@@ -88,9 +136,19 @@ export async function issueTableQr(db, identity, venuePublicId, publicTableId, e
       { session },
     );
     if (!locked.matchedCount) throw new TableQrError(403, 'This venue is no longer available for table QR codes.');
+    if (recovering) {
+      const restored = await db.collection('diningTables').updateOne(
+        { _id: table._id, venueId: venue._id, active, orderingTokenDigest: digest(token) },
+        { $set: { orderingQrPrint } }, { session },
+      );
+      if (!restored.matchedCount) throw new TableQrError(422, 'That link is not the current code for this table.');
+      return code;
+    }
     const saved = await db.collection('diningTables').updateOne(
       { _id: table._id, venueId: venue._id, active },
-      { $set: { orderingTokenDigest: digest(token), orderingQrVersion: version, updatedAt: now } },
+      { $set: { orderingTokenDigest: digest(token), orderingQrVersion: version, updatedAt: now,
+        ...(orderingQrPrint ? { orderingQrPrint } : {}) },
+      ...(!orderingQrPrint ? { $unset: { orderingQrPrint: '' } } : {}) },
       { session },
     );
     if (!saved.matchedCount) throw new TableQrError(404, 'Table unavailable.');
@@ -99,6 +157,6 @@ export async function issueTableQr(db, identity, venuePublicId, publicTableId, e
       resourceType: 'table', resourceId: table._id, action: 'table-ordering-qr-issued', at: now,
       safeChange: { previousVersion: expectedRevision, version, ...tableAuditLocation(venue, table) },
     }, { session });
-    return { url, image, version };
+    return code;
   });
 }
