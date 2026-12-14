@@ -1,6 +1,6 @@
 # Disposable Restaurant Solution QA preview
 
-Run this from the checkout containing the QA launcher. It builds a **committed Git revision**, not the uncommitted working tree. No existing MongoDB database, real identity provider, mail service, payment service or .env file is used. npm runs with a disposable home and no user npm config. Build only trusted commits; this is not a sandbox for running code from unreviewed branches.
+Run this from the checkout containing the QA launcher. It builds a **committed Git revision**, not the uncommitted working tree. No existing MongoDB database, real identity provider, mail service, payment service or app .env file is used. The optional phone launcher reads one public tunnel URL from its own local config file. npm runs with a disposable home and no user npm config. Build only trusted commits; this is not a sandbox for running code from unreviewed branches.
 
 ## Mac or Linux
 
@@ -24,9 +24,19 @@ Use a trusted HTTPS tunnel or test proxy that you have explicitly chosen. Route 
 
        ngrok http 127.0.0.1:34911 --inspect=false
 
-2. Use the HTTPS origin that it shows:
+2. Put the HTTPS origin shown by your tunnel in a local, Git-ignored file named .env.qa.local in the repository root. Put only this setting in that file, not app credentials:
 
-       npm run qa:preview -- --ref develop --mongod /path/to/mongod --public-origin https://YOUR-TEST-HOST
+       QA_GUEST_PUBLIC_ORIGIN=https://YOUR-TEST-HOST
+
+   Start the local phone tester:
+
+       npm run qa:phone -- --ref develop --mongod /path/to/mongod
+
+   Omit the --mongod option when it is already on your PATH. For a one-off run without the file, the existing command remains available:
+
+       npm run qa:preview -- --ref develop --public-origin https://YOUR-TEST-HOST
+
+   The public URL is used only for this disposable guest fixture. It does not change normal local development, the staff URL, Vercel Preview, or Production. The env setting does not create a tunnel; the tunnel and the local QA runner must both be up for a phone to reach the QR.
 
 3. Open the generated feedback-qr.png or table-12-qr.png on a different screen and scan it using the phone camera. Confirm the expected venue/table and submit synthetic feedback if applicable. Use the generated PNG, not an older localhost code. If the tunnel host changes, restart the preview to generate fresh codes.
 4. Close the launcher and the tunnel when finished. If the launcher expires first, its guest listener closes and the tunnel no longer serves the preview.
