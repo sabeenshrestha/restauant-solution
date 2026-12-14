@@ -48,9 +48,9 @@ function Cart({ menu, table, ordering, canSave }: Omit<Props, 'scope'> & { canSa
   const readOnly = ordering !== 'open';
   const add = ready && !readOnly ? (id: string) => dispatch(actions.increment(id)) : undefined;
 
-  return <div className="guest-cart">
+  return <div className="guest-cart" id={isOrder ? 'order' : 'menu'}>
     <RestaurantBrand context={isOrder ? 'Your order' : 'Table menu'} />
-    <header className="rs-guest-card cart-table" id="menu">
+    <header className="rs-guest-card cart-table">
       <div className="cart-table-heading">
         <p className="rs-eyebrow">{isOrder ? 'Confirmed seating' : table.venueName}</p>
         <span className="cart-badge" data-notice={!online || readOnly}>{online ? serviceLabels[ordering] : 'Offline'}</span>
@@ -61,7 +61,7 @@ function Cart({ menu, table, ordering, canSave }: Omit<Props, 'scope'> & { canSa
     {!online && <p className="cart-notice" role="status">Connection lost. {canSave ? 'Your cart is saved on this device.' : 'Keep this page open to retain your cart.'} No order will be sent.</p>}
     {readOnly && <p className="cart-notice" role="status">{serviceLabels[ordering]}. You can browse the menu and review your existing cart.</p>}
     {!canSave && <p className="cart-notice" role="status">This browser can’t save your cart. Keep this page open to retain it.</p>}
-    {isOrder ? <section className="cart-order" id="order" aria-labelledby="guest-cart-title">
+    {isOrder ? <section className="cart-order" aria-labelledby="guest-cart-title">
       <div className="cart-section-heading">
         <h2 id="guest-cart-title">{readOnly && count > 0 ? 'Preserved cart' : 'Your order'}</h2>
         <span className="cart-badge">{count} {count === 1 ? 'item' : 'items'}</span>

@@ -27,6 +27,7 @@ test('switches between menu and order, edits quantities and calculates AUD total
   expect(screen.getByRole('heading', { name: 'Ama Dablam' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Order 0' })).toHaveAttribute('href', '#order');
   show('#order');
+  expect(document.getElementById('order')).toContainElement(screen.getByRole('heading', { name: 'QA Bistro' }));
   expect(cart().getByText('Your cart is empty')).toBeVisible();
   expect(cart().getByRole('link', { name: 'Return to menu' })).toHaveAttribute('href', '#menu');
   show('#menu');
