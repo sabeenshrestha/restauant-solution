@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { staffDatabase } from '../../../server/staff-db.mjs';
 import { isTableQrToken } from '../../../server/table-qr.mjs';
 import { readGuestMenu } from '../../../server/menu.mjs';
-import { MenuDisplay } from '../../menu-display';
+import { GuestCart } from './guest-cart';
 import '../table-entry.css';
 
 export const dynamic = 'force-dynamic';
@@ -25,12 +26,13 @@ export default async function TableEntry({ params }: { params: Promise<{ tableTo
   }
   if (!result) notFound();
   const { table, menu } = result;
+  const cartScope = createHash('sha256').update(`guest-cart-v1:${tableToken}`).digest('hex');
   return (
     <main className="table-entry">
       <p>{table.venueName}</p>
       <h1>{table.tableLabel}</h1>
       <p>{table.floorName}</p>
-      <MenuDisplay menu={menu} />
+      <GuestCart key={cartScope} scope={cartScope} menu={menu} table={table} />
     </main>
   );
 }

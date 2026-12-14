@@ -3,7 +3,7 @@ import './menu-display.css';
 
 const dollars = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
 
-export function MenuDisplay({ menu }: { menu: PublicMenu }) {
+export function MenuDisplay({ menu, addItem }: { menu: PublicMenu; addItem?: (id: string) => void }) {
   return <section className="menu-display" aria-label="Venue menu">
     <h2>Menu <small>(AUD)</small></h2>
     {menu.categories.length === 0 && <p>{menu.revision === 0
@@ -21,6 +21,7 @@ export function MenuDisplay({ menu }: { menu: PublicMenu }) {
           {item.description && <p>{item.description}</p>}
           {item.dietary.length > 0 && <p>Dietary: {item.dietary.join(', ')}</p>}
           {item.allergens.length > 0 && <p>Allergens: {item.allergens.join(', ')}</p>}
+          {addItem && <button type="button" aria-label={`Add ${item.name} to cart`} onClick={() => addItem(item.id)}>Add to cart</button>}
         </div>
       </li>)}</ul>
     </section>)}

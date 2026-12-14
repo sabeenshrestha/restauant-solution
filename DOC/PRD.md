@@ -50,7 +50,7 @@ For each feature push, include the affected ID and update its row and the matchi
 
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
-| ORD-01 | Guest cart and submission | A guest can edit quantities and modifiers, see the final AUD amount and destination, then submit on their own phone. An offline cart can be retained until connectivity returns for checkout. | Planned | — |
+| ORD-01 | Guest cart and submission | A guest can edit quantities and modifiers, see the final AUD amount and destination, then submit on their own phone. An offline cart can be retained until connectivity returns for checkout. | In progress | Cart first; server validation and submission are separate. |
 | ORD-02 | Independent diners and rounds | Two guests at Table 12 pay independently. Another round creates a separate reference and receipt at the same table. Paid-order corrections go through staff. | Planned | — |
 | ORD-03 | Staff-assisted submission | Staff enter and submit the order on their own device. The guest uses an order-specific payment link on their phone, sees the table and total, and pays without resubmitting the order. Both paths refer to the same order. | Planned | — |
 | ORD-04 | Checkout during a service change | Recheck hours, ordering pause, price and availability before payment. If a pause or sell-out occurs after payment starts and payment succeeds, keep the paid order. Route an unfulfillable dish through cancellation and refund handling. | Planned | — |
