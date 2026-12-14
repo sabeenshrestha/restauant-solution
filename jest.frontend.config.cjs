@@ -6,7 +6,7 @@ module.exports = {
   setupFilesAfterEnv: ['@testing-library/jest-dom'],
   moduleNameMapper: { '\\.(?:css|scss|sass)$': '<rootDir>/qa/jest/style-stub.cjs' },
   transform: {
-    '^.+\\.[jt]sx?$': ['babel-jest', {
+    '^.+\\.(?:mjs|[jt]sx?)$': ['babel-jest', {
       babelrc: false,
       configFile: false,
       presets: [['next/babel', { 'preset-react': { runtime: 'automatic' } }]],

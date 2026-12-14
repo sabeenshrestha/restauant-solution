@@ -145,3 +145,38 @@ test('stops review when the server reports a new pause and preserves the draft',
   expect(cart().getByRole('button', { name: 'Check cart' })).toBeDisabled();
   expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1 }]);
 });
+
+test('requires a size, prices extras, edits choices, and restores variants on reload', () => {
+  const choices = [
+    { id: 'size', name: 'Size', kind: 'required', options: [
+      { id: 'small', name: 'Regular', priceCents: 0 }, { id: 'large', name: 'Large', priceCents: 200 },
+    ] },
+    { id: 'extra', name: 'Extras', kind: 'extras', options: [{ id: 'sauce', name: 'Sauce', priceCents: 100 }] },
+  ];
+  const configured = { ...menu, items: [{ ...items[0], choices }] };
+  const page = viewCart({ menu: configured });
+  fireEvent.click(screen.getByRole('button', { name: 'Customise Vegetable Momo' }));
+  expect(screen.getByText('Choose an option to continue.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Add to cart', exact: true })).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: /Large/ }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /Sauce/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Increase custom dish quantity' }));
+  expect(screen.getByText('Total (AUD): $35.00')).toBeVisible();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Optional dish note' }), { target: { value: 'Sauce separately' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add to cart', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Customise Vegetable Momo' }));
+  fireEvent.click(screen.getByRole('radio', { name: /Regular/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to cart', exact: true }));
+  show('#order');
+  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$49.50');
+  expect(cart().getAllByRole('button', { name: 'Edit choices' })).toHaveLength(2);
+  fireEvent.click(cart().getAllByRole('button', { name: 'Edit choices' })[0]);
+  fireEvent.click(screen.getByRole('checkbox', { name: /Sauce/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
+  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$47.50');
+  expect(cart().getByText('Note: Sauce separately')).toBeVisible();
+  page.unmount();
+  viewCart({ menu: configured });
+  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$47.50');
+  expect(cart().getByText('Size: Large')).toBeVisible();
+});

@@ -17,7 +17,7 @@ async function boundedBody(req: Request) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > 24 * 1024) {
+      if (bytes > 96 * 1024) {
         await reader.cancel().catch(() => {});
         return { value: null, tooLarge: true };
       }

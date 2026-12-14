@@ -60,3 +60,21 @@ test.each(['not a URL', 'http://images.example.test/momo.png', 'data:image/png,i
     expect(screen.queryByText(/Enter a public HTTPS image link/)).not.toBeInTheDocument();
   },
 );
+
+test('publishes configured required options as AUD cents, not shopper-entered totals', async () => {
+  editor();
+  publish.mockImplementation(({ body }) => ({ unwrap: async () => ({ ...body, revision: 5, timeZone: 'Australia/Sydney' }) }));
+  const details = screen.getByText('Dish choices & extras').closest('details');
+  details.open = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Add required choice' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Check dish choices');
+  expect(publish).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Option 1 name'), { target: { value: 'Large' } });
+  fireEvent.change(screen.getByLabelText('Extra cost (AUD)'), { target: { value: '2.25' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  expect(await screen.findByText('Menu published. Guests and staff can now browse revision 5.')).toBeVisible();
+  expect(publish.mock.calls[0][0].body.items[0].choices).toMatchObject([
+    { name: 'Size', kind: 'required', options: [{ name: 'Large', priceCents: 225 }] },
+  ]);
+});

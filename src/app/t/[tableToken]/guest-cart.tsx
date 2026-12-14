@@ -4,8 +4,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import { MenuDisplay } from '../../menu-display';
 import { RestaurantBrand } from '../../restaurant-brand';
-import { guestCartActions as actions, makeGuestCartStore, maxCartNote, maxCartQuantity, readCart, type GuestCartStore } from '../../../state/guest-cart';
+import { guestCartActions as actions, makeGuestCartStore, keyOfLine, maxCartLines, maxCartNote, maxCartQuantity, readCart, type CartLine, type GuestCartStore } from '../../../state/guest-cart';
 import { CartReviewPanel, formatReviewTotal, type ReviewResponse, type ServiceBlock } from './cart-review-panel';
+import { priceChoices } from '../../../state/menu-choices.mjs';
+import { DishChoices } from './dish-choices';
 import type { PublicMenu } from '../../../state/menu-types';
 
 type Table = { venueName: string; floorName: string; tableLabel: string };
@@ -30,13 +32,16 @@ function monitorView(notify: () => void) {
 }
 
 function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<Props, 'scope'> & { canSave: boolean }) {
+  const [customising, setCustomising] = useState<{ itemId: string; line?: CartLine }>();
+  const opener = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(initialMenu);
   const [review, setReview] = useState<{ key: string; response: ReviewResponse }>();
   const [checking, setChecking] = useState(false);
   const activeCheck = useRef<AbortController>(null);
   const [serviceBlock, setServiceBlock] = useState<ServiceBlock>();
   useEffect(() => () => activeCheck.current?.abort(), []);
-  const { ready, lines } = useSelector((state: ReturnType<GuestCartStore['getState']>) => state);
+  const ready = useSelector((state: ReturnType<GuestCartStore['getState']>) => state.ready);
+  const lines = useSelector((state: ReturnType<GuestCartStore['getState']>) => state.lines);
   const dispatch = useDispatch<GuestCartStore['dispatch']>();
   const online = useSyncExternalStore(monitorConnection, () => navigator.onLine, () => true);
   const isOrder = useSyncExternalStore(monitorView, () => location.hash === '#order', () => false);
@@ -50,12 +55,17 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
 
   const visibleItems = new Map(menu.items.map(item => [item.id, item]));
   const count = lines.reduce((n, line) => n + line.quantity, 0);
-  const cents = lines.reduce((n, line) => n + (visibleItems.get(line.id)?.priceCents ?? 0) * line.quantity, 0);
-  const unavailable = lines.some(line => !visibleItems.has(line.id));
+  const pricedLines = new Map(lines.map(line => {
+    const item = visibleItems.get(line.id);
+    return [keyOfLine(line), item ? priceChoices(item, line.optionIds) : null];
+  }));
+  const cents = lines.reduce((n, line) => n + (pricedLines.get(keyOfLine(line))?.unitPriceCents ?? 0) * line.quantity, 0);
+  const unavailable = lines.some(line => !pricedLines.get(keyOfLine(line)));
   const service = serviceBlock ?? ordering;
   const readOnly = service !== 'open';
   const request = { revision: menu.revision, totalCents: cents, lines: lines.map(line => ({
-    id: line.id, quantity: line.quantity, unitPriceCents: visibleItems.get(line.id)?.priceCents ?? 0,
+    id: line.id, quantity: line.quantity, unitPriceCents: pricedLines.get(keyOfLine(line))?.unitPriceCents ?? 0,
+    ...(line.optionIds?.length ? { optionIds: line.optionIds } : {}),
   })) };
   const reviewKey = JSON.stringify(request);
   const result = review?.key === reviewKey ? review.response : undefined;
@@ -83,7 +93,34 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
       if (!controller.signal.aborted) setChecking(false);
     }
   }
-  const add = ready && !readOnly ? (id: string) => dispatch(actions.increment(id)) : undefined;
+  function openChoices(itemId: string, line?: CartLine) {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setCustomising({ itemId, line });
+  }
+  function closeChoices() {
+    setCustomising(undefined);
+    requestAnimationFrame(() => {
+      if (opener.current?.isConnected) opener.current.focus();
+      else tableHeading.current?.focus();
+    });
+  }
+  function saveChoices(line: CartLine) {
+    const previous = customising?.line ? keyOfLine(customising.line) : undefined;
+    const next = keyOfLine(line);
+    const same = lines.find(entry => keyOfLine(entry) === next && next !== previous);
+    if (same && (same.note ?? '') !== (line.note ?? '')) return 'This choice is already in your cart with a different note. Change that line’s note or select different options.';
+    if (same && same.quantity + line.quantity > maxCartQuantity) return 'This choice would exceed 99 items. Reduce the quantity.';
+    if (!same && !previous && lines.length >= maxCartLines) return 'Your cart is full. Remove a line before adding another dish.';
+    dispatch(actions.saveChoices({ previous, line }));
+    setReview(undefined);
+    closeChoices();
+    return undefined;
+  }
+  const add = ready && !readOnly ? (id: string) => {
+    if (visibleItems.get(id)?.choices?.length) openChoices(id);
+    else dispatch(actions.increment(id));
+  } : undefined;
+  const selectedItem = customising && visibleItems.get(customising.itemId);
 
   return <div className="guest-cart" id={isOrder ? 'order' : 'menu'}>
     <RestaurantBrand context={isOrder ? 'Your order' : 'Table menu'} />
@@ -98,7 +135,9 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
     {!online && <p className="cart-notice" role="status">Connection lost. {canSave ? 'Your cart is saved on this device.' : 'Keep this page open to retain your cart.'} No order will be sent.</p>}
     {readOnly && <p className="cart-notice" role="status">{serviceLabels[service]}. You can browse the menu and review your existing cart. <button type="button" disabled={!online} onClick={() => window.location.reload()}>Refresh service status</button></p>}
     {!canSave && <p className="cart-notice" role="status">This browser can’t save your cart. Keep this page open to retain it.</p>}
-    {isOrder ? <section className="cart-order" aria-labelledby="guest-cart-title">
+    {selectedItem && customising ? <DishChoices key={customising.line ? keyOfLine(customising.line) : customising.itemId}
+      item={selectedItem} existing={customising.line} disabled={readOnly} save={saveChoices} cancel={closeChoices} />
+    : isOrder ? <section className="cart-order" aria-labelledby="guest-cart-title">
       <div className="cart-section-heading">
         <h2 id="guest-cart-title">{readOnly && count > 0 ? 'Preserved cart' : 'Your order'}</h2>
         <span className="cart-badge">{count} {count === 1 ? 'item' : 'items'}</span>
@@ -112,13 +151,23 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
         <ul className="cart-lines">
           {lines.map(line => {
             const item = visibleItems.get(line.id);
-            if (!item) return <li className="rs-guest-card" key={line.id}>
+            const key = keyOfLine(line);
+            const priced = pricedLines.get(key);
+            if (!item) return <li className="rs-guest-card" key={key}>
               <p>An item in your cart is no longer on the current menu ({line.quantity}).</p>
-              {!readOnly && <button type="button" onClick={() => dispatch(actions.remove(line.id))}>Remove unavailable item</button>}
+              {!readOnly && <button type="button" onClick={() => dispatch(actions.remove(key))}>Remove unavailable item</button>}
             </li>;
-            return <li className="rs-guest-card" key={line.id}>
-              <div className="cart-section-heading"><strong>{item.name}</strong><strong>{money.format(item.priceCents * line.quantity / 100)}</strong></div>
-              <p className="cart-secondary">{money.format(item.priceCents / 100)} each</p>
+            if (!priced) return <li className="rs-guest-card" key={key}>
+              <strong>{item.name} · Qty {line.quantity}</strong>
+              <p className="cart-notice">These choices need updating.</p>
+              {!readOnly && <><button type="button" onClick={() => openChoices(item.id, line)}>Edit choices</button>{' '}
+                <button type="button" onClick={() => dispatch(actions.remove(key))}>Remove line</button></>}
+            </li>;
+            return <li className="rs-guest-card" key={key}>
+              <div className="cart-section-heading"><strong>{item.name}</strong><strong>{money.format(priced.unitPriceCents * line.quantity / 100)}</strong></div>
+              <p className="cart-secondary">{money.format(priced.unitPriceCents / 100)} each</p>
+              {priced.labels.length > 0 && <p className="cart-secondary">{priced.labels.join(' · ')}</p>}
+              {!readOnly && item.choices?.length ? <button type="button" onClick={() => openChoices(item.id, line)}>Edit choices</button> : null}
               {readOnly ? <>
                 {line.note && <p className="cart-line-note">Note: {line.note}</p>}
                 <p>Qty {line.quantity}</p>
@@ -128,16 +177,16 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
                   <summary>{line.note ? 'Edit note' : 'Add note'}</summary>
                   <label>Note for {item.name}
                     <textarea maxLength={maxCartNote} rows={2} value={line.note ?? ''} placeholder="Optional dish note"
-                      onChange={event => dispatch(actions.setNote({ id: line.id, note: event.target.value }))} />
+                      onChange={event => dispatch(actions.setNote({ id: key, note: event.target.value }))} />
                   </label>
                   <small>Saved on this device only. Don’t include personal details.</small>
                 </details>
                 <div className="cart-quantity">
                   <span>Quantity</span>
-                  <button type="button" aria-label={`Decrease ${item.name} quantity`} onClick={() => dispatch(actions.decrement(line.id))}>−</button>
+                  <button type="button" aria-label={`Decrease ${item.name} quantity`} onClick={() => dispatch(actions.decrement(key))}>−</button>
                   <span>Qty {line.quantity}</span>
                   <button type="button" className="cart-increment" aria-label={`Increase ${item.name} quantity`} disabled={line.quantity >= maxCartQuantity}
-                    onClick={() => dispatch(actions.increment(line.id))}>+</button>
+                    onClick={() => dispatch(actions.increment(key))}>+</button>
                 </div>
               </>}
             </li>;
@@ -150,10 +199,10 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
           </p>
         </div>
         {result?.kind === 'changed' ? <CartReviewPanel review={result} previous={cents}
-          nameById={id => visibleItems.get(id)?.name ?? 'A saved item'}
+          nameById={id => visibleItems.get(lines.find(line => keyOfLine(line) === id)?.id ?? '')?.name ?? 'A saved item'}
           cancel={() => setReview(undefined)} accept={() => {
             setMenu(result.menu);
-            dispatch(actions.removeUnavailable(result.changes.filter(change => change.kind === 'unavailable').map(change => change.id)));
+            dispatch(actions.removeUnavailable(result.changes.filter(change => change.kind !== 'price').map(change => change.id)));
             setReview(undefined);
           }} /> : <>
           {reviewUrl && <button className="cart-primary cart-checkout" type="button"
@@ -172,8 +221,10 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
       </>}
     </section> : <MenuDisplay menu={menu} addItem={add} />}
     <nav aria-label="Guest navigation" className="cart-navigation">
-      <a href="#menu" aria-current={!isOrder ? 'page' : undefined}>Menu</a>
-      <a href="#order" aria-current={isOrder ? 'page' : undefined}>Order <span className="cart-count">{count}</span></a>
+      {/* biome-ignore lint/a11y/useValidAnchor: This link navigates to the menu hash and dismisses the intervening panel. */}
+      <a href="#menu" onClick={() => setCustomising(undefined)} aria-current={!isOrder ? 'page' : undefined}>Menu</a>
+      {/* biome-ignore lint/a11y/useValidAnchor: This link navigates to the order hash and dismisses the intervening panel. */}
+      <a href="#order" onClick={() => setCustomising(undefined)} aria-current={isOrder ? 'page' : undefined}>Order <span className="cart-count">{count}</span></a>
     </nav>
   </div>;
 }
