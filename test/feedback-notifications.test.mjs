@@ -87,6 +87,11 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
     assert.deepEqual((await readFeedbackInbox(db, outsider, 'other', submitted.reference)).cases, []);
     const before = (await readFeedbackInbox(db, manager, 'pilot.v2', submitted.reference.toLowerCase())).cases[0];
     assert.equal(before.message, payload.message);
+    const summary = (await readFeedbackInbox(db, manager, 'pilot.v2')).cases[0];
+    assert.equal(summary.reference, submitted.reference);
+    for (const key of ['message', 'contactEmail', 'tableLabel', 'orderReference']) {
+      assert.equal(Object.hasOwn(summary, key), false);
+    }
     assert.equal(before.emailState, 'queued');
     assert.equal(before.contactEmail, undefined);
     assert.ok(!JSON.stringify(before).includes(company));
@@ -178,6 +183,8 @@ test('attention view finds older unresolved failures, pages ties, and stays venu
     assert.ok(latest.cases.every(item => item.emailState==='sent'));
     const first = await readFeedbackInbox(db,manager,'pilot','',{view:'attention'});
     assert.equal(first.cases.length,50);
+    assert.ok(first.cases.every(item => !Object.hasOwn(item, 'message') && !Object.hasOwn(item, 'tableLabel') &&
+      !Object.hasOwn(item, 'orderReference')));
     assert.equal(first.cases[0].reference,reference(51));
     assert.equal(first.cases.at(-1).reference,reference(2));
     assert.doesNotMatch(JSON.stringify(first),/private@example.test/);

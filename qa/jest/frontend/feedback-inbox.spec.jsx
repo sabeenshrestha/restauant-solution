@@ -38,9 +38,9 @@ test('reuses a retry key after an uncertain response and keeps the same case', a
   retry.mockReturnValueOnce({unwrap:async()=>{throw Error('uncertain');}})
     .mockReturnValueOnce({unwrap:async()=>({accepted:true})});
   render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
-  expect(screen.getByText('Synthetic case text')).toBeVisible();
-  expect(screen.getByText('Table: Table 12')).toBeVisible();
-  expect(screen.getByText('Order reference: Synthetic order')).toBeVisible();
+  expect(screen.queryByText('Synthetic case text')).not.toBeInTheDocument();
+  expect(screen.queryByText('Table: Table 12')).not.toBeInTheDocument();
+  expect(screen.queryByText('Order reference: Synthetic order')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button',{name:'Retry notification'}));
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm');
   fireEvent.click(screen.getByRole('button',{name:'Retry notification'}));
@@ -76,4 +76,17 @@ test('opens notification triage, pages older failures, and returns to latest cas
     {venue:'bistro',reference:'',view:'attention',cursor:''}, expect.any(Object));
   fireEvent.click(screen.getByRole('button',{name:'Show latest cases'}));
   expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith({venue:'bistro',reference:''}, expect.any(Object));
+});
+
+test('opens authorised case details from a metadata-only list', () => {
+  render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  expect(screen.queryByText('Synthetic case text')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: `Open case ${ref}` }));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith(
+    { venue: 'bistro', reference: ref }, expect.any(Object));
+  expect(screen.getByRole('region', { name: 'Case detail' })).toHaveTextContent('Synthetic case text');
+  expect(screen.getByText('Table: Table 12')).toBeVisible();
+  expect(screen.getByText('Order reference: Synthetic order')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Show latest cases' }));
+  expect(screen.queryByText('Synthetic case text')).not.toBeInTheDocument();
 });

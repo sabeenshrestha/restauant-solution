@@ -45,7 +45,7 @@ async function venueGrant(db, identity, venuePublicId, session) {
   return { venue, grant };
 }
 
-/** @returns {Promise<{ id: string, label: string, floor: string, revision: number }[]>} */
+/** @returns {Promise<{ id: string, label: string, floor: string, venueName: string, revision: number }[]>} */
 export async function listTableQr(db, identity, venuePublicId) {
   return runSnapshot(db, async session => {
     const { venue } = await venueGrant(db, identity, venuePublicId, session);
@@ -54,7 +54,7 @@ export async function listTableQr(db, identity, venuePublicId) {
       .sort({ label: 1, _id: 1 }).toArray();
     return rows.flatMap(row => {
       const floor = floorName(venue, row.floorId);
-      return floor ? [{ id: tableId(row), floor, label: row.label, revision: row.orderingQrVersion ?? 0 }] : [];
+      return floor ? [{ id: tableId(row), floor, venueName: venue.name, label: row.label, revision: row.orderingQrVersion ?? 0 }] : [];
     });
   });
 }
