@@ -1,13 +1,13 @@
 # Phase 1 project progress
 
-Updated 12 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature. For the full history of bugs fixed by each PR, see the [pull request fix history](DOC/PR_FIX_HISTORY.md). Update that ledger after each merge with the symptom, fix and verification.
+Updated 15 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature. For the full history of bugs fixed by each PR, see the [pull request fix history](DOC/PR_FIX_HISTORY.md). Update that ledger after each merge with the symptom, fix and verification.
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
 | VEN-03 · Table ordering QR | Done | Issuance and rotation passed. The Android phone opened QA Bistro, Upstairs, Table 12 without sign-in through the temporary guest-only HTTPS tunnel. | Technical QA signed off. MEN-01 publishing and pilot release are separate. |
-| MEN-01 · Publish the menu | Ready for QA | Managers and Super Admins publish categories, photos, prices, dietary and allergen labels, and venue-local time windows. Guests and assisting staff can browse the same published menu. | Deployed test venue walkthrough; no pilot release. |
+| MEN-01 · Publish the menu | Done | Hosted Preview verified Manager publishing, guest and staff schedule visibility, photos and the published price on a physical phone. | Technical sign-off only; no pilot release. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
 | FB-02 · Save case and notify | Done | Hosted Preview QR scan, saved case, real Resend inbox delivery and exact protected case link passed on 14 December 2026. | Technical sign-off only. Public feedback remains off pending FB-04; no pilot release. |
 | VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access, feedback QR events and menu price changes are visible in a scoped read-only history. | Add and verify cancellation and refund history when those workflows ship. |
@@ -125,7 +125,7 @@ Menu publications now show the publisher, historical role and before/after AUD p
 
 **Merged and rechecked.** [PR #20](https://github.com/sabeenshrestha/restauant-solution/pull/20) merged into `develop` at `7802850`. The reviewed head `a3dc32430b0f72cdb29a8cef1b1b4809671cfee3` passed all 39 tests and [PR checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972847187). The merged tree matched the reviewed tree. Targeted regression and production-mode HTTP QA verified publish, stale-write rejection, anonymous table QR and Runner browsing, price history for both authorized roles, and denied cross-venue and other staff access. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972976516) passed.
 
-The VEN-03 Android result also showed the seeded Vegetable momo at A$18.00, its vegetarian label and wheat allergen. That verifies guest display of the seeded item, not MEN-01 publishing sign-off. In a deployed test venue, have a Manager publish a sample menu, then confirm the category schedule and photo on a phone without signing in.
+**Hosted Preview sign-off (14–15 December 2026).** On `47965e24a62068293397969342acf6749a945b25`, a temporary category appeared inside its configured Australia/Sydney window and was hidden outside it in both guest and staff views. The test category was removed; the original five categories, 50 dishes and 10 photo links were verified. The Ama Dablam table link opened the guest menu and the tester confirmed the published Vegetable Momo price of A$14.50 on a physical phone. The menu photo loaded in browser QA. Audit history separately verified the Manager publication (revision 9 → 10, A$14.00 → A$14.50) and restoration (revision 10 → 11, A$14.50 → A$14.00). [PR #46](https://github.com/sabeenshrestha/restauant-solution/pull/46) added saved and draft photo thumbnails to the editor; [post-merge checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49203290650) passed. No production release.
 
 ## Staff entry verification
 
@@ -169,5 +169,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Sta
 
 ## Resume here
 
-1. MEN-01 is Ready for QA. In a deployed test venue, publish a sample menu as Manager and check the photo and scheduled category from a phone.
+1. MEN-01 is Done for technical QA; pilot release remains separate.
 2. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.
