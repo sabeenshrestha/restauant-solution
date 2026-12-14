@@ -13,11 +13,12 @@ import { guestServer, staffServer } from './qa/proxy.mjs';
 const help = [
   'Run from the repository root with Node 24, npm and a local MongoDB 8 mongod binary.',
   'npm run qa:preview -- [--ref develop] [--mongod /path/to/mongod] [--minutes 30]',
-  'For phone QA: --public-origin https://your-test-origin.example',
+  'For phone QA: set QA_GUEST_PUBLIC_ORIGIN in .env.qa.local and run npm run qa:phone.',
+  'Or pass --public-origin https://your-test-origin.example to npm run qa:preview --.',
   'Forward that HTTPS origin only to the loopback guest port (34911), never the staff port.',
   'Optional ports: --staff-port 34910 --guest-port 34911 --app-port 34912',
   '                --guest-app-port 34913 --mongo-port 34914',
-  'The preview never reads local environment files or sends real email.',
+  'The disposable app does not receive local environment values or send real email.',
 ].join('\n');
 
 async function bind(server, port) {
@@ -232,7 +233,7 @@ async function preview(config) {
 if (process.argv.includes('--help')) {
   console.log(help);
 } else {
-  try { await preview(parsePreviewArgs(process.argv.slice(2))); }
+  try { await preview(parsePreviewArgs(process.argv.slice(2), process.env)); }
   catch (error) {
     console.error(`QA preview: ${error.message}`);
     process.exitCode = 1;

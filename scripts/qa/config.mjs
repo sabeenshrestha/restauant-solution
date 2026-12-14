@@ -2,7 +2,9 @@ const portNames = ['--staff-port', '--guest-port', '--app-port', '--guest-app-po
 const defaults = [34910, 34911, 34912, 34913, 34914];
 const allowed = new Set(['--ref', '--mongod', '--public-origin', '--minutes', ...portNames]);
 
-export function parsePreviewArgs(args) {
+export function parsePreviewArgs(args, env = {}) {
+  const phoneMode = args[0] === '--phone';
+  if (phoneMode) args = args.slice(1);
   const flags = new Map();
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i], value = args[i + 1];
@@ -22,8 +24,15 @@ export function parsePreviewArgs(args) {
   if (!/^\d{1,2}$/.test(duration) || Number(duration) < 1 || Number(duration) > 90)
     throw new Error('The preview can run for 1 to 90 minutes.');
   let publicOrigin = '';
-  if (flags.has('--public-origin')) {
-    const url = new URL(flags.get('--public-origin'));
+  const rawOrigin = flags.get('--public-origin') ?? (phoneMode ? env.QA_GUEST_PUBLIC_ORIGIN : undefined);
+  if (phoneMode && !rawOrigin?.trim())
+    throw new Error('Set QA_GUEST_PUBLIC_ORIGIN in .env.qa.local to your guest tunnel HTTPS URL.');
+  if ((phoneMode || rawOrigin !== undefined) && env.VERCEL === '1')
+    throw new Error('Phone QR QA is only available on your local computer.');
+  if (rawOrigin !== undefined) {
+    let url;
+    try { url = new URL(rawOrigin); }
+    catch { throw new Error('Phone QA needs a bare HTTPS origin reachable from the phone.'); }
     if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' ||
         url.search || url.hash || !url.hostname.includes('.') || url.hostname === '127.0.0.1')
       throw new Error('Phone QA needs a bare HTTPS origin reachable from the phone.');

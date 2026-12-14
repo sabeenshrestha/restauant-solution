@@ -35,6 +35,20 @@ test('QA preview defaults to isolated loopback ports and refuses unsafe or ambig
   assert.equal(env.STRIPE_SECRET_KEY,undefined);
 });
 
+test('the local phone command reads the tunnel origin, never replacing the ordinary app configuration', () => {
+  const env = { QA_GUEST_PUBLIC_ORIGIN: publicOrigin, STAFF_APP_URL: 'https://staff.example.test' };
+  assert.equal(parsePreviewArgs([], env).publicOrigin, '');
+  assert.equal(parsePreviewArgs(['--phone', '--ref', 'feature/test'], env).publicOrigin, publicOrigin);
+  assert.equal(parsePreviewArgs(['--phone', '--public-origin', 'https://explicit.example.test'], env).publicOrigin,
+    'https://explicit.example.test');
+  assert.throws(() => parsePreviewArgs(['--phone'], {}), /QA_GUEST_PUBLIC_ORIGIN/);
+  assert.throws(() => parsePreviewArgs(['--phone'], { QA_GUEST_PUBLIC_ORIGIN: 'not a URL' }), /bare HTTPS/);
+  assert.throws(() => parsePreviewArgs(['--phone'], { QA_GUEST_PUBLIC_ORIGIN: 'http://tunnel.example.test' }), /bare HTTPS/);
+  assert.throws(() => parsePreviewArgs(['--phone'], { ...env, VERCEL: '1', VERCEL_ENV: 'preview' }), /local computer/);
+  assert.throws(() => parsePreviewArgs(['--phone'], { ...env, VERCEL: '1', VERCEL_ENV: 'production' }), /local computer/);
+  assert.equal(parsePreviewArgs([], { ...env, VERCEL: '1', VERCEL_ENV: 'production' }).publicOrigin, '');
+});
+
 test('phone proxy allows only issued guest routes, same-origin feedback and static assets', () => {
   const allow = (method,url,origin=publicOrigin) => guestPolicy({ method,url,origin,publicOrigin,paths });
   assert.ok(allow('GET',`${feedback}?_rsc=1`));
