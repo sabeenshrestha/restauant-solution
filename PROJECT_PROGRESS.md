@@ -6,7 +6,7 @@ Updated 12 December 2026. The planning baseline is main at eb66486. That revisio
 | --- | --- | --- | --- |
 | VEN-01 · Configure venue | Done | Live Auth0 QA verified save and reload, automatic Manager refresh, four roles, isolation, conflicts and audit history. | Signed off; pilot release tracked separately. |
 | VEN-02 · Individual staff access | Done | Hosted staff sign-in, server session, venue selection, role-based workspace entry, denied access and account switching. The merged directory adds the staff directory, verified-email invitations, role changes, deactivation and audit records. | Staff access and membership management signed off. Verify runner restrictions when refund and feedback endpoints ship. |
-| VEN-03 · Table ordering QR | Ready for QA | Super Admin can issue and replace a downloadable QR; guests see only the venue, floor and table. Replaced and retired codes stop working. | Verify on a physical phone in a deployed test venue; verify menu browsing after MEN-01. |
+| VEN-03 · Table ordering QR | Done | Issuance and rotation passed. The Android phone opened QA Bistro, Upstairs, Table 12 without sign-in through the temporary guest-only HTTPS tunnel. | Technical QA signed off. MEN-01 publishing and pilot release are separate. |
 | MEN-01 · Publish the menu | Ready for QA | Managers and Super Admins publish categories, photos, prices, dietary and allergen labels, and venue-local time windows. Guests and assisting staff can browse the same published menu. | Deployed test venue walkthrough; no pilot release. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. | Merged to develop with feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
 | FB-02 · Save case and notify | Done | Hosted Preview QR scan, saved case, real Resend inbox delivery and exact protected case link passed on 14 December 2026. | Technical sign-off only. Public feedback remains off pending FB-04; no pilot release. |
@@ -111,7 +111,7 @@ Follow-up review found an old code could still be downloaded while replacement w
 
 [PR #19](https://github.com/sabeenshrestha/restauant-solution/pull/19) merged into `develop` at `80ce4bc`. Post-merge regression passed on that exact revision. In the disposable production-mode preview a Super Admin replaced the QR, the previous link stopped working, and the new link opened Upstairs, Table 12 without sign-in. Manager issuance was denied and stale replacements were rejected. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48962933199).
 
-Before sign-off: apply the digest index migration in a test database, confirm the configured URL is the externally reachable HTTPS app, and scan the PNG using a physical phone. Verify the named table, no sign-in, and denial of replaced/retired codes. MEN-01 has merged; verify both features together on the physical phone. No deployment or pilot release was made.
+**VEN-03 QA signed off, 14 December 2026.** The Android screenshot submitted for the Table 12 QR check on `3daf1f3` showed QA Bistro (synthetic), Upstairs, Table 12 and the guest menu without sign-in. The guest-only HTTPS tunnel returned 200 for the table page and 404 for the staff page. This used a disposable local build and database, not Vercel or pilot data.
 
 [PR #34](https://github.com/sabeenshrestha/restauant-solution/pull/34) merged at `bd70aee`. Table QR issuance and replacement now share the active venue transaction. Synthetic tests verified denied changes leave the previous QR and audit history intact. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48986699752) passed. No deployment.
 
@@ -125,7 +125,7 @@ Menu publications now show the publisher, historical role and before/after AUD p
 
 **Merged and rechecked.** [PR #20](https://github.com/sabeenshrestha/restauant-solution/pull/20) merged into `develop` at `7802850`. The reviewed head `a3dc32430b0f72cdb29a8cef1b1b4809671cfee3` passed all 39 tests and [PR checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972847187). The merged tree matched the reviewed tree. Targeted regression and production-mode HTTP QA verified publish, stale-write rejection, anonymous table QR and Runner browsing, price history for both authorized roles, and denied cross-venue and other staff access. [Post-merge Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/48972976516) passed.
 
-Before sign-off: use a Manager in a deployed test venue to publish a small sample menu. Scan the actual QR from a phone, confirm the table and menu with no sign-in, and verify the scheduled category and photos. This covers the remaining deployed acceptance for both MEN-01 and VEN-03. No deployment or pilot release was made.
+The VEN-03 Android result also showed the seeded Vegetable momo at A$18.00, its vegetarian label and wheat allergen. That verifies guest display of the seeded item, not MEN-01 publishing sign-off. In a deployed test venue, have a Manager publish a sample menu, then confirm the category schedule and photo on a phone without signing in.
 
 ## Staff entry verification
 
@@ -169,5 +169,5 @@ The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Sta
 
 ## Resume here
 
-1. VEN-03 and MEN-01 are Ready for QA. Verify both together in a deployed test venue: publish a sample menu, then scan the QR on a physical phone.
+1. MEN-01 is Ready for QA. In a deployed test venue, publish a sample menu as Manager and check the photo and scheduled category from a phone.
 2. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.
