@@ -43,7 +43,7 @@ For each feature push, include the affected ID and update its row and the matchi
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
 | MEN-01 | Publish the menu | Guests and assisting staff can browse categories, photos, descriptions, prices, dietary and allergen information. A timed menu is offered during its configured availability window. | Done | [Hosted Preview sign-off](../PROJECT_PROGRESS.md#publish-menu-verification). |
-| MEN-02 | Configure choices and deals | A guest selects size, required choices, extras and quantities. Missing required choices prevent checkout. A deal displays its contents and price and retains each component’s preparation station. | Planned | — |
+| MEN-02 | Configure choices and deals | A guest selects size, required choices, extras and quantities. Missing required choices prevent checkout. A deal displays its contents and price and retains each component’s preparation station. | In progress | Required dish choices and optional extras first; deals and station allocations remain separate. |
 | MEN-03 | Change availability and price | Marking an item or modifier sold out updates both ordering paths. A changed price or sold-out choice in a cart is identified before payment. The rest of the cart is preserved and the guest confirms the revised total. | Planned | — |
 
 ## 3. Guest ordering and checkout

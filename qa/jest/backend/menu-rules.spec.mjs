@@ -30,3 +30,15 @@ describe('server menu rules', () => {
     ]);
   });
 });
+
+test('publication bounds choice groups and snapshots only valid guest-facing options', () => {
+  const size = { id: 'size', name: 'Size', kind: 'required', options: [{ id: 'large', name: 'Large', priceCents: 200, hidden: 'ignored' }] };
+  const choices = (groups) => ({ ...body, items: [{ ...body.items[0], choices: groups }] });
+  expect(validateMenu(choices([size])).items[0].choices[0].options).toEqual([{ id: 'large', name: 'Large', priceCents: 200 }]);
+  for (const groups of [[size, { ...size, id: 'another' }], [null], [{ ...size, options: [] }],
+    [{ ...size, options: [{ ...size.options[0], priceCents: -1 }] }],
+    [{ ...size, options: [size.options[0], { ...size.options[0], id: 'large2', name: ' large ' }] }],
+    [size, { ...size, id: 'extra', kind: 'extras' }]]) {
+    expect(() => validateMenu(choices(groups))).toThrow();
+  }
+});

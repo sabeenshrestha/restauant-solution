@@ -66,6 +66,28 @@ function labels(value, max, label) {
   });
 }
 
+function choiceGroups(value) {
+  const groups = new Set(), optionIds = new Set(), kinds = new Set();
+  return list(value === undefined ? [] : value, 0, 2, 'Choice groups').map(entry => {
+    const row = object(entry, 'Choice group');
+    if (!['required', 'extras'].includes(row.kind) || kinds.has(row.kind))
+      fail('Use at most one required choice group and one optional extras group per item.');
+    kinds.add(row.kind);
+    const names = new Set();
+    const options = list(row.options, 1, 6, 'Options').map(entry => {
+      const option = object(entry, 'Option');
+      const name = str(option.name, 60, 'Option name');
+      const display = name.toLowerCase().replace(/\s+/g, ' ');
+      if (names.has(display)) fail('Option names must be unique within a choice group.');
+      names.add(display);
+      if (!Number.isSafeInteger(option.priceCents) || option.priceCents < 0 || option.priceCents > 10000000)
+        fail('Option surcharges must be whole AUD cents between 0 and 10000000.');
+      return { id: identifier(option.id, optionIds, 'Option'), name, priceCents: option.priceCents };
+    });
+    return { id: identifier(row.id, groups, 'Choice group'), name: str(row.name, 60, 'Choice group name'), kind: row.kind, options };
+  });
+}
+
 export function validateMenu(input) {
   const body = object(input, 'Menu');
   const categoryIds = new Set(), itemIds = new Set();
@@ -80,11 +102,12 @@ export function validateMenu(input) {
     if (!Number.isSafeInteger(row.priceCents) || row.priceCents < 0 || row.priceCents > 10000000) {
       fail('Prices must be whole AUD cents between 0 and 10000000.');
     }
+    const choices = choiceGroups(row.choices);
     return { id: identifier(row.id, itemIds, 'Item'), categoryId: row.categoryId,
       name: str(row.name, 100, 'Item name'), description: str(row.description, 500, 'Description', true),
       photoUrl: photo(row.photoUrl), priceCents: row.priceCents,
       dietary: labels(row.dietary, 12, 'Dietary label'),
-      allergens: labels(row.allergens, 24, 'Allergen label') };
+      allergens: labels(row.allergens, 24, 'Allergen label'), ...(choices.length ? { choices } : {}) };
   });
   if (categories.some(category => !items.some(item => item.categoryId === category.id))) {
     fail('Add at least one item to every category before publishing.');

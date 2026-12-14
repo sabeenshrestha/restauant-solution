@@ -306,7 +306,7 @@ test('guest cart review validates current table and service before returning a r
   await response(guestCartReview, request('POST', { origin: 'https://different.example.test' }, body), 403);
   await response(guestCartReview, request('POST', { 'Content-Type': 'text/plain' }, body), 400);
   await response(guestCartReview, request('POST', {}, 'not json'), 400);
-  await response(guestCartReview, request('POST', {}, JSON.stringify('x'.repeat(25 * 1024))), 413);
+  await response(guestCartReview, request('POST', {}, JSON.stringify('x'.repeat(97 * 1024))), 413);
   expect(menu.readGuestMenu).not.toHaveBeenCalled();
   const current = { revision: 2, currency: 'AUD', categories: [],
     items: [{ id: 'momo', name: 'Momo', priceCents: 1450 }] };

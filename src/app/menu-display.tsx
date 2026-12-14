@@ -24,7 +24,8 @@ export function MenuDisplay({ menu, addItem }: { menu: PublicMenu; addItem?: (id
           {item.description && <p>{item.description}</p>}
           {item.dietary.length > 0 && <p>Dietary: {item.dietary.join(', ')}</p>}
           {item.allergens.length > 0 && <p>Allergens: {item.allergens.join(', ')}</p>}
-          {addItem && <button type="button" aria-label={`Add ${item.name} to cart`} onClick={() => addItem(item.id)}>Add to cart</button>}
+          {item.choices?.length ? <p>Options available · extras may cost more</p> : null}
+          {addItem && <button type="button" aria-label={item.choices?.length ? `Customise ${item.name}` : `Add ${item.name} to cart`} onClick={() => addItem(item.id)}>{item.choices?.length ? 'Customise' : 'Add to cart'}</button>}
         </div>
       </li>)}</ul>
     </section>)}

@@ -31,3 +31,24 @@ test('cart review uses the server menu and proposes updated prices or removals',
   assert.deepEqual(reviewGuestCart(matching, menu), { kind: 'ready', revision: 2, currency: 'AUD', totalCents: 3000 });
   assert.deepEqual(reviewGuestCart({ ...matching, revision: 1 }, menu).changes, []);
 });
+
+test('reviews configured variants separately, recomputes extras, and never substitutes a missing choice', () => {
+  const configured = { ...menu, items: [{ ...menu.items[0], choices: [
+    { id: 'size', kind: 'required', name: 'Size', options: [
+      { id: 'regular', name: 'Regular', priceCents: 0 }, { id: 'large', name: 'Large', priceCents: 200 },
+    ] },
+    { id: 'extras', kind: 'extras', name: 'Extras', options: [{ id: 'sauce', name: 'Sauce', priceCents: 100 }] },
+  ] }] };
+  const large = { id: 'momo', quantity: 1, unitPriceCents: 1800, optionIds: ['large', 'sauce'] };
+  const regular = { id: 'momo', quantity: 1, unitPriceCents: 1500, optionIds: ['regular'] };
+  assert.equal(reviewGuestCart(parseCartReview({ revision: 2, totalCents: 3300, lines: [large, regular] }), configured).kind, 'ready');
+  assert.equal(parseCartReview({ revision: 2, totalCents: 3600, lines: [large, { ...large, optionIds: ['sauce', 'large'] }] }), null);
+  assert.equal(parseCartReview({ revision: 2, totalCents: 1800, lines: [{ ...large, optionIds: ['large', 'large'] }] }), null);
+  const underquoted = parseCartReview({ revision: 2, totalCents: 1, lines: [{ ...large, unitPriceCents: 1 }] });
+  assert.equal(reviewGuestCart(underquoted, configured).totalCents, 1800);
+  for (const optionIds of [[], ['large', 'regular'], ['regular', 'retired']]) {
+    const review = reviewGuestCart({ revision: 2, lines: [{ ...large, optionIds }, regular] }, configured);
+    assert.equal(review.totalCents, 1500);
+    assert.equal(review.changes[0].kind, 'choices');
+  }
+});

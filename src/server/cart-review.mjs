@@ -1,4 +1,4 @@
-const validId = /^[a-zA-Z0-9_-]{1,64}$/;
+import { cartLineKey, choiceId, priceChoices, validChoiceIds } from '../state/menu-choices.mjs';
 const asCents = value => Number.isSafeInteger(value) && value >= 0;
 const shape = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -10,12 +10,16 @@ export function parseCartReview(value) {
   let sum = 0;
   const lines = [];
   for (const line of value.lines) {
-    if (!shape(line, ['id', 'quantity', 'unitPriceCents']) || typeof line.id !== 'string' ||
-      !validId.test(line.id) || ids.has(line.id) || !Number.isInteger(line.quantity) || line.quantity < 1 ||
+    const hasOptions = line && Object.hasOwn(line, 'optionIds');
+    if (!shape(line, hasOptions ? ['id', 'quantity', 'unitPriceCents', 'optionIds'] : ['id', 'quantity', 'unitPriceCents']) ||
+      typeof line.id !== 'string' || !choiceId.test(line.id) || !Number.isInteger(line.quantity) || line.quantity < 1 ||
       line.quantity > 99 || !asCents(line.unitPriceCents) || line.unitPriceCents > 99_999_999) return null;
-    ids.add(line.id);
+    if (hasOptions && !validChoiceIds(line.optionIds)) return null;
+    const key = cartLineKey(line.id, line.optionIds);
+    if (ids.has(key)) return null;
+    ids.add(key);
     sum += line.quantity * line.unitPriceCents;
-    lines.push({ id: line.id, quantity: line.quantity, unitPriceCents: line.unitPriceCents });
+    lines.push({ id: line.id, quantity: line.quantity, unitPriceCents: line.unitPriceCents, ...(hasOptions ? { optionIds: line.optionIds } : {}) });
   }
   return sum === value.totalCents ? { revision: value.revision, lines, totalCents: sum } : null;
 }
@@ -25,15 +29,22 @@ export function reviewGuestCart(cart, menu) {
   const changes = [];
   let totalCents = 0;
   for (const line of cart.lines) {
+    const id = cartLineKey(line.id, line.optionIds);
     const item = current.get(line.id);
     if (!item) {
-      changes.push({ id: line.id, kind: 'unavailable' });
+      changes.push({ id, kind: 'unavailable' });
       continue;
     }
-    if (item.priceCents !== line.unitPriceCents) {
-      changes.push({ id: line.id, kind: 'price', name: item.name, beforeCents: line.unitPriceCents, afterCents: item.priceCents });
+    const price = priceChoices(item, line.optionIds);
+    if (!price) {
+      changes.push({ id, kind: 'choices', name: item.name });
+      continue;
     }
-    totalCents += item.priceCents * line.quantity;
+    if (price.unitPriceCents !== line.unitPriceCents) {
+      const name = price.labels.length ? `${item.name} (${price.labels.join(', ')})` : item.name;
+      changes.push({ id, kind: 'price', name, beforeCents: line.unitPriceCents, afterCents: price.unitPriceCents });
+    }
+    totalCents += price.unitPriceCents * line.quantity;
   }
   if (changes.length || cart.revision !== menu.revision) {
     return { kind: 'changed', currency: 'AUD', menu, totalCents, changes };

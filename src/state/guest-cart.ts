@@ -1,30 +1,38 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
+import { cartLineKey, choiceId, validChoiceIds } from './menu-choices.mjs';
+
 export const maxCartQuantity = 99;
-const maxLines = 150;
+export const maxCartLines = 150;
 export const maxCartNote = 160;
-export type CartLine = { id: string; quantity: number; note?: string };
+export type CartLine = { id: string; quantity: number; note?: string; optionIds?: string[] };
 type CartState = { lines: CartLine[]; ready: boolean };
 
 export function readCart(value: string | null): CartLine[] {
   if (!value || value.length > 200000) return [];
   try {
     const rows: unknown = JSON.parse(value);
-    if (!Array.isArray(rows) || rows.length > maxLines) return [];
+    if (!Array.isArray(rows) || rows.length > maxCartLines) return [];
     const seen = new Set<string>();
     return rows.flatMap((row: unknown) => {
       if (!row || typeof row !== 'object' || !('id' in row) || !('quantity' in row)) return [];
       const { id, quantity } = row;
-      if (typeof id !== 'string' || !id || id.length > 128 || seen.has(id) ||
+      if (typeof id !== 'string' || !choiceId.test(id) ||
         typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > maxCartQuantity) return [];
-      seen.add(id);
+      const selected = 'optionIds' in row ? row.optionIds : [];
+      if (!Array.isArray(selected) || !validChoiceIds(selected)) return [];
+      const key = cartLineKey(id, selected);
+      if (seen.has(key)) return [];
+      seen.add(key);
       const note = 'note' in row && typeof row.note === 'string' ? row.note.slice(0, maxCartNote) : '';
-      return [{ id, quantity, ...(note && { note }) }];
+      return [{ id, quantity, ...(note && { note }), ...(selected.length ? { optionIds: selected } : {}) }];
     });
   } catch {
     return [];
   }
 }
+
+export const keyOfLine = (line: CartLine) => cartLineKey(line.id, line.optionIds);
 
 const initialState: CartState = { lines: [], ready: false };
 const cart = createSlice({
@@ -36,19 +44,34 @@ const cart = createSlice({
       state.ready = true;
     },
     increment(state, action: PayloadAction<string>) {
-      const line = state.lines.find(row => row.id === action.payload);
+      const line = state.lines.find(row => keyOfLine(row) === action.payload);
       if (line) line.quantity = Math.min(maxCartQuantity, line.quantity + 1);
-      else if (state.lines.length < maxLines) state.lines.push({ id: action.payload, quantity: 1 });
+      else if (!action.payload.includes(':') && state.lines.length < maxCartLines) state.lines.push({ id: action.payload, quantity: 1 });
+    },
+    saveChoices(state, action: PayloadAction<{ previous?: string; line: CartLine }>) {
+      const { previous, line } = action.payload;
+      const target = keyOfLine(line);
+      const index = state.lines.findIndex(row => keyOfLine(row) === previous);
+      const same = state.lines.find(row => keyOfLine(row) === target);
+      if (same && target !== previous) {
+        if ((same.note ?? '') !== (line.note ?? '') || same.quantity + line.quantity > maxCartQuantity) return;
+        same.quantity += line.quantity;
+        if (index >= 0) state.lines.splice(index, 1);
+      } else if (index >= 0) {
+        state.lines[index] = line;
+      } else if (state.lines.length < maxCartLines) {
+        state.lines.push(line);
+      }
     },
     decrement(state, action: PayloadAction<string>) {
-      const index = state.lines.findIndex(row => row.id === action.payload);
+      const index = state.lines.findIndex(row => keyOfLine(row) === action.payload);
       const line = state.lines[index];
       if (!line) return;
       if (line.quantity === 1) state.lines.splice(index, 1);
       else line.quantity -= 1;
     },
     setNote(state, action: PayloadAction<{ id: string; note: string }>) {
-      const line = state.lines.find(row => row.id === action.payload.id);
+      const line = state.lines.find(row => keyOfLine(row) === action.payload.id);
       if (!line) return;
       const note = action.payload.note.slice(0, maxCartNote);
       if (note) line.note = note;
@@ -56,10 +79,10 @@ const cart = createSlice({
     },
     removeUnavailable(state, action: PayloadAction<string[]>) {
       const ids = new Set(action.payload);
-      state.lines = state.lines.filter(row => !ids.has(row.id));
+      state.lines = state.lines.filter(row => !ids.has(keyOfLine(row)));
     },
     remove(state, action: PayloadAction<string>) {
-      state.lines = state.lines.filter(row => row.id !== action.payload);
+      state.lines = state.lines.filter(row => keyOfLine(row) !== action.payload);
     },
   },
 });

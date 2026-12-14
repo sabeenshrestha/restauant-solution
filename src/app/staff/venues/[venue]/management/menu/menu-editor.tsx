@@ -2,20 +2,30 @@
 
 import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
-import { type MenuCategory, type MenuEditorData, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
+import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
 import { staffApi } from '../../../../../../state/staff-api';
 
-type ItemDraft = Omit<MenuItem, 'priceCents' | 'dietary' | 'allergens'> & {
+type ItemDraft = Omit<MenuItem, 'priceCents' | 'dietary' | 'allergens' | 'choices'> & {
   price: string;
+  choices?: ChoiceDraft[];
   dietary: string;
   allergens: string;
 };
+type ChoiceDraft = Omit<ChoiceGroup, 'options'> & { options: { id: string; name: string; price: string }[] };
+const pricePattern = /^\d{1,6}(?:\.\d{1,2})?$/;
+function audCents(price: string) {
+  const [whole, fraction = ''] = price.split('.');
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+}
 type CategoryDraft = Omit<MenuCategory, 'windows'> & { windows: (MenuWindow & { key: string })[] };
 const draftCategories = (data: MenuEditorData): CategoryDraft[] => data.categories.map(category => ({
   ...category, windows: category.windows.map((window, index) => ({ ...window, key: String(index) })),
 }));
 const draftItems = (data: MenuEditorData): ItemDraft[] => data.items.map(item => ({
   ...item, price: (item.priceCents / 100).toFixed(2), dietary: item.dietary.join(', '), allergens: item.allergens.join(', '),
+  choices: item.choices?.map(group => ({ ...group, options: group.options.map(option => ({
+    id: option.id, name: option.name, price: (option.priceCents / 100).toFixed(2),
+  })) })),
 }));
 const labels = (value: string) => value.split(',').map(label => label.trim()).filter(Boolean);
 
@@ -42,6 +52,40 @@ function MenuPhotoPreview({ value, name }: { value: string; name: string }) {
     return <p className="menu-editor-photo-note">Enter a public HTTPS image link to preview the photo.</p>;
   }
   return <PhotoThumbnail key={url.href} src={url.href} name={name} />;
+}
+
+function ChoiceEditor({ groups, onChange }: { groups: ChoiceDraft[]; onChange: (groups: ChoiceDraft[]) => void }) {
+  const newOption = () => ({ id: crypto.randomUUID(), name: '', price: '0.00' });
+  return <details className="menu-item-choices">
+    <summary>Dish choices &amp; extras{groups.length > 0 ? ` (${groups.length})` : ''}</summary>
+    <p>Guests choose one required option and can add any optional extras. Option prices are added to the dish price.</p>
+    {groups.map(group => {
+      const update = (change: Partial<ChoiceDraft>) => onChange(groups.map(entry => entry.id === group.id ? { ...entry, ...change } : entry));
+      return <fieldset key={group.id}>
+        <legend>{group.kind === 'required' ? 'Required · choose one' : 'Optional extras'}</legend>
+        <label>Group name <input maxLength={60} value={group.name} onChange={event => update({ name: event.target.value })} /></label>
+        {group.options.map((option, index) => {
+          const edit = (change: Partial<typeof option>) => update({
+            options: group.options.map(entry => entry.id === option.id ? { ...entry, ...change } : entry),
+          });
+          return <div className="venue-settings-row" key={option.id}>
+            <label>Option {index + 1} name <input maxLength={60} value={option.name} onChange={event => edit({ name: event.target.value })} /></label>
+            <label>Extra cost (AUD) <input inputMode="decimal" value={option.price} onChange={event => edit({ price: event.target.value })} /></label>
+            <button type="button" disabled={group.options.length === 1} onClick={() => update({
+              options: group.options.filter(entry => entry.id !== option.id),
+            })}>Remove option {index + 1}</button>
+          </div>;
+        })}
+        <button type="button" disabled={group.options.length >= 6} onClick={() => update({ options: [...group.options, newOption()] })}>Add option</button>{' '}
+        <button type="button" onClick={() => onChange(groups.filter(entry => entry.id !== group.id))}>Remove choice group</button>
+      </fieldset>;
+    })}
+    {(['required', 'extras'] as const).filter(kind => !groups.some(group => group.kind === kind)).map(kind =>
+      <button type="button" key={kind} onClick={() => onChange([...groups, { id: crypto.randomUUID(),
+        name: kind === 'required' ? 'Size' : 'Extras', kind, options: [newOption()] }])}>
+        {kind === 'required' ? 'Add required choice' : 'Add optional extras'}
+      </button>)}
+  </details>;
 }
 
 export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEditorData }) {
@@ -87,18 +131,25 @@ export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEdi
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!dirty || busy || conflict) return;
-    if (items.some(item => !/^\d{1,6}(?:\.\d{1,2})?$/.test(item.price))) {
+    if (items.some(item => !pricePattern.test(item.price))) {
       setFeedback({ text: 'Enter each price in AUD with zero to two decimal places, such as 18.50.', error: true });
+      return;
+    }
+    const invalid = items.find(item => item.choices?.some(group => !group.name.trim() ||
+      group.options.some(option => !option.name.trim() || !pricePattern.test(option.price))));
+    if (invalid) {
+      setFeedback({ text: `Check dish choices for ${invalid.name}: name each group and option, and enter a valid extra cost.`, error: true });
       return;
     }
     try {
       const next = await publish({ venue, revision: published.revision, body: {
         categories: categories.map(category => ({ ...category, windows: category.windows.map(({ days, start, end }) => ({ days, start, end })) })),
-        items: items.map(({ price, dietary, allergens, ...item }) => {
-          const [whole, fraction = ''] = price.split('.');
-          return { ...item, priceCents: Number(whole) * 100 + Number(fraction.padEnd(2, '0')),
-            dietary: labels(dietary), allergens: labels(allergens) };
-        }),
+        items: items.map(({ price, dietary, allergens, choices, ...item }) => ({
+          ...item, priceCents: audCents(price), dietary: labels(dietary), allergens: labels(allergens),
+          ...(choices?.length ? { choices: choices.map(group => ({ ...group, options: group.options.map(
+            ({ price, ...option }) => ({ ...option, priceCents: audCents(price) }),
+          ) })) } : {}),
+        })),
       } }).unwrap();
       reset(next);
       setFeedback({ text: `Menu published. Guests and staff can now browse revision ${next.revision}.`, error: false });
@@ -176,6 +227,7 @@ export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEdi
           onChange={event => changeItem(item.id, { dietary: event.target.value })} /></label>
         <label>Allergen labels (comma separated) <input value={item.allergens}
           onChange={event => changeItem(item.id, { allergens: event.target.value })} /></label>
+        <ChoiceEditor groups={item.choices ?? []} onChange={choices => changeItem(item.id, { choices })} />
         <button type="button" onClick={() => {
           setItems(rows => rows.filter(row => row.id !== item.id)); setDirty(true);
         }}>Remove item</button>
