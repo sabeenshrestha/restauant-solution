@@ -5,8 +5,8 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { feedbackReturn } from '../src/server/staff-return.ts';
 import { ensureFeedbackIndexes } from '../scripts/feedback-index.mjs';
 import { issueFeedbackQr, submitFeedback } from '../src/server/feedback.mjs';
-import { readFeedbackInbox, retryFeedbackNotification } from '../src/server/feedback-inbox.mjs';
-import { newFeedbackJob, notificationConfig, processFeedbackNotification, resendFeedback } from '../src/server/feedback-notifications.mjs';
+import { readFeedbackInbox, retryFeedbackNotification, sendPreviewFeedbackNotification } from '../src/server/feedback-inbox.mjs';
+import { newFeedbackJob, notificationConfig, processFeedbackNotification, previewFeedbackRecipient, resendFeedback } from '../src/server/feedback-notifications.mjs';
 
 test('feedback email defaults off and maps provider results without exposing their bodies', async () => {
   assert.equal(notificationConfig({}), null);
@@ -189,6 +189,88 @@ test('attention view finds older unresolved failures, pages ties, and stays venu
     await assert.rejects(readFeedbackInbox(db,manager,'other','',{view:'attention'}),{status:403});
     await assert.rejects(readFeedbackInbox(db,manager,'pilot','',{view:'attention',cursor:'bad'}),{status:400});
     await assert.rejects(readFeedbackInbox(db,manager,'pilot',reference(1),{view:'attention'}),{status:400});
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});
+
+
+test('manual mail requires an explicitly opted-in Vercel Preview and a test recipient', () => {
+  const enabled = { VERCEL_ENV: 'preview', FEEDBACK_PREVIEW_SEND_ENABLED: 'true',
+    FEEDBACK_PREVIEW_RECIPIENT: ' test@example.test ' };
+  assert.equal(previewFeedbackRecipient(enabled), 'test@example.test');
+  for (const env of [{}, { ...enabled, VERCEL_ENV: 'production' },
+    { ...enabled, VERCEL_ENV: 'development' }, { ...enabled, FEEDBACK_PREVIEW_SEND_ENABLED: 'false' },
+    { ...enabled, FEEDBACK_PREVIEW_RECIPIENT: 'not-an-address' }]) {
+    assert.equal(previewFeedbackRecipient(env), null);
+  }
+});
+
+test('manual Preview sends only the selected case once, for its Super Admin and allowlisted address', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`feedback_preview_${new ObjectId().toHexString()}`);
+  const venueId = new ObjectId(), otherId = new ObjectId(), now = new Date();
+  const reference = 'FB-000000000000000000000001';
+  const sameVenueOtherReference = 'FB-000000000000000000000002';
+  const allowedRecipient = 'qa@example.test';
+  const calls = [];
+  const delivery = { from: 'sender@example.test', origin: 'https://preview.example.test', allowedRecipient,
+    send: async (payload, key) => {
+      calls.push({ payload, key });
+      return { ok: true };
+    } };
+  async function membership(subject, role, venue) {
+    const result = await db.collection('staffIdentities').insertOne({ identityIssuer: 'test', identitySubject: subject });
+    await db.collection('memberships').insertOne({ venueId: venue, staffId: result.insertedId, role, active: true });
+    return { issuer: 'test', subject };
+  }
+  async function addCase(venue, ref, due = now) {
+    const _id = new ObjectId();
+    await db.collection('feedbackCases').insertOne({ _id, venueId: venue, reference: ref,
+      state: 'new', emailState: 'queued', sensitive: { message: 'Never send this text.' }, receivedAt: now });
+    await db.collection('jobs').insertOne(newFeedbackJob(venue, _id, due));
+    return _id;
+  }
+  try {
+    await ensureFeedbackIndexes(db);
+    await db.collection('venues').insertMany([
+      { _id: venueId, publicId: 'preview.test', name: 'Preview', feedbackRecipient: allowedRecipient },
+      { _id: otherId, publicId: 'other', name: 'Other', feedbackRecipient: 'other@example.test' },
+    ]);
+    const admin = await membership('admin', 'super_admin', venueId);
+    const manager = await membership('manager', 'manager', venueId);
+    const outsider = await membership('outside', 'super_admin', otherId);
+    const otherCase = await addCase(otherId, reference, new Date(now.getTime() - 3000));
+    const untouched = await addCase(venueId, sameVenueOtherReference, new Date(now.getTime() - 2000));
+    const selected = await addCase(venueId, reference);
+    assert.equal((await readFeedbackInbox(db, admin, 'preview.test', reference, { previewSend: true })).previewSend, true);
+    assert.equal((await readFeedbackInbox(db, manager, 'preview.test', reference, { previewSend: true })).previewSend, undefined);
+    for (const identity of [manager, outsider]) {
+      await assert.rejects(sendPreviewFeedbackNotification(db, identity, 'preview.test', reference, delivery, now), { status: 403 });
+    }
+    await assert.rejects(sendPreviewFeedbackNotification(db, admin, 'preview.test', '', delivery, now), { status: 400 });
+    await assert.rejects(sendPreviewFeedbackNotification(db, admin, 'preview.test', 'FB-000000000000000000000099', delivery, now), { status: 404 });
+    await assert.rejects(sendPreviewFeedbackNotification(db, admin, 'preview.test', reference,
+      { ...delivery, allowedRecipient: 'different@example.test' }, now), { status: 409 });
+    assert.equal(calls.length, 0);
+    const race = await Promise.allSettled([
+      sendPreviewFeedbackNotification(db, admin, 'preview.test', reference, delivery, now),
+      sendPreviewFeedbackNotification(db, admin, 'preview.test', reference, delivery, now),
+    ]);
+    assert.equal(race.filter(r => r.status === 'fulfilled').length, 1);
+    assert.equal(race.find(r => r.status === 'rejected').reason.status, 409);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].payload.to, [allowedRecipient]);
+    assert.ok(calls[0].payload.text.includes(`https://preview.example.test/staff/venues/preview.test/management/feedback?reference=${reference}`));
+    assert.ok(!calls[0].payload.text.includes('Never send this text.'));
+    assert.equal((await db.collection('feedbackCases').findOne({ _id: selected })).emailState, 'sent');
+    for (const _id of [untouched, otherCase]) {
+      assert.equal((await db.collection('feedbackCases').findOne({ _id })).emailState, 'queued');
+      assert.equal((await db.collection('jobs').findOne({ resourceId: _id })).attempts, 0);
+    }
   } finally {
     await db.dropDatabase();
     await client.close();

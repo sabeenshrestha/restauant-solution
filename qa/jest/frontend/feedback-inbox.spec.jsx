@@ -4,7 +4,7 @@ import { FeedbackInboxPanel } from '../../../src/app/staff/venues/[venue]/manage
 import { staffApi } from '../../../src/state/staff-api';
 
 jest.mock('../../../src/state/staff-api', () => ({
-  staffApi: { useFeedbackInboxQuery: jest.fn(), useRetryFeedbackNotificationMutation: jest.fn() },
+  staffApi: { useFeedbackInboxQuery: jest.fn(), useRetryFeedbackNotificationMutation: jest.fn(), useSendPreviewFeedbackMutation: jest.fn() },
 }));
 
 const ref = 'FB-000000000000000000000001';
@@ -12,11 +12,14 @@ const row = { reference: ref, category:'suggestion', state:'new', receivedAt:'20
   emailState:'failed', message:'Synthetic case text', tableLabel:'Table 12', orderReference:'Synthetic order' };
 const refetch = jest.fn();
 const retry = jest.fn();
+const sendPreview = jest.fn();
 const query = value => staffApi.useFeedbackInboxQuery.mockReturnValue({
   refetch, currentData: { venueName:'Bistro', hasMore:false, cases:[row] }, ...value,
 });
 beforeEach(() => {
   query({});
+  sendPreview.mockReset();
+  staffApi.useSendPreviewFeedbackMutation.mockReturnValue([sendPreview,{ isLoading:false }]);
   staffApi.useRetryFeedbackNotificationMutation.mockReturnValue([retry,{ isLoading:false }]);
 });
 
@@ -76,4 +79,20 @@ test('opens notification triage, pages older failures, and returns to latest cas
     {venue:'bistro',reference:'',view:'attention',cursor:''}, expect.any(Object));
   fireEvent.click(screen.getByRole('button',{name:'Show latest cases'}));
   expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith({venue:'bistro',reference:''}, expect.any(Object));
+});
+
+
+test('sends only the selected pending case when the server enables Preview testing', async () => {
+  const queued = { ...row, emailState:'queued' };
+  const other = { ...queued, reference:'FB-000000000000000000000002' };
+  query({currentData:{cases:[queued,other],hasMore:false}});
+  const view = render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  expect(screen.queryByRole('button',{name:/Send test email/})).not.toBeInTheDocument();
+  query({currentData:{previewSend:true,cases:[queued,other],hasMore:false}});
+  view.rerender(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  sendPreview.mockReturnValueOnce({unwrap:async()=>({processed:true})});
+  fireEvent.click(screen.getByRole('button',{name:`Send test email for ${ref}`}));
+  expect(await screen.findByRole('status')).toHaveTextContent('Check the notification status and the test inbox.');
+  expect(sendPreview).toHaveBeenCalledTimes(1);
+  expect(sendPreview).toHaveBeenCalledWith({venue:'bistro',reference:ref});
 });

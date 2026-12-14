@@ -21,6 +21,12 @@ export function notificationConfig(env = process.env) {
   return { apiKey, from, origin: origin.origin };
 }
 
+export function previewFeedbackRecipient(env = process.env) {
+  const recipient = env.FEEDBACK_PREVIEW_RECIPIENT?.trim();
+  return env.VERCEL_ENV === 'preview' && env.FEEDBACK_PREVIEW_SEND_ENABLED === 'true' &&
+    recipient && email.test(recipient) ? recipient : null;
+}
+
 export function resendFeedback(apiKey, fetcher = fetch) {
   return async function send(message, idempotencyKey) {
     try {
@@ -54,14 +60,17 @@ async function finish(db, job, lease, state, caseState, fields = {}, unset = {})
   }));
 }
 
-export async function processFeedbackNotification(db, config, now = new Date()) {
+export async function processFeedbackNotification(db, config, now = new Date(), select = null) {
   const jobs = db.collection('jobs');
   const lease = randomUUID();
-  const job = await jobs.findOneAndUpdate({ kind: notificationKind, $or: [
+  const claim = (session, scope) => jobs.findOneAndUpdate({ ...scope, kind: notificationKind, $or: [
     { state: 'queued', dueAt: { $lte: now } },
     { state: 'leased', leaseUntil: { $lte: now } },
   ] }, { $set: { state: 'leased', lease, leaseUntil: new Date(now.getTime() + leaseMs) }, $inc: { attempts: 1 } },
-  { sort: { dueAt: 1, _id: 1 }, returnDocument: 'before' });
+  { session, sort: { dueAt: 1, _id: 1 }, returnDocument: 'before' });
+  const job = select ? await db.client.withSession(session =>
+    session.withTransaction(async () => claim(session, await select(session)),
+      { readConcern: { level: 'snapshot' } })) : await claim(undefined, {});
   if (!job) return false;
   const [record, venue] = await Promise.all([
     db.collection('feedbackCases').findOne({ _id: job.resourceId, venueId: job.venueId },
@@ -75,6 +84,11 @@ export async function processFeedbackNotification(db, config, now = new Date()) 
     return true;
   }
   const recipient = venue.feedbackRecipient;
+  if (config.allowedRecipient && recipient !== config.allowedRecipient) {
+    await finish(db, job, lease, 'needs_review', 'needs_review', { lastErrorCode: 'recipient_changed' },
+      { payload: '', firstAttemptAt: '', dispatchKey: '' });
+    return true;
+  }
   const uncertain = Boolean(job.payload) && (job.uncertain === true || job.state === 'leased');
   if (job.payload && now.getTime() - job.firstAttemptAt.getTime() >= safeRetryMs) {
     // A timed-out or crashed send over a day ago cannot be replayed safely.

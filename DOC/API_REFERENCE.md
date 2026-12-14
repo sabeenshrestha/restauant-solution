@@ -208,6 +208,10 @@ PUT /venues/{venueId}/tables/{tableId}/assignment takes a same-origin Manager or
 | `PATCH /venues/{venueId}/feedback/{reference}` | `updateFeedbackCase` | manager or super admin | 200 | — | FB-03, FB-04 |
 | `POST /venues/{venueId}/feedback/{reference}/notification-retries` | `retryNotification` | manager or super admin | 202 | Yes | FB-02 |
 
+### Manual Preview notification QA
+
+The test-only staff action sends a same-origin POST to /venues/{venueId}/feedback/{reference}/preview-send. It is disabled unless explicitly enabled in a Vercel Preview, requires an active Super Admin membership for that venue, and claims only that queued case using the normal worker lease and provider idempotency. The configured venue recipient must match the single Preview test recipient. A successful response means the attempt completed, not that the message was delivered. This action is not a public API or a Production queue trigger.
+
 ### Feedback QR and intake implementation (FB-01)
 
 Enable only in a test deployment with FEEDBACK_QR_ENABLED=true. An active venue Super Admin sends a same-origin POST to /api/v1/venues/{venueId}/feedback-qr with the quoted QR version in If-Match (0 initially). The 201 response contains the printable PNG data URL, the guest URL and the new version. A stale version is rejected. The public /feedback/{feedbackToken} page shows only the venue name and the form. Replaced and inactive codes stop working.

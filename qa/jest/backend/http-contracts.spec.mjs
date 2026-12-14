@@ -17,6 +17,7 @@ import { GET as getSettings, PUT as changeSettings } from '../../../src/app/api/
 import { GET as getMenu, PUT as publishMenu } from '../../../src/app/api/v1/venues/[venueId]/menu/route';
 import { GET as getInbox } from '../../../src/app/api/v1/venues/[venueId]/feedback/route';
 import { POST as retryNotification } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/notification-retries/route';
+import { POST as sendPreviewNotification } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/preview-send/route';
 import { GET as getAssignments } from '../../../src/app/api/v1/venues/[venueId]/tables/assignments/route';
 import { PUT as saveAssignment } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/assignment/route';
 import { GET as getAudit } from '../../../src/app/api/v1/venues/[venueId]/audit/route';
@@ -60,7 +61,7 @@ jest.mock('../../../src/server/venue-audit.mjs', () => ({
 
 jest.mock('../../../src/server/feedback-inbox.mjs', () => ({
   FeedbackInboxError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
-  readFeedbackInbox: jest.fn(), retryFeedbackNotification: jest.fn(),
+  readFeedbackInbox: jest.fn(), retryFeedbackNotification: jest.fn(), sendPreviewFeedbackNotification: jest.fn(),
 }));
 
 jest.mock('../../../src/server/runner-assignments.mjs', () => ({
@@ -100,7 +101,7 @@ afterEach(() => {
 
 const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox, getAssignments];
 const writers = [[inviteStaff, 'POST'], [updateStaff, 'PATCH'], [changeSettings, 'PUT'], [publishMenu, 'PUT'],
-  [issueTableQr, 'POST'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST'], [saveAssignment, 'PUT']];
+  [issueTableQr, 'POST'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST'], [sendPreviewNotification, 'POST'], [saveAssignment, 'PUT']];
 
 test.each([...reads.map(handler => [handler, 'GET']), ...writers])('%p denies unsigned requests', async (handler, verb) => {
   cookies.mockResolvedValue({ get: () => undefined });
@@ -255,4 +256,29 @@ test('saving an unchanged active Runner returns the membership at the same revis
   const result=await response(updateStaff,request('PATCH',{},'{"active":true,"role":"runner"}'),200);
   expect(await result.json()).toEqual(membership);
   expect(directory.changeMember).toHaveBeenCalledWith(db,identity,'bistro','staff-1',{active:true,role:'runner'},2);
+});
+
+
+test('manual feedback send is blocked outside Preview and requires a same-origin request', async () => {
+  const env = { ...process.env, VERCEL_ENV: 'production', FEEDBACK_PREVIEW_SEND_ENABLED: 'true',
+    FEEDBACK_PREVIEW_RECIPIENT: 'qa@example.test' };
+  const replaced = jest.replaceProperty(process, 'env', env);
+  try {
+    await response(sendPreviewNotification, request('POST'), 404);
+    expect(inbox.sendPreviewFeedbackNotification).not.toHaveBeenCalled();
+    env.VERCEL_ENV = 'preview';
+    await response(sendPreviewNotification, request('POST', { origin: 'https://wrong.example.test' }), 403);
+    delete env.RESEND_API_KEY;
+    await response(sendPreviewNotification, request('POST'), 503);
+    env.RESEND_API_KEY = 'synthetic-resend-value';
+    env.FEEDBACK_EMAIL_FROM = 'sender@example.test';
+    inbox.sendPreviewFeedbackNotification.mockResolvedValueOnce({ processed: true });
+    const result = await response(sendPreviewNotification, request('POST'), 200);
+    expect(await result.json()).toEqual({ processed: true });
+    expect(inbox.sendPreviewFeedbackNotification).toHaveBeenCalledTimes(1);
+    expect(inbox.sendPreviewFeedbackNotification).toHaveBeenCalledWith(db, identity, 'bistro',
+      'FB-000000000000000000000001', expect.objectContaining({ allowedRecipient: 'qa@example.test', send: expect.any(Function) }));
+  } finally {
+    replaced.restore();
+  }
 });

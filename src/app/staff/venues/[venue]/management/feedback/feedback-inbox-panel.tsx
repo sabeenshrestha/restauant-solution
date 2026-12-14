@@ -27,6 +27,7 @@ export function FeedbackInboxPanel({ venue, initialReference }: { venue: string;
     pollingInterval: 15000, skipPollingIfUnfocused: true,
   });
   const [retry, sending] = staffApi.useRetryFeedbackNotificationMutation();
+  const [sendPreview, previewSending] = staffApi.useSendPreviewFeedbackMutation();
   const keys = useRef(new Map<string, string>());
   const busy = useRef(false);
 
@@ -64,6 +65,20 @@ export function FeedbackInboxPanel({ venue, initialReference }: { venue: string;
     }
   }
 
+  async function sendTestEmail(caseReference: string) {
+    if (busy.current) return;
+    busy.current = true;
+    setStatus(undefined);
+    try {
+      await sendPreview({ venue, reference: caseReference }).unwrap();
+      setStatus({ message: 'Test email attempt finished. Check the notification status and the test inbox.' });
+    } catch (error) {
+      setStatus({ failed: true, message: feedbackError(error, 'Couldn’t confirm the send. Check the notification status before trying again.') });
+    } finally {
+      busy.current = false;
+    }
+  }
+
   const data = query.currentData;
   return <section className="directory" aria-label="Venue feedback cases">
     <form onSubmit={find}>
@@ -87,8 +102,13 @@ export function FeedbackInboxPanel({ venue, initialReference }: { venue: string;
       {row.tableLabel && <p>Table: {row.tableLabel}</p>}
       {row.orderReference && <p>Order reference: {row.orderReference}</p>}
       <p>Notification: {emailStatus[row.emailState] ?? 'Unknown'}</p>
+      {data.previewSend && row.state !== 'resolved' && row.emailState === 'queued' &&
+        <button type="button" onClick={() => void sendTestEmail(row.reference)}
+          disabled={previewSending.isLoading || sending.isLoading} aria-label={`Send test email for ${row.reference}`}>
+          Send test email
+        </button>}
       {row.state !== 'resolved' && ['failed', 'not_queued'].includes(row.emailState) &&
-        <button type="button" onClick={() => void queue(row.reference)} disabled={sending.isLoading}>
+        <button type="button" onClick={() => void queue(row.reference)} disabled={sending.isLoading || previewSending.isLoading}>
           {row.emailState === 'failed' ? 'Retry notification' : 'Queue notification'}
         </button>}
     </li>)}</ul>}
