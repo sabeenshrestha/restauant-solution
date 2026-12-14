@@ -16,7 +16,7 @@ export const runSnapshot = (db, work) => db.client.withSession(session =>
   session.withTransaction(() => work(session), { readConcern: { level: 'snapshot' } }));
 const floorName = (venue, id) => venue.floors?.find(floor => floor.id === id)?.name;
 
-export async function resolveTableQrInSnapshot(db, token, session) {
+export async function resolveTableQrInSnapshot(db, token, session, includeOrdering = false) {
   if (!isTableQrToken(token)) return null;
   const table = await db.collection('diningTables').findOne(
     { orderingTokenDigest: digest(token), active },
@@ -24,7 +24,7 @@ export async function resolveTableQrInSnapshot(db, token, session) {
   );
   if (!table) return null;
   const venue = await db.collection('venues').findOne({ _id: table.venueId, active },
-    { session, projection: { publicId: 1, floors: 1, name: 1, timeZone: 1 } });
+    { session, projection: { publicId: 1, floors: 1, name: 1, timeZone: 1, ...(includeOrdering && { serviceHours: 1, orderingPaused: 1 }) } });
   const floor = venue && floorName(venue, table.floorId);
   if (!venue?.publicId || !venue.name || !floor || !table.label) return null;
   return { venue, table: { venueId: venue.publicId, venueName: venue.name, floorName: floor,

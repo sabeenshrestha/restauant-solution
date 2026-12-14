@@ -87,6 +87,13 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
     const token = tokenFrom((await issueTableQr(db, admin, 'pilot', 't12', 0, origin)).url);
     const instant = new Date('2026-12-14T00:00:00Z');
     assert.equal((await readGuestMenu(db, token, instant)).menu.revision, 0);
+    assert.equal(Object.hasOwn(await readGuestMenu(db, token, instant), 'ordering'), false);
+    assert.equal((await readGuestMenu(db, token, instant, true)).ordering, 'hours_unavailable');
+    await db.collection('venues').updateOne({ _id: venue }, { $set: { orderingPaused: true } });
+    const pausedMenu = await readGuestMenu(db, token, instant, true);
+    assert.equal(pausedMenu.ordering, 'paused');
+    assert.equal(Object.hasOwn(pausedMenu, 'serviceHours'), false);
+    await db.collection('venues').updateOne({ _id: venue }, { $unset: { orderingPaused: '' } });
     assert.equal((await readMenuEditor(db, manager, 'pilot')).revision, 0);
     for (const identity of [runner, cook, outsider, null]) {
       await assert.rejects(publishMenu(db, identity, 'pilot', menu, 0), { status: 403 });

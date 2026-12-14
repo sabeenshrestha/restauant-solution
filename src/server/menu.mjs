@@ -1,3 +1,4 @@
+import { orderingAvailability } from './ordering-control.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
 import { isTableQrToken, resolveTableQrInSnapshot, runSnapshot } from './table-qr.mjs';
 
@@ -175,13 +176,20 @@ export async function publishMenu(db, identity, venuePublicId, input, expectedRe
   }
 }
 
-export async function readGuestMenu(db, token, now = new Date()) {
+function guestOrderingStatus(venue, now) {
+  const state = orderingAvailability(venue, now);
+  if (state.paused) return 'paused';
+  return state.service;
+}
+
+export async function readGuestMenu(db, token, now = new Date(), includeOrdering = false) {
   if (!isTableQrToken(token)) return null;
   return runSnapshot(db, async session => {
-    const result = await resolveTableQrInSnapshot(db, token, session);
+    const result = await resolveTableQrInSnapshot(db, token, session, includeOrdering);
     if (!result) return null;
     return { table: result.table, menu: visibleMenu(await readPublished(db, result.venue, session),
-      timeZoneOf(result.venue), now) };
+      timeZoneOf(result.venue), now),
+      ...(includeOrdering && { ordering: guestOrderingStatus(result.venue, now) }) };
   });
 }
 
