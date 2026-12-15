@@ -60,6 +60,7 @@ test('profile name update carries the current profile scope and version without 
   globalThis.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({name:'New Name',hasPhoto:false,version:1})});
   render(<StaffHeader profile={profile} venues={[]}><ProfileForm initial={profile} scope="qa-scope" /></StaffHeader>);
   expect(screen.getByRole('button',{name:'Save changes'})).toBeDisabled();
+  expect(screen.queryByRole('button',{name:'Save profile'})).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox',{name:'Display name'}),{target:{value:'New Name'}});
   fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
   expect(await screen.findByRole('status')).toHaveTextContent('Profile saved.');

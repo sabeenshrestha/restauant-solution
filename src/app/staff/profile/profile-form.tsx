@@ -36,7 +36,7 @@ export function ProfileForm({ initial, scope }: { initial: Profile; scope: strin
   const router = useRouter();
   const dirty = name.trim() !== saved.name || photo !== undefined;
   const disabled = !dirty || !name.trim() || busy || loadingPhoto;
-  useStaffHeaderSave(formId, busy ? 'Saving…' : 'Save changes', disabled);
+  const saveInHeader = useStaffHeaderSave(formId, busy ? 'Saving…' : 'Save changes', disabled);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,7 +80,7 @@ export function ProfileForm({ initial, scope }: { initial: Profile; scope: strin
     }} /></label>
     <p>JPEG, PNG or WebP, up to 5 MB. The photo is cropped and resized before saving.</p>
     {preview && <button type="button" onClick={() => setPhoto(saved.hasPhoto ? null : undefined)} disabled={busy || loadingPhoto}>Remove photo</button>}
-    <button type="submit" disabled={disabled}>{busy ? 'Saving…' : 'Save profile'}</button>
+    {!saveInHeader && <button type="submit" disabled={disabled}>{busy ? 'Saving…' : 'Save profile'}</button>}
     {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
   </form>;
 }

@@ -92,7 +92,7 @@ function SettingsForm({
   }
 
   // Read-only views have no draft to preserve when the settings query refetches.
-  useStaffHeaderSave('venue-settings-header-form', busy ? 'Saving…' : 'Save changes', busy || conflict, editable && !creating);
+  const saveInHeader = useStaffHeaderSave('venue-settings-header-form', busy ? 'Saving…' : 'Save changes', busy || conflict, editable && !creating);
   const published = editable ? draft : editorState(initial);
   if (!editable) return (
     <div className="venue-settings s04-details">
@@ -249,7 +249,7 @@ function SettingsForm({
       {status && <p className="s04-mode" role={status.kind === 'error' ? 'alert' : 'status'}>{status.text}</p>}
       {conflict ? (
         <button type="button" disabled={busy} onClick={loadLatest}>Discard edits and reload settings</button>
-      ) : <button type="submit" disabled={busy}>{busy ? 'Saving…' : creating ? 'Create venue' : 'Save venue settings'}</button>}
+      ) : !saveInHeader && <button type="submit" disabled={busy}>{busy ? 'Saving…' : creating ? 'Create venue' : 'Save venue settings'}</button>}
     </form>
   );
 }
