@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { orderableItems, visibleMenu } from '../state/menu-availability.mjs';
+import { hasMenuChoices, orderableItems, visibleMenu } from '../state/menu-availability.mjs';
 import { orderingAvailability } from './ordering-control.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
 import { isTableQrToken, resolveTableQrInSnapshot, runSnapshot } from './table-qr.mjs';
@@ -143,9 +143,15 @@ export function validateMenu(input) {
   if (categories.some(category => !items.some(item => item.categoryId === category.id))) {
     fail('Add at least one item to every category before publishing.');
   }
-  const standalone = new Set(items.filter(item => !item.dealComponents).map(item => item.id));
-  if (items.some(item => item.dealComponents?.some(component => !standalone.has(component.itemId)))) {
-    fail('Each deal component must refer to a standalone dish in the same menu.');
+  const standalone = new Map(items.filter(item => !item.dealComponents).map(item => [item.id, item]));
+  for (const deal of items) {
+    for (const component of deal.dealComponents ?? []) {
+      const dish = standalone.get(component.itemId);
+      if (!dish) fail('Each deal component must refer to a standalone dish in the same menu.');
+      if (hasMenuChoices(dish)) {
+        fail(`“${dish.name}” has choices or extras and cannot be used in “${deal.name}”. Select a dish without choices.`);
+      }
+    }
   }
   return { categories, items };
 }

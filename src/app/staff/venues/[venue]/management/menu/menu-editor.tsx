@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { VenueLabel } from '../venue-icon';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuInput, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
-import { type DealComponentDraft, DealEditor, dealReview, newDealComponent, parseDealMoney, parseDealQuantity } from './deal-editor';
+import { type DealComponentDraft, DealEditor, dealChoiceMessage, dealReview, newDealComponent, parseDealMoney, parseDealQuantity } from './deal-editor';
 import { MenuPublicationReview } from './menu-publication-review';
+import { hasMenuChoices } from '../../../../../../state/menu-availability.mjs';
 import { staffApi } from '../../../../../../state/staff-api';
 
 type ItemDraft = Omit<MenuItem, 'priceCents' | 'dietary' | 'allergens' | 'choices' | 'dealComponents'> & {
@@ -149,9 +150,18 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   const categoryNames = new Map(categories.map(category => [category.id, category.name]));
   const activeItem = items.find(item => item.id === selectedId) ?? items[0];
   const query = search.trim().toLowerCase();
-  const dishes = items.filter(row => !row.dealComponents && row.name.trim());
+  const dishes = items.filter(row => !row.dealComponents && row.name.trim()).map(row => ({
+    id: row.id, name: row.name, soldOut: row.soldOut, hasChoices: hasMenuChoices(row),
+  }));
+  const canStartDeal = dishes.filter(dish => !dish.hasChoices).length >= 2;
+  const containingDeals = items.filter(row => row.dealComponents?.some(component => component.itemId === activeItem?.id));
   const listed = items.filter(item => (!dealsOnly || item.dealComponents) && (!categoryFilter || item.categoryId === categoryFilter) &&
     (!query || [item.name, categoryNames.get(item.categoryId) ?? ''].some(text => text.toLowerCase().includes(query))));
+  function dealStatus(entry: ItemDraft) {
+    if (!entry.dealComponents) return '';
+    const { valid, incompatible } = dealReview(entry.dealComponents, entry.price, dishes, stationOptions);
+    return incompatible.length ? 'Replace component with choices' : valid ? 'Reconciled' : 'Unreconciled';
+  }
   const itemHidden = activeItem && !listed.some(item => item.id === activeItem.id);
   const editableCategories = categoryFilter || activeItem?.categoryId || categories[0]?.id;
   useEffect(() => {
@@ -263,7 +273,11 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
       !dealReview(item.dealComponents, item.price, dishes, stationOptions).valid);
     if (badDeal) {
       selectItem(badDeal.id);
-      setFeedback({ text: `Check allocations for ${badDeal.name}: select each dish and prep station and match the deal price exactly.`, error: true });
+      const { incompatible } = dealReview(badDeal.dealComponents ?? [], badDeal.price, dishes, stationOptions);
+      const text = incompatible.length
+        ? `Replace ${incompatible.join(', ')} in ${badDeal.name} before publishing. ${dealChoiceMessage}`
+        : `Check allocations for ${badDeal.name}: select each dish and prep station and match the deal price exactly.`;
+      setFeedback({ text, error: true });
       return;
     }
     try {
@@ -292,8 +306,9 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
         <div className="menu-editor-actions">
           <button type="button" disabled={busy || items.length >= 150}
             onClick={() => editableCategories ? addItem(editableCategories) : addCategory()}>New item</button>
-          <button type="button" disabled={busy || items.length >= 150 || dishes.length < 2 || !editableCategories}
+          <button type="button" disabled={busy || items.length >= 150 || !canStartDeal || !editableCategories}
             onClick={() => { if (editableCategories) addItem(editableCategories, true); }}>New deal</button>
+          {!canStartDeal && <small>New deals need two dishes without choices or extras.</small>}
           <button type="button" disabled={busy} onClick={() => {
             setAsOf(new Date());
             setReview('preview');
@@ -345,7 +360,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
                 <span className="s08-item-top"><strong>{entry.name || 'Untitled item'}</strong>
                   <span>{pricePattern.test(entry.price) ? aud.format(audCents(entry.price) / 100) : 'No price'}</span></span>
                 {entry.dealComponents && <span className="s08-item-category">
-                  { `Deal · ${dealReview(entry.dealComponents, entry.price, dishes, stationOptions).valid ? 'Reconciled' : 'Unreconciled'}` }
+                  { `Deal · ${dealStatus(entry)}` }
                 </span>}
                 {entry.soldOut && <span className="s08-item-category">Sold out</span>}
                 <span className="s08-item-category">{categoryNames.get(entry.categoryId) || 'Untitled category'}{entry.stationId
@@ -395,6 +410,9 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
                 </select>
               </label>
               <button className="s08-secondary" disabled={busy} type="button" onClick={compareLatest}>Refresh routing stations</button>
+              {containingDeals.length > 0 && <p>
+                { `${item.name} is used in ${containingDeals.map(deal => deal.name || 'an untitled deal').join(', ')}. If you add choices or extras, replace this dish in those deals before publishing.` }
+              </p>}
               <ChoiceEditor groups={item.choices ?? []} onChange={choices => changeItem(item.id, { choices })} />
               </>}
               <button className="s08-secondary" type="button" onClick={() => {

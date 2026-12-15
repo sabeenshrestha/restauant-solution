@@ -4,6 +4,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { publishMenu, readAssistedMenu, readGuestMenu, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
 import { saveVenueSettings } from '../src/server/venue-settings.mjs';
+import { orderableItems } from '../src/state/menu-availability.mjs';
 import { reviewGuestCart } from '../src/server/cart-review.mjs';
 import { issueTableQr } from '../src/server/table-qr.mjs';
 
@@ -204,6 +205,16 @@ test('fixed deal allocations reconcile exact quantities and reject nested or inv
   ]) assert.throws(() => validateMenu(withDeal(fields)), { status: 400 });
 });
 
+test('the publisher rejects new choices on a deal component, and older incompatible deals are hidden', () => {
+  const existing = validateMenu(withDeal());
+  for (const kind of ['required', 'extras']) {
+    const choices = [{ id: 'dip', name: 'Dip', kind, options: [{ id: 'dip0', name: 'Plain', priceCents: 0 }] }];
+    const legacy = { ...existing, items: [{ ...existing.items[0], choices }, ...existing.items.slice(1)] };
+    assert.throws(() => validateMenu(legacy), { status: 400, message: /Momo.*choices or extras.*Dumplings and noodles/ });
+    assert.equal(orderableItems(legacy.items).some(item => item.id === 'bundle'), false);
+  }
+});
+
 test('deal routing remains private and publication applies sell-outs to menu and cart review', {
   skip: !process.env.STAFF_TEST_MONGO_URI,
 }, async () => {
@@ -230,14 +241,13 @@ test('deal routing remains private and publication applies sell-outs to menu and
     }), 0), { status: 400 });
     const regular = { id: 'regular', name: 'Regular', priceCents: 0 };
     const large = { id: 'large', name: 'Large', priceCents: 200 };
-    const input = withDeal();
+    const input = { ...menu, items: [...menu.items] };
     input.items[0] = { ...input.items[0], choices: [{ id: 'size', name: 'Size', kind: 'required', options: [regular, large] }] };
+    await assert.rejects(publishMenu(db, user, 'pilot', { ...input, items: [...input.items, deal] }, 0),
+      { status: 400, message: /Momo.*has choices or extras.*Dumplings and noodles/ });
+    assert.equal((await readMenuEditor(db, user, 'pilot')).revision, 0);
     await publishMenu(db, user, 'pilot', input, 0);
-    assert.deepEqual((await readMenuEditor(db, user, 'pilot')).items.at(-1).dealComponents, deal.dealComponents);
     assert.deepEqual((await readGuestMenu(db, token, now)).menu.items.map(row => row.id), ['one', 'two']);
-    await assert.rejects(saveVenueSettings(db, user, 'pilot', { ...settings, tables: [{ id: 't1', floorId: 'u', label: 'Table 1' }],
-      stations: [stations[0]],
-    }, 0), { status: 400, message: /before removing/ });
 
     input.items[0].choices[0].options[1] = { ...large, soldOut: true };
     input.items[1] = { ...input.items[1], soldOut: true };
@@ -255,10 +265,16 @@ test('deal routing remains private and publication applies sell-outs to menu and
     await publishMenu(db, user, 'pilot', input, 3);
     assert.deepEqual((await readGuestMenu(db, token, now)).menu.items.map(row => row.id), ['one']);
 
-    // Once the fixed components are available with no mandatory customisation, the deal appears under its own category.
+    // Once the fixed components are available with no choices or extras, the deal appears under its own category.
     delete input.items[0].choices;
     delete input.items[1].soldOut;
+    input.items.push(deal);
     await publishMenu(db, user, 'pilot', input, 4);
+    assert.deepEqual((await readMenuEditor(db, user, 'pilot')).items.at(-1).dealComponents, deal.dealComponents);
+    await assert.rejects(saveVenueSettings(db, user, 'pilot', { ...settings, tables: [{ id: 't1', floorId: 'u', label: 'Table 1' }],
+      stations: [stations[0]],
+    }, 0), { status: 400, message: /before removing/ });
+
     const released = (await readGuestMenu(db, token, now)).menu;
     const bundle = released.items.find(row => row.id === 'bundle');
     assert.equal(bundle.categoryId, 'main');
@@ -269,6 +285,13 @@ test('deal routing remains private and publication applies sell-outs to menu and
     assert.deepEqual(released, (await readAssistedMenu(db, user, 'pilot', now)).menu);
     const selected = { revision: 5, totalCents: 2500, lines: [{ id: 'bundle', quantity: 1, unitPriceCents: 2500, dealKey: bundle.dealKey }] };
     assert.equal(reviewGuestCart(selected, released).kind, 'ready');
+    const addExtrasToUsedDish = { ...input, items: input.items.map(item => item.id === 'one' ? {
+      ...item, choices: [{ id: 'dip', name: 'Dip', kind: 'extras', options: [{ id: 'dip0', name: 'Plain', priceCents: 0 }] }],
+    } : item) };
+    await assert.rejects(publishMenu(db, user, 'pilot', addExtrasToUsedDish, 5), {
+      status: 400, message: /Momo.*choices or extras.*Dumplings and noodles/,
+    });
+    assert.deepEqual((await readGuestMenu(db, token, now)).menu, released);
     assert.equal((await readGuestMenu(db, token, new Date('2026-12-14T05:00:00Z'))).menu.items.some(row => row.id === 'bundle'), false);
 
     // No substitution if a component changes at the same price.
