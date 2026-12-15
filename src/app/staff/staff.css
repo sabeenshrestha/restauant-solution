@@ -311,3 +311,18 @@ body:has(.staff-shell) {
 .venue-icon { display: block; flex: 0 0 auto; color: var(--rs-teal); width: 1.15em; height: 1.15em; }
 .staff-card :is(h1, h2, h3) .venue-icon { width: .92em; height: .92em; }
 .staff-card .s08-current .venue-icon { color: var(--rs-teal-dark); }
+
+/* S05 combines the existing, permission-checked print tools. */
+.s05-switcher { display: flex; flex-wrap: wrap; gap: .55rem; margin: .85rem 0; padding: 0; border: 0; min-inline-size: 0; }
+.s05-switcher legend { margin-bottom: .25rem; font-weight: 650; }
+.staff-card .s05-switcher button { color: var(--rs-teal-dark); background: var(--rs-surface); border: 1px solid var(--rs-line); }
+.staff-card .s05-switcher button:is([aria-pressed="true"], :hover) { color: var(--rs-teal-dark); background: var(--rs-teal-soft); border-color: var(--rs-teal); }
+.s05-card-pane { border: 1px solid var(--rs-line); border-radius: var(--rs-radius); padding: clamp(.65rem, 2vw, 1.1rem); }
+.s05-empty { border-radius: .5rem; background: var(--rs-muted); padding: .7rem; }
+@media print {
+  body:has(.s05-library) .management-content > .s05-library { display: block; }
+  body:has(.s05-library) .s05-library > :not(.s05-card-pane),
+  body:has(.s05-library) .s05-card-pane > :not(.qr-flow),
+  body:has(.s05-library) .s05-card-pane[hidden] { display: none; }
+  body:has(.s05-library) .s05-card-pane { border: 0; padding: 0; }
+}

@@ -29,6 +29,7 @@ import AuditPage from '../../../src/app/staff/venues/[venue]/management/audit/pa
 import MenuPage from '../../../src/app/staff/venues/[venue]/management/menu/page';
 import SettingsPage from '../../../src/app/staff/venues/[venue]/management/settings/page';
 import DirectoryPage from '../../../src/app/staff/venues/[venue]/management/staff/page';
+import QrCardLibraryPage from '../../../src/app/staff/venues/[venue]/management/qr-library/page';
 import TableQrPage from '../../../src/app/staff/venues/[venue]/management/table-qr/page';
 import FeedbackQrPage from '../../../src/app/staff/venues/[venue]/management/feedback-qr/page';
 import AssistedMenu from '../../../src/app/staff/venues/[venue]/menu/page';
@@ -298,8 +299,8 @@ test('the assignment editor only renders for venue managers with management acce
 
 test.each([
   ['Manager', true, 12],
-  ['Super Admin', false, 14],
-  ['Super Admin', true, 15],
+  ['Super Admin', false, 15],
+  ['Super Admin', true, 16],
 ])('venue navigation renders one SVG per label for %s with feedback QR %s', (roleLabel, feedbackQr, count) => {
   render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel={roleLabel} feedbackQr={feedbackQr} current="settings" />);
   const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
@@ -316,4 +317,21 @@ test.each([
   expect(within(nav).getByRole('link', { name: 'Floors & tables' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#floors-tables');
   expect(within(nav).queryByRole('link', { name: 'Add venue' }) !== null).toBe(roleLabel === 'Super Admin');
   expect(within(nav).queryByRole('link', { name: 'Feedback QR code' }) !== null).toBe(roleLabel === 'Super Admin' && feedbackQr);
+});
+
+
+test('QR card library guards the venue before reading either QR and retains the feedback flag', async () => {
+  listTableQr.mockRejectedValueOnce(new TableQrError(403));
+  await expect(QrCardLibraryPage(ctx())).rejects.toThrow('not-found');
+  expect(readFeedbackQr).not.toHaveBeenCalled();
+  feedbackEnabled.mockReturnValue(false);
+  listTableQr.mockResolvedValueOnce([]);
+  const page = render(await QrCardLibraryPage(ctx()));
+  expect(screen.getByRole('heading', { name: 'QR card library' })).toBeVisible();
+  expect(readFeedbackQr).not.toHaveBeenCalled();
+  feedbackEnabled.mockReturnValue(true);
+  listTableQr.mockResolvedValueOnce([]);
+  readFeedbackQr.mockResolvedValueOnce({ name: 'Bistro', version: 1 });
+  page.rerender(await QrCardLibraryPage(ctx()));
+  expect(readFeedbackQr).toHaveBeenCalledWith({}, identity, 'bistro');
 });
