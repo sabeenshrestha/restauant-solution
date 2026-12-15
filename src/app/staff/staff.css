@@ -269,6 +269,22 @@ body:has(.staff-shell) {
   }
   .s08-sidebar nav { display: grid; }
 }
+@media screen and (48rem <= width < 68rem) {
+  .staff-card > .rs-workspace-sidebar { grid-template-columns: 5rem minmax(0, 1fr); }
+  .rs-workspace-sidebar > .s08-sidebar { padding-inline: .5rem; }
+  .staff-card .rs-workspace-sidebar .s08-sidebar nav > * { justify-content: center; padding-inline: .4rem; }
+  .rs-workspace-sidebar .s08-sidebar nav .venue-label > span {
+    /* Keep the name available to assistive technology in the icon rail. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .rs-workspace-sidebar .s08-sidebar nav .venue-icon { width: 1.35rem; height: 1.35rem; }
+}
 @media screen and (min-width: 48rem) and (max-width: 67.99rem) {
   .staff-card .s08-layout :is(.s08-panes, .s03-panes) { grid-template-columns: minmax(0, 1fr); }
 }
