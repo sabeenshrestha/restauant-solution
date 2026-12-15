@@ -6,13 +6,14 @@ import { MenuDisplay } from '../../menu-display';
 import { guestCartActions as actions, makeGuestCartStore, cartLineDisplay, keyOfLine, maxCartLines, maxCartNote, maxCartQuantity, readCart, type CartLine, type GuestCartStore } from '../../../state/guest-cart';
 import { CartReviewPanel, formatReviewTotal, type ReviewResponse, type ServiceBlock } from './cart-review-panel';
 import { priceChoices } from '../../../state/menu-choices.mjs';
+import { TableHelp } from './table-help';
 import { DishChoices } from './dish-choices';
 import { type GuestService, type NextService, type PublicMenu, menuDays } from '../../../state/menu-types';
 
 type Table = { venueName: string; floorName: string; tableLabel: string };
 type Ordering = GuestService | 'table_unavailable';
 type Props = { scope: string; menu: PublicMenu; table: Table; ordering: GuestService;
-  nextService?: NextService; reviewUrl?: string; statusUrl?: string };
+  nextService?: NextService; helpUrl?: string; reviewUrl?: string; statusUrl?: string };
 const statusInterval = 30_000;
 const hour = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -47,7 +48,7 @@ function monitorView(notify: () => void) {
   return () => window.removeEventListener('hashchange', notify);
 }
 
-function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, statusUrl, canSave }: Omit<Props, 'scope'> & { canSave: boolean }) {
+function Cart({ menu: initialMenu, table, ordering, nextService, helpUrl, reviewUrl, statusUrl, canSave }: Omit<Props, 'scope'> & { canSave: boolean }) {
   const [customising, setCustomising] = useState<{ itemId: string; line?: CartLine }>();
   const opener = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(initialMenu);
@@ -279,10 +280,12 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
     </section>}
     {statusNotice && <p className="cart-notice" role="status">{statusNotice}</p>}
     {!canSave && <p className="cart-notice" role="status">This browser can’t save your cart. Keep this page open to retain it.</p>}
-    {!isOrder && !isStatus && !customising && service !== 'table_unavailable' && <details className="s09-table-help">
+    {!isOrder && !isStatus && !customising && service !== 'table_unavailable' && (helpUrl
+      ? <TableHelp url={helpUrl} destination={`${table.floorName} · ${table.tableLabel}`} online={online} />
+      : <details className="s09-table-help">
       <summary>Need table help?</summary>
       <p>Ask a staff member in person and mention {table.floorName} · {table.tableLabel}. This page does not send a notification.</p>
-    </details>}
+    </details>)}
     {isStatus ? <section className="rs-guest-card cart-draft-status" aria-labelledby="draft-status-title">
       <h2 id="draft-status-title">No order sent</h2>
       <p>{count ? (canSave ? 'Your cart is a draft saved on this device.' : 'Keep this page open to retain your draft.')

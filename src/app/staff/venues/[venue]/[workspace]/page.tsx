@@ -11,6 +11,7 @@ import { StaffSignOutFallback } from '../../../staff-header';
 import { QueueViewButton, ServiceFilters } from '../service-filters';
 import { ServiceBoard } from '../service-board';
 import { RunnerNavigation } from '../runner-navigation';
+import { FloorRequestsPanel } from '../floor-requests-panel';
 import { RunnerAssignmentPanel } from '../runner-assignment-panel';
 
 export default async function Workspace({
@@ -50,6 +51,7 @@ export default async function Workspace({
             : <p>No tables configured.</p>}
         </section>
       )}
+      {workspace !== 'management' && <FloorRequestsPanel venue={venue} />}
       <StaffSignOutFallback action={signOut} />
     </div>
   );
@@ -60,6 +62,7 @@ export default async function Workspace({
         <QueueViewButton view="active"><VenueLabel icon="menu">Station board</VenueLabel></QueueViewButton>
         <QueueViewButton view="completed"><VenueLabel icon="assignments">Completed view</VenueLabel></QueueViewButton>
         <QueueViewButton view="stations"><VenueLabel icon="stations">All stations</VenueLabel></QueueViewButton>
+        <a href="#floor-requests"><VenueLabel icon="water">Floor requests</VenueLabel></a>
         <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>
       </nav>
     </aside>

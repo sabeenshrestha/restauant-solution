@@ -49,6 +49,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Overview', '', 'overview'],
     ...(admin ? [['Add venue', 'add-venue', 'addVenue'] as const] : []),
     ['Staff directory', 'staff', 'staff'],
+    ['Floor requests', 'floor-requests', 'water'],
     ['Table assignments', 'table-assignments', 'assignments'],
     ['Ordering controls', 'ordering', 'ordering'],
     ['Publish menu', 'menu', 'menu'],

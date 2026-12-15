@@ -62,6 +62,13 @@ test('phone proxy allows only issued guest routes, same-origin feedback and stat
   assert.ok(!allow('POST',review,'https://other.example.test'));
   assert.ok(!allow('POST','/api/v1/tables/unissued/cart-review'));
   assert.ok(!allow('POST',review.replace('cart-review', 'orders')));
+  const water = review.replace('cart-review', 'requests');
+  assert.ok(allow('POST', water));
+  assert.ok(!allow('POST', water, 'https://not-the-preview.example'));
+  assert.ok(!allow('POST', '/api/v1/tables/unissued/requests'));
+  assert.ok(!allow('GET', water));
+  assert.ok(!allow('PATCH', '/api/v1/venues/qa-bistro/requests/123'));
+
 
   for (const path of ['/','/staff','/qa/anything','/api/v1/venues/test/settings','/_next/data/private.json',
     '/_next/static/../staff','/_next/static/%2e%2e/staff','/_next/static/%252e%252e/staff','/_next/static/a%2f..%2fstaff',

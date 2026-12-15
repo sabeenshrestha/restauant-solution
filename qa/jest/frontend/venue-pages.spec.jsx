@@ -24,6 +24,7 @@ import Venues from '../../../src/app/staff/venues/page';
 import VenuesLayout from '../../../src/app/staff/venues/layout';
 import VenueLayout from '../../../src/app/staff/venues/[venue]/layout';
 import Workspace from '../../../src/app/staff/venues/[venue]/[workspace]/page';
+import ManagementFloorRequests from '../../../src/app/staff/venues/[venue]/management/floor-requests/page';
 import TableAssignmentsPage from '../../../src/app/staff/venues/[venue]/management/table-assignments/page';
 import { readRunnerAssignments, RunnerAssignmentError } from '../../../src/server/runner-assignments.mjs';
 import AuditPage from '../../../src/app/staff/venues/[venue]/management/audit/page';
@@ -73,6 +74,7 @@ jest.mock('../../../src/server/venue-audit.mjs', () => ({
   assertVenueAuditAccess: jest.fn(), VenueAuditError: class extends Error { constructor(status) { super(); this.status = status; } },
 }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/audit/venue-audit-panel', () => ({ VenueAuditPanel: () => null }));
+jest.mock('../../../src/app/staff/venues/[venue]/floor-requests-panel', () => ({ FloorRequestsPanel: () => <p>Floor queue</p> }));
 jest.mock('../../../src/app/staff/venues/[venue]/service-board', () => ({ ServiceBoard: () => <p>Paid service board</p> }));
 jest.mock('../../../src/app/staff/venues/[venue]/runner-assignment-panel', () => ({ RunnerAssignmentPanel: () => <p>Runner assignments</p>, RunnerHandoverPanel: () => <p>Runner assignments</p> }));
 jest.mock('../../../src/server/runner-assignments.mjs', () => ({
@@ -310,9 +312,9 @@ test('the assignment editor only renders for venue managers with management acce
 
 
 test.each([
-  ['Manager', true, 14],
-  ['Super Admin', false, 17],
-  ['Super Admin', true, 18],
+  ['Manager', true, 15],
+  ['Super Admin', false, 18],
+  ['Super Admin', true, 19],
 ])('venue navigation renders one SVG per label for %s with feedback QR %s', (roleLabel, feedbackQr, count) => {
   render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel={roleLabel} feedbackQr={feedbackQr} current="settings" />);
   const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
@@ -402,4 +404,10 @@ test.each(['manager', 'super_admin', 'runner'])('published-menu browse retains t
     expect(within(nav).queryByRole('link', { name: 'Add venue' }) !== null).toBe(role === 'super_admin');
   }
   expect(screen.queryByRole('button', { name: /Add.*to cart/ })).not.toBeInTheDocument();
+});
+
+test('management navigation opens the dedicated floor queue', async () => {
+  render(<><VenueNavigation venue="bistro" venueName="Bistro" roleLabel="Manager" feedbackQr={false} current="" />{await ManagementFloorRequests(ctx())}</>);
+  expect(screen.getByRole('link', { name: 'Floor requests' })).toHaveAttribute('href', '/staff/venues/bistro/management/floor-requests');
+  expect(screen.getByText('Floor queue')).toBeInTheDocument();
 });
