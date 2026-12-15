@@ -97,6 +97,7 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     assert.deepEqual(issued.slice(1), [
       'restaurant_staff_revision=manager; SameSite=Strict; Max-Age=1800; Path=/staff/venues/qa-bistro',
       'restaurant_staff_revision=manager; SameSite=Strict; Max-Age=1800; Path=/staff/venues/qa-other',
+      'restaurant_staff_revision=manager; SameSite=Strict; Max-Age=1800; Path=/staff/profile',
     ]);
     const inbound = { cookie:`${cookie}; restaurant_staff=real-browser-session`, authorization:'Bearer not-for-preview' };
     const privateResponse = await fetch(`${privateUrl}/staff/venues/qa-bistro/management`,{headers:inbound});
@@ -107,8 +108,14 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
       'restaurant_qa_0123456789ab=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/',
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-bistro',
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-other',
+      'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/profile',
     ]);
     assert.equal((await fetch(`${phoneUrl}/staff/venues/qa-bistro/management`,{headers:inbound})).status,404);
+    for (const path of ['/api/v1/staff/profile','/api/v1/staff/profile/photo']) {
+      const reply = await fetch(`${privateUrl}${path}`, { headers:inbound });
+      assert.equal((await reply.json()).cookie,'restaurant_staff=synthetic; restaurant_staff_revision=manager');
+      assert.equal((await fetch(`${phoneUrl}${path}`,{headers:inbound})).status,404);
+    }
     const publicResponse = await fetch(phoneUrl + feedback + '?source=test',{
       headers:{...inbound, rsc:'1'},
     });
