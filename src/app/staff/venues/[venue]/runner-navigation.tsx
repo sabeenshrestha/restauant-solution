@@ -10,7 +10,7 @@ export function RunnerNavigation({ venue, browsing = false }: { venue: string; b
       : <QueueViewButton view="deliveries"><VenueLabel icon="overview">All queues</VenueLabel></QueueViewButton>}
     <a href={`${browsing ? `${root}/runner` : ''}#runner-floor-filter`}><VenueLabel icon="choices">Floor</VenueLabel></a>
     <a href={`${browsing ? `${root}/runner` : ''}#runner-tables`}><VenueLabel icon="tables">Tables</VenueLabel></a>
-    <a href={`${browsing ? `${root}/runner` : ''}#floor-requests`}><VenueLabel icon="feedback">Floor requests</VenueLabel></a>
+    <a href={`${browsing ? `${root}/runner` : ''}#floor-requests`}><VenueLabel icon="water">Floor requests</VenueLabel></a>
     <Link href={`${root}/menu`} aria-current={browsing ? 'page' : undefined}><VenueLabel icon="menu">Browse menu</VenueLabel></Link>
     <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>
   </nav>;

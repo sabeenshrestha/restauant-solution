@@ -62,7 +62,7 @@ export default async function Workspace({
         <QueueViewButton view="active"><VenueLabel icon="menu">Station board</VenueLabel></QueueViewButton>
         <QueueViewButton view="completed"><VenueLabel icon="assignments">Completed view</VenueLabel></QueueViewButton>
         <QueueViewButton view="stations"><VenueLabel icon="stations">All stations</VenueLabel></QueueViewButton>
-        <a href="#floor-requests"><VenueLabel icon="feedback">Floor requests</VenueLabel></a>
+        <a href="#floor-requests"><VenueLabel icon="water">Floor requests</VenueLabel></a>
         <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>
       </nav>
     </aside>
