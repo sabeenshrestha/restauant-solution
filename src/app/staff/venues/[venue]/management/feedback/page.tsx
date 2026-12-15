@@ -15,10 +15,11 @@ export default async function FeedbackInboxPage({ params, searchParams }: {
     if (error instanceof FeedbackInboxError && error.status === 403) notFound();
     throw error;
   });
+  const reference = typeof query.reference === 'string' ? query.reference : '';
   return <>
     <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>Back to management</Link>
     <h1><VenueLabel icon="feedback">Feedback inbox</VenueLabel></h1>
     <p>{name}</p>
-    <FeedbackInboxPanel venue={venue} initialReference={typeof query.reference === 'string' ? query.reference : ''} />
+    <FeedbackInboxPanel key={reference} venue={venue} initialReference={reference} />
   </>;
 }

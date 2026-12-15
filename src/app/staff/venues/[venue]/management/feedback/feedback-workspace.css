@@ -1,0 +1,29 @@
+.s33-inbox { display: grid; min-width: 0; gap: .75rem; }
+.s33-header, .s33-search, .s33-filters, .s33-paging, .s33-notifications { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.s33-header { justify-content: space-between; }
+.s33-header :is(h2, p), .s33-list :is(h2, h3, p), .s34-card h3 { margin-block: .2rem; }
+.s33-search { align-items: end; }
+.s33-search label { flex: 1 1 16rem; }
+.s33-filters { margin: 0; border: 0; padding: 0; }
+.s33-filters legend { font-weight: 700; margin-block-end: .35rem; }
+.s33-filters button[aria-pressed='true'] { background: var(--rs-teal-dark); color: white; }
+.s33-list ul { display: grid; gap: .5rem; padding: 0; list-style: none; }
+.s33-list li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr) auto; align-items: center; gap: .5rem; min-width: 0; }
+.s33-list li, .s34-card { padding: .75rem; border: 1px solid var(--rs-line); border-radius: .65rem; background: var(--rs-surface); overflow-wrap: anywhere; }
+.s33-badge { display: inline-flex; padding: .22rem .52rem; border-radius: .75rem; background: var(--rs-muted); font-size: .88rem; font-weight: 650; }
+.s33-badge[data-state='failed'], .s33-badge[data-state='needs_review'], .s33-badge[data-state='closing'] { background: #f8e8df; color: #6c3922; }
+.s33-badge[data-state='resolved'], .s33-badge[data-state='sent'] { background: var(--rs-teal-soft); color: var(--rs-teal-dark); }
+.s33-note { color: var(--rs-secondary); font-size: .875rem; }
+.s34-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: .7rem; align-items: start; margin-block-start: .75rem; }
+.s34-card + .s34-card { margin-block-start: .65rem; }
+.s34-confirm { background: var(--rs-muted); padding: .65rem; border-radius: .5rem; }
+.s34-meta dd { margin-inline: 0; font-weight: 650; }
+@media (max-width: 64rem) {
+  .s33-list li { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 56rem) {
+  .s34-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 31rem) {
+  .s33-list li { grid-template-columns: minmax(0, 1fr); }
+}

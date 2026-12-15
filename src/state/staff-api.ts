@@ -2,7 +2,7 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { ServiceAction, ServiceQueue } from './service-queue-types';
 import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { OrderingControl } from './ordering-control-types';
-import type { FeedbackInbox } from './feedback-types';
+import type { FeedbackCaseUpdate, FeedbackInbox, FeedbackStateFilter } from './feedback-types';
 import type { AuditCategory, AuditPage } from './venue-audit-types';
 import type { MenuEditorData, MenuInput } from './menu-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
@@ -112,13 +112,22 @@ export const staffApi = createApi({
       invalidatesTags: (_result, error, { venue }) =>
         !error || error.status === 409 ? [{ type: 'RunnerAssignments', id: venue }, { type: 'ServiceQueue', id: venue }] : [],
     }),
-    feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string; view?: 'attention'; cursor?: string }>({
-      query: ({ venue, reference, view, cursor }) => ({
+    feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string; view?: 'attention'; cursor?: string; state?: FeedbackStateFilter }>({
+      query: ({ venue, reference, view, cursor, state }) => ({
         url: `venues/${encodeURIComponent(venue)}/feedback`,
-        params: reference ? { reference } : view ? { view, ...(cursor && { cursor }) } : undefined,
+        params: reference ? { reference } : view ? { view, ...(cursor && { cursor }) } : state ? { state } : undefined,
       }),
       providesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],
       keepUnusedDataFor: 0,
+    }),
+    updateFeedbackCase: build.mutation<{ caseVersion: number; state: string }, {
+      venue: string; reference: string; version: number; body: FeedbackCaseUpdate;
+    }>({
+      query: ({ venue, reference, version, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/feedback/${encodeURIComponent(reference)}`,
+        method: 'PATCH', headers: { 'If-Match': `"${version}"` }, body,
+      }),
+      invalidatesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],
     }),
     retryFeedbackNotification: build.mutation<{ accepted: boolean }, { venue: string; reference: string; key: string }>({
       query: ({ venue, reference, key }) => ({

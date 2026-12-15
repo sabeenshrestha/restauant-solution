@@ -7,6 +7,8 @@ import * as menu from '../../../src/server/menu.mjs';
 import * as qr from '../../../src/server/table-qr.mjs';
 import * as feedback from '../../../src/server/feedback.mjs';
 import * as audit from '../../../src/server/venue-audit.mjs';
+import { updateFeedbackCase } from '../../../src/server/feedback-case-workflow.mjs';
+import { PATCH as editFeedbackCase } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/route';
 import * as inbox from '../../../src/server/feedback-inbox.mjs';
 import * as assignments from '../../../src/server/runner-assignments.mjs';
 import { readIdentity } from '../../../src/server/staff-session.mjs';
@@ -64,6 +66,11 @@ jest.mock('../../../src/server/venue-audit.mjs', () => ({
 jest.mock('../../../src/server/feedback-inbox.mjs', () => ({
   FeedbackInboxError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
   readFeedbackInbox: jest.fn(), retryFeedbackNotification: jest.fn(), sendPreviewFeedbackNotification: jest.fn(),
+}));
+
+jest.mock('../../../src/server/feedback-case-workflow.mjs', () => ({ updateFeedbackCase: jest.fn() }));
+jest.mock('../../../src/server/feedback-erasure-ledger.mjs', () => ({
+  feedbackClosureConfigured: () => false, writeFeedbackErasure: jest.fn(),
 }));
 
 jest.mock('../../../src/server/runner-assignments.mjs', () => ({
@@ -250,7 +257,7 @@ test('feedback inbox uses scoped reads and retries the same reference without ec
   inbox.readFeedbackInbox.mockResolvedValueOnce({cases:[]}).mockRejectedValueOnce(Error('internal diagnostic'));
   const found = await response(getInbox,request('GET',{},undefined,'?reference='+reference),200);
   expect(await found.json()).toEqual({cases:[]});
-  expect(inbox.readFeedbackInbox).toHaveBeenCalledWith(db,identity,'bistro',reference,{view:'',cursor:''});
+  expect(inbox.readFeedbackInbox).toHaveBeenCalledWith(db,identity,'bistro',reference,{view:'',cursor:'',closureEnabled:false});
   const unavailable=await response(getInbox,request(),503);
   expect(await unavailable.json()).not.toHaveProperty('message','internal diagnostic');
   inbox.readFeedbackInbox.mockResolvedValueOnce({cases:[],nextCursor:null});
@@ -262,6 +269,22 @@ test('feedback inbox uses scoped reads and retries the same reference without ec
   expect(inbox.retryFeedbackNotification).toHaveBeenCalledWith(db,identity,'bistro',reference,'synthetic-retry');
 });
 
+
+test('feedback case updates require current staff scope, same origin and a quoted revision', async () => {
+  const reference = 'FB-000000000000000000000001';
+  const payload = { kind:'assign', assigneeId:null, assigneeVersion:null };
+  const body = JSON.stringify(payload);
+  const changed = await response(editFeedbackCase, request('PATCH', { 'X-Staff-Scope':'other' }, body), 409);
+  expect(changed.headers.get('X-Staff-Scope-Changed')).toBe('1');
+  await response(editFeedbackCase,request('PATCH',{origin:'https://elsewhere.example.test'},body),403);
+  await response(editFeedbackCase,request('PATCH',{'If-Match':'2'},body),400);
+  await response(editFeedbackCase,request('PATCH',{'Content-Type':'text/plain'},body),400);
+  await response(editFeedbackCase,request('PATCH',{},'{'),400);
+  expect(updateFeedbackCase).not.toHaveBeenCalled();
+  updateFeedbackCase.mockResolvedValueOnce({state:'new',caseVersion:3});
+  expect(await (await response(editFeedbackCase,request('PATCH',{},body),200)).json()).toEqual({state:'new',caseVersion:3});
+  expect(updateFeedbackCase).toHaveBeenCalledWith(db,identity,'bistro',reference,2,payload,undefined);
+});
 
 test('runner assignment API forwards scoped reads and a versioned same-origin update', async () => {
   assignments.readRunnerAssignments.mockResolvedValue({tables:[]});

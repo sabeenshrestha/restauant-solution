@@ -4,7 +4,7 @@ import { FeedbackInboxPanel } from '../../../src/app/staff/venues/[venue]/manage
 import { staffApi } from '../../../src/state/staff-api';
 
 jest.mock('../../../src/state/staff-api', () => ({
-  staffApi: { useFeedbackInboxQuery: jest.fn(), useRetryFeedbackNotificationMutation: jest.fn(), useSendPreviewFeedbackMutation: jest.fn() },
+  staffApi: { useFeedbackInboxQuery: jest.fn(), useUpdateFeedbackCaseMutation: jest.fn(), useRetryFeedbackNotificationMutation: jest.fn(), useSendPreviewFeedbackMutation: jest.fn() },
 }));
 
 const ref = 'FB-000000000000000000000001';
@@ -12,12 +12,15 @@ const row = { reference: ref, category:'suggestion', state:'new', receivedAt:'20
   emailState:'failed', message:'Synthetic case text', tableLabel:'Table 12', orderReference:'Synthetic order' };
 const refetch = jest.fn();
 const retry = jest.fn();
+const update = jest.fn();
 const sendPreview = jest.fn();
 const query = value => staffApi.useFeedbackInboxQuery.mockReturnValue({
   refetch, currentData: { venueName:'Bistro', hasMore:false, cases:[row] }, ...value,
 });
 beforeEach(() => {
   query({});
+  update.mockReset();
+  staffApi.useUpdateFeedbackCaseMutation.mockReturnValue([update, { isLoading:false }]);
   sendPreview.mockReset();
   staffApi.useSendPreviewFeedbackMutation.mockReturnValue([sendPreview,{ isLoading:false }]);
   staffApi.useRetryFeedbackNotificationMutation.mockReturnValue([retry,{ isLoading:false }]);
@@ -108,4 +111,50 @@ test('opens authorised case details from a metadata-only list', () => {
   expect(screen.getByText('Order reference: Synthetic order')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Show latest cases' }));
   expect(screen.queryByText('Synthetic case text')).not.toBeInTheDocument();
+});
+
+test('filters case metadata by status before paging and returns to the unfiltered inbox', () => {
+  render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Assigned', exact: true }));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith({ venue:'bistro', reference:'', state:'assigned' }, expect.any(Object));
+  expect(screen.queryByText('Synthetic case text')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith({ venue:'bistro', reference:'' }, expect.any(Object));
+});
+
+test('requires explicit confirmation of a reviewed summary and keeps closure unavailable by default', async () => {
+  query({ currentData:{ cases:[{ ...row, caseVersion:2, assignee:'QA manager', state:'assigned' }], hasMore:false } });
+  const view = render(<FeedbackInboxPanel venue="bistro" initialReference={ref} />);
+  expect(screen.getByText('Closure is unavailable until the separate erasure ledger is configured and verified.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm and close' })).not.toBeInTheDocument();
+  query({ currentData:{ cases:[{ ...row, caseVersion:2, assignee:'QA manager', state:'assigned' }], hasMore:false, closureEnabled:true } });
+  view.rerender(<FeedbackInboxPanel venue="bistro" initialReference={ref} />);
+  const summary = 'The kitchen reviewed its temperature checks.';
+  fireEvent.change(screen.getByRole('textbox', { name:'Reviewed anonymised summary' }), { target:{ value:summary } });
+  fireEvent.click(screen.getByRole('button', { name:'Review and close case' }));
+  const confirm = screen.getByRole('button', { name:'Confirm and close' });
+  expect(confirm).toBeDisabled();
+  expect(update).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', { name:/contains no identifying details/ }));
+  update.mockReturnValue({unwrap:async()=>({caseVersion:4,state:'resolved'})});
+  fireEvent.click(confirm);
+  expect(await screen.findByText('Closure verified.')).toBeVisible();
+  expect(update).toHaveBeenCalledWith({venue:'bistro',reference:ref,version:2,body:{kind:'close',summary,confirmed:true}});
+  query({ currentData:{ cases:[{ ...row, state:'resolved', message:summary, tableLabel:'', orderReference:'' }], hasMore:false } });
+  view.rerender(<FeedbackInboxPanel venue="bistro" initialReference={ref} />);
+  expect(screen.getByRole('region',{name:'Resolved case record'})).toHaveTextContent(summary);
+  expect(screen.queryByText('Synthetic case text')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Retry notification'})).not.toBeInTheDocument();
+});
+
+test('saves a responsible manager with both the case and roster versions', async () => {
+  const manager = { id:'s33-manager',version:3,name:'QA Manager',role:'Manager' };
+  query({currentData:{cases:[{...row,caseVersion:1}],assignees:[manager],hasMore:false}});
+  update.mockReturnValue({unwrap:async()=>({caseVersion:2,state:'assigned'})});
+  render(<FeedbackInboxPanel venue="bistro" initialReference={ref} />);
+  fireEvent.change(screen.getByRole('combobox',{name:'Responsible manager'}),{target:{value:manager.id}});
+  fireEvent.click(screen.getByRole('button',{name:'Save assignment'}));
+  expect(await screen.findByText('Assignment saved.')).toBeVisible();
+  expect(update).toHaveBeenCalledWith({venue:'bistro',reference:ref,version:1,
+    body:{kind:'assign',assigneeId:manager.id,assigneeVersion:3}});
 });

@@ -10,14 +10,17 @@ const refPattern = /^FB-[0-9A-F]{24}$/;
 const run = (db, action) => db.client.withSession(session =>
   session.withTransaction(() => action(session), { readConcern: { level: 'snapshot' } }));
 
-async function feedbackGrant(db, identity, publicId, session) {
+export async function feedbackGrant(db, identity, publicId, session) {
   const venue = await db.collection('venues').findOne({ publicId, active: activeVenue },
-    { session, projection: { name: 1 } });
+    { session, projection: { name: 1, timeZone: 1 } });
   const grant = venue && await staffVenueAccess(db, identity, venue._id, session);
-  if (!grant || !['manager', 'super_admin'].includes(grant.role)) {
+  const member = grant && ['manager', 'super_admin'].includes(grant.role) && await db.collection('memberships').findOne({
+    venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true, pending: { $ne: true }, unclaimed: { $ne: true },
+  }, { session, projection: { _id: 1 } });
+  if (!member) {
     throw new FeedbackInboxError(403, 'You do not have access to this feedback inbox.');
   }
-  return { venue, grant };
+  return { venue, grant, member };
 }
 
 export async function assertFeedbackInboxAccess(db, identity, publicId) {
@@ -31,9 +34,9 @@ export function feedbackReference(value) {
   return reference;
 }
 
-export async function readFeedbackInbox(db, identity, publicId, reference = '', { view = '', cursor = '', previewSend = false } = {}) {
+export async function readFeedbackInbox(db, identity, publicId, reference = '', { view = '', cursor = '', previewSend = false, state = '', closureEnabled = false } = {}) {
   const ref = feedbackReference(reference);
-  if ((view && view !== 'attention') || (ref && view) || (cursor && view !== 'attention'))
+  if ((state && !['new', 'assigned', 'resolved'].includes(state)) || (state && (ref || view)) || (view && view !== 'attention') || (ref && view) || (cursor && view !== 'attention'))
     throw new FeedbackInboxError(400, 'Choose a feedback view or search by reference.');
   let boundary = {};
   if (cursor) {
@@ -47,26 +50,53 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
   return run(db, async session => {
     const { venue, grant } = await feedbackGrant(db, identity, publicId, session);
     const cases = await db.collection('feedbackCases').find({ venueId: venue._id, ...(ref && { reference: ref }),
-      ...(attention && { state: { $ne: 'resolved' }, emailState: { $in: ['failed', 'needs_review'] } }), ...boundary },
+      ...(state && { state }), ...(attention && { state: { $nin: ['resolved', 'closing'] }, emailState: { $in: ['failed', 'needs_review'] } }), ...boundary },
       {
         session,
         projection: { _id: 0, reference: 1, category: 1, state: 1, receivedAt: 1, emailState: 1,
-          ...(ref && { 'sensitive.message': 1, 'sensitive.tableLabel': 1, 'sensitive.orderReference': 1, summary: 1 }) },
+          assigneeId: 1,
+          ...(ref && { 'sensitive.message': 1, 'sensitive.tableLabel': 1, 'sensitive.orderReference': 1, summary: 1, caseVersion: 1, resolvedAt: 1, resolvedBy: 1 }) },
       })
       .sort({ receivedAt: -1, reference: -1 }).limit(51).toArray();
+    const ids = cases.flatMap(row => [row.assigneeId, row.resolvedBy].filter(x => x?._bsontype === 'ObjectId'));
+    const managers = ref ? await db.collection('memberships').find(
+      { venueId: venue._id, role: { $in: ['manager', 'super_admin'] }, active: true,
+        pending: { $ne: true }, unclaimed: { $ne: true } },
+      { session, projection: { staffId: 1, role: 1, version: 1 } }).limit(100).toArray() : [];
+    const historic = ids.length ? await db.collection('memberships').find({ venueId: venue._id, staffId: { $in: ids } },
+      { session, projection: { staffId: 1 } }).toArray() : [];
+    const known = [...historic, ...managers].map(row => row.staffId).filter(x => x?._bsontype === 'ObjectId');
+    const identities = known.length ? await db.collection('staffIdentities').find({ _id: { $in: known } },
+      { session, projection: { displayName: 1 } }).toArray() : [];
+    const names = new Map(identities.map(row => [String(row._id),
+      typeof row.displayName === 'string' ? row.displayName.replace(/[\p{Cc}\p{Cf}]/gu, '').trim().slice(0, 100) : '']));
+    const label = id => names.get(String(id)) || 'Venue staff member';
     const hasMore = cases.length > 50;
     const last = cases[49];
-    return { venueName: venue.name, hasMore,
+    return { venueName: venue.name, ...(venue.timeZone && { timeZone: venue.timeZone }), hasMore,
       ...(previewSend && grant.role === 'super_admin' && { previewSend: true }),
+      ...(ref && cases.length && { closureEnabled, assignees: managers.filter(row => names.has(String(row.staffId))).map(row => ({
+        id: row._id.toHexString(), version: row.version ?? 0,
+        name: label(row.staffId), role: row.role === 'super_admin' ? 'Super Admin' : 'Manager',
+      })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) }),
       ...(attention && { nextCursor: hasMore ? `${last.receivedAt.toISOString()}|${last.reference}` : null }),
-      cases: cases.slice(0, 50).map(row => ({
-      reference: row.reference, category: row.category, state: row.state,
-      receivedAt: row.receivedAt.toISOString(), emailState: row.emailState ?? 'not_queued',
-      ...(ref && (row.state === 'resolved' ? { message: row.summary ?? '' } : {
-        message: row.sensitive?.message ?? '', tableLabel: row.sensitive?.tableLabel ?? '',
-        orderReference: row.sensitive?.orderReference ?? '',
-      })),
-    })) };
+      cases: cases.slice(0, 50).map(row => {
+        const assigned = ref && row.assigneeId && managers.find(member => member.staffId?.equals(row.assigneeId));
+        return {
+          reference: row.reference, category: row.category, state: row.state,
+          receivedAt: row.receivedAt.toISOString(), emailState: row.emailState ?? 'not_queued',
+          ...(row.assigneeId && { assignee: label(row.assigneeId) }),
+          ...(ref && { caseVersion: row.caseVersion ?? 0,
+            ...(assigned && { assigneeId: assigned._id.toHexString(), assigneeVersion: assigned.version ?? 0 }),
+            ...(row.state === 'resolved' ? { message: row.summary ?? '',
+              ...(row.resolvedAt instanceof Date && { resolvedAt: row.resolvedAt.toISOString() }),
+              ...(row.resolvedBy && { resolvedBy: label(row.resolvedBy) }) }
+              : row.state === 'closing' ? {} : {
+                message: row.sensitive?.message ?? '', tableLabel: row.sensitive?.tableLabel ?? '',
+                orderReference: row.sensitive?.orderReference ?? '',
+              }) }),
+        };
+      }) };
   });
 }
 
@@ -80,7 +110,7 @@ export async function sendPreviewFeedbackNotification(db, identity, publicId, re
     const record = await db.collection('feedbackCases').findOne({ venueId: venue._id, reference: ref },
       { session, projection: { emailState: 1, state: 1 } });
     if (!record) throw new FeedbackInboxError(404, 'Feedback case not found.');
-    if (record.state === 'resolved' || record.emailState !== 'queued') {
+    if (['resolved', 'closing'].includes(record.state) || record.emailState !== 'queued') {
       throw new FeedbackInboxError(409, 'This notification is no longer queued. Refresh the inbox.');
     }
     // Serialize the claim with venue deactivation, membership changes and recipient edits.
@@ -119,7 +149,7 @@ export async function retryFeedbackNotification(db, identity, publicId, referenc
           if (!saved.resourceId.equals(record._id)) throw new FeedbackInboxError(409, 'This retry key was used for another case.');
           return { accepted: true };
         }
-        if (record.state === 'resolved' || record.emailState === 'needs_review')
+        if (['resolved', 'closing'].includes(record.state) || record.emailState === 'needs_review')
           throw new FeedbackInboxError(409, 'This notification can’t be retried automatically.');
         const member = await db.collection('memberships').updateOne({
           venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true,

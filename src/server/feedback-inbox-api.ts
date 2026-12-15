@@ -3,9 +3,35 @@ import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { staffScope } from './staff-scope.mjs';
 import { FeedbackInboxError, readFeedbackInbox, retryFeedbackNotification, sendPreviewFeedbackNotification } from './feedback-inbox.mjs';
+import { updateFeedbackCase } from './feedback-case-workflow.mjs';
+import { feedbackClosureConfigured, writeFeedbackErasure } from './feedback-erasure-ledger.mjs';
 import { notificationConfig, previewFeedbackRecipient, resendFeedback } from './feedback-notifications.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store' };
+
+async function readCaseUpdate(req: Request) {
+  const reader = req.body?.getReader();
+  if (!reader) throw new FeedbackInboxError(400, 'Send a JSON case update.');
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 8192) {
+        await reader.cancel().catch(() => {});
+        throw new FeedbackInboxError(413, 'Case update is too large.');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } catch (error) {
+    if (error instanceof FeedbackInboxError) throw error;
+    throw new FeedbackInboxError(400, 'Send valid JSON.');
+  } finally { reader.releaseLock(); }
+}
 
 export async function feedbackInboxRequest(req: Request, venue: string, reference?: string, sendInPreview = false) {
   try {
@@ -15,7 +41,7 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new FeedbackInboxError(401, 'Sign in to continue.');
     const scope = req.headers.get('X-Staff-Scope');
-    if (scope !== null && scope !== staffScope(identity, venue)) {
+    if ((scope !== null || req.method === 'PATCH') && scope !== staffScope(identity, venue)) {
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }
@@ -24,10 +50,21 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
       const search = params.get('reference') ?? '';
       const view = params.get('view') ?? '';
       const cursor = params.get('cursor') ?? '';
-      return Response.json(await readFeedbackInbox(await staffDatabase(), identity, venue, search, { view, cursor, ...(previewFeedbackRecipient() && { previewSend: true }) }), { headers });
+      const state = params.get('state') ?? '';
+      return Response.json(await readFeedbackInbox(await staffDatabase(), identity, venue, search, { view, cursor, ...(state && { state }), ...(search && { closureEnabled: feedbackClosureConfigured() }), ...(previewFeedbackRecipient() && { previewSend: true }) }), { headers });
     }
     if (req.headers.get('origin') !== config.origin)
       throw new FeedbackInboxError(403, 'A same-origin request is required.');
+    if (req.method === 'PATCH') {
+      const match = req.headers.get('if-match');
+      if (!match || !/^"\d+"$/.test(match)) throw new FeedbackInboxError(400, 'Send the current quoted case revision.');
+      if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
+        throw new FeedbackInboxError(400, 'Send a JSON case update.');
+      const input = await readCaseUpdate(req);
+      const db = await staffDatabase();
+      const ledger = feedbackClosureConfigured() ? (marker: Parameters<typeof writeFeedbackErasure>[1]) => writeFeedbackErasure(db, marker) : undefined;
+      return Response.json(await updateFeedbackCase(db, identity, venue, reference, Number(match.slice(1, -1)), input, ledger), { headers });
+    }
     if (sendInPreview) {
       const allowedRecipient = previewFeedbackRecipient();
       if (!allowedRecipient) throw new FeedbackInboxError(404, 'Preview test sending is not available.');

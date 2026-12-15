@@ -78,7 +78,7 @@ export async function processFeedbackNotification(db, config, now = new Date(), 
     db.collection('venues').findOne({ _id: job.venueId, active: { $ne: false } },
       { projection: { publicId: 1, feedbackRecipient: 1 } }),
   ]);
-  if (!record || record.state === 'resolved' || !venue?.publicId) {
+  if (!record || ['resolved', 'closing'].includes(record.state) || !venue?.publicId) {
     await finish(db, job, lease, 'needs_review', 'needs_review', { lastErrorCode: 'case_unavailable' },
       { payload: '', firstAttemptAt: '', dispatchKey: '' });
     return true;
