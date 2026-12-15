@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { staffApi } from '../../../../../../state/staff-api';
 import {
@@ -31,7 +31,7 @@ function SettingsForm({
   initial: VenueSettings;
   editable: boolean;
   venue: string;
-  reload: () => Promise<VenueSettings>;
+  reload?: () => Promise<VenueSettings>;
 }) {
   const [draft, setDraft] = useState(() => editorState(initial));
   const [status, setStatus] = useState<{ kind: 'error' | 'success'; text: string }>();
@@ -39,7 +39,10 @@ function SettingsForm({
   const [conflict, setConflict] = useState(false);
   const [save, { isLoading }] = staffApi.useSaveVenueSettingsMutation();
   const router = useRouter();
-  const busy = isLoading || reloading;
+  const creating = !reload;
+  const [create, creation] = staffApi.useCreateVenueMutation();
+  const retry = useRef({ payload: '', key: '' });
+  const busy = isLoading || reloading || creation.isLoading || creation.isSuccess;
   const edit = (change: Partial<typeof draft>) => {
     setStatus(undefined);
     setDraft(previous => ({ ...previous, ...change }));
@@ -55,17 +58,25 @@ function SettingsForm({
     };
     setStatus(undefined);
     try {
+      if (creating) {
+        const payload = JSON.stringify(body);
+        if (retry.current.payload !== payload) retry.current = { payload, key: crypto.randomUUID() };
+        const result = await create({ venue, key: retry.current.key, body }).unwrap();
+        router.replace(`/staff/venues/${encodeURIComponent(result.id)}/management`);
+        return;
+      }
       const saved = await save({ venue, version, body }).unwrap();
       setDraft(editorState(saved));
       setStatus({ kind: 'success', text: 'Venue settings saved.' });
       router.refresh();
     } catch (error) {
-      setConflict(!!error && typeof error === 'object' && 'status' in error && error.status === 409);
+      setConflict(!creating && !!error && typeof error === 'object' && 'status' in error && error.status === 409);
       setStatus({ kind: 'error', text: describeError(error) });
     }
   }
 
   async function loadLatest() {
+    if (!reload) return;
     setReloading(true);
     try {
       setDraft(editorState(await reload()));
@@ -225,7 +236,7 @@ function SettingsForm({
       {status && <p role={status.kind === 'error' ? 'alert' : 'status'}>{status.text}</p>}
       {conflict ? (
         <button type="button" disabled={busy} onClick={loadLatest}>Discard edits and reload settings</button>
-      ) : <button type="submit" disabled={busy}>{isLoading ? 'Saving…' : 'Save venue settings'}</button>}
+      ) : <button type="submit" disabled={busy}>{busy ? 'Saving…' : creating ? 'Create venue' : 'Save venue settings'}</button>}
     </form>
   );
 }
@@ -254,4 +265,15 @@ export default function VenueSettingsEditor({ venue, editable }: { venue: string
   if (!currentData) return <p role="status">Loading venue settings…</p>;
   return <SettingsForm key={venue} initial={currentData} editable={editable} venue={venue}
     reload={() => refetch().unwrap()} />;
+}
+
+
+export function NewVenueEditor({ venue }: { venue: string }) {
+  return <SettingsForm venue={venue} editable initial={{
+    name: '', version: 0, timeZone: 'Australia/Sydney', feedbackRecipient: '',
+    serviceHours: [{ day: 0, opensAt: '09:00', closesAt: '17:00' }],
+    floors: [{ id: 'ground', name: 'Ground floor' }],
+    tables: [{ id: 'table-1', floorId: 'ground', label: 'Table 1' }],
+    stations: [{ id: 'kitchen', name: 'Kitchen', type: 'kitchen' }],
+  }} />;
 }

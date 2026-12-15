@@ -1,3 +1,4 @@
+import { feedbackEnabled } from '../../../../../../server/feedback.mjs';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
 import { workspaceVenue } from '../../../../../../server/staff-access.mjs';
@@ -18,7 +19,7 @@ export default async function MenuEditorPage({ params }: { params: Promise<{ ven
   return <div className="s08-workspace">
     <p className="rs-eyebrow">Menu &amp; deals · {grant.name}</p>
     <h1>Publish menu</h1>
-    <MenuEditor venue={venue} initial={initial}
+    <MenuEditor feedbackQr={feedbackEnabled()} venue={venue} initial={initial}
       venueName={grant.name} roleLabel={grant.role === 'super_admin' ? 'Super Admin' : 'Manager'} />
   </div>;
 }

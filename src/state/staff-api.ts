@@ -77,6 +77,12 @@ export const staffApi = createApi({
       query: venue => `venues/${encodeURIComponent(venue)}/settings`,
       providesTags: (_result, _error, venue) => [{ type: 'VenueSettings', id: venue }],
     }),
+    createVenue: build.mutation<{ id: string }, { venue: string; key: string; body: VenueSettingsInput }>({
+      query: ({ venue, key, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/provision`, method: 'POST', body,
+        headers: { 'Idempotency-Key': key },
+      }),
+    }),
     saveVenueSettings: build.mutation<VenueSettings, { venue: string; version: number; body: VenueSettingsInput }>({
       query: ({ venue, version, body }) => ({
         url: `venues/${encodeURIComponent(venue)}/settings`, method: 'PUT', body,

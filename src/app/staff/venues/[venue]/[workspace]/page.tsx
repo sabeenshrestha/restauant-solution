@@ -1,3 +1,4 @@
+import { VenueNavigation } from '../management/venue-navigation';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { feedbackEnabled } from '../../../../../server/feedback.mjs';
@@ -21,22 +22,10 @@ export default async function Workspace({
     workspace,
   );
   if (!authorised) notFound();
-  return (
+  const content = (
     <div className="staff-workspace">
       <h1>{workspaceLabels[workspace]}</h1>
       <p>{authorised.name}</p>
-      {workspace === 'management' && <nav className="staff-workspace-nav" aria-label="Venue management">
-        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/staff`}>Staff directory</Link></div>
-        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/settings`}>Venue settings</Link></div>
-        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/table-assignments`}>Table assignments</Link></div>
-        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/ordering`}>Ordering controls</Link></div>
-        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/menu`}>Publish menu</Link></div>
-        {authorised.role === 'super_admin' && <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/table-qr`}>Table ordering QR codes</Link></div>}
-        {authorised.role === 'super_admin' && feedbackEnabled() && <div><Link
-          href={`/staff/venues/${encodeURIComponent(venue)}/management/feedback-qr`}>Feedback QR code</Link></div>}
-        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/feedback`}>Feedback inbox</Link></div>
-        <div><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/audit`}>Audit history</Link></div>
-      </nav>}
       {workspace !== 'runner' && (
         <section aria-label="Preparation stations">
           <h2>Preparation stations</h2>
@@ -57,10 +46,16 @@ export default async function Workspace({
             : <p>No tables configured.</p>}
         </section>
       )}
-      <Link href="/staff/venues">Venue access</Link>
+      {workspace !== 'management' && <Link href="/staff/venues">Venue access</Link>}
       <form action={signOut}>
         <button type="submit">Sign out</button>
       </form>
     </div>
   );
+  if (workspace !== 'management') return content;
+  return <div className="s08-layout">
+    <VenueNavigation venue={venue} venueName={authorised.name} current="" feedbackQr={feedbackEnabled()}
+      roleLabel={authorised.role === 'super_admin' ? 'Super Admin' : 'Manager'} />
+    <div className="management-content">{content}</div>
+  </div>;
 }

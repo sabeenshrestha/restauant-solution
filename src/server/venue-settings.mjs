@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 
 export class VenueSettingsError extends Error {
@@ -249,5 +250,57 @@ export async function saveVenueSettings(db, identity, venuePublicId, input, expe
       },
     }, { session });
     return after;
+  });
+}
+
+
+// The source venue proves authority. Only the creator gets access to the new venue.
+export async function createVenue(db, identity, source, input, key) {
+  if (typeof key !== 'string' || !key.trim() || key.length > 256)
+    fail(400, 'An idempotency key is required.');
+  const settings = validateVenueSettings(input);
+  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  return transaction(db, async session => {
+    const grant = await scopedVenue(db, identity, source, session);
+    if (grant?.access.role !== 'super_admin') fail(403, 'Super Admin access is required to create a venue.');
+    const { staffId, venueId: sourceId } = grant.access;
+    const members = db.collection('memberships');
+    const actor = await members.updateOne({
+      venueId: sourceId, staffId, active: true, role: 'super_admin',
+      pending: { $ne: true }, unclaimed: { $ne: true },
+    }, { $inc: { administrationSequence: 1 } }, { session });
+    if (!actor.matchedCount) fail(403, 'Super Admin access is required to create a venue.');
+    const venues = db.collection('venues');
+    const sourceLock = await venues.updateOne({ _id: sourceId, active: activeVenue },
+      { $inc: { administrationSequence: 1 } }, { session });
+    if (!sourceLock.matchedCount) fail(403, 'The current venue is unavailable.');
+
+    const keys = db.collection('operationKeys');
+    const scope = [sourceId, staffId, 'createVenue', key];
+    const _id = digest(scope);
+    const requestDigest = digest(settings);
+    const saved = await keys.findOne({ _id }, { session });
+    if (saved) {
+      if (saved.requestDigest !== requestDigest) fail(409, 'This request already created a different venue.');
+      return saved.outcome;
+    }
+
+    const { tables, ...fields } = settings;
+    const now = new Date();
+    const publicId = randomUUID();
+    const { insertedId: venueId } = await venues.insertOne({
+      ...fields, publicId, active: true, settingsVersion: 1, orderingPaused: true, createdAt: now, updatedAt: now,
+    }, { session });
+    await members.insertOne({ venueId, staffId, role: 'super_admin', active: true, version: 1 }, { session });
+    await db.collection('diningTables').insertMany(tables.map(({ id, floorId, label }) => ({
+      venueId, publicId: id, floorId, label, active: true, version: 1, createdAt: now, updatedAt: now,
+    })), { session });
+    await db.collection('auditEvents').insertOne({
+      venueId, actorId: staffId, roleAtAction: 'super_admin', resourceType: 'venue', resourceId: venueId,
+      action: 'venue-created', at: now, safeChange: { after: safeSettings({ ...settings, version: 1 }) },
+    }, { session });
+    const outcome = { id: publicId };
+    await keys.insertOne({ _id, scope, requestDigest, resourceId: venueId, outcome }, { session });
+    return outcome;
   });
 }
