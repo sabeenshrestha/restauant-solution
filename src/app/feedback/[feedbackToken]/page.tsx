@@ -29,7 +29,6 @@ export default async function FeedbackPage({ params }: { params: Promise<{ feedb
       <p className="rs-eyebrow">{venue.venueName}</p>
       <h1>Share your feedback</h1>
     </header>
-    <p>Need help now? Please speak to a staff member. This form isn’t monitored during service.</p>
     <FeedbackForm token={feedbackToken} />
   </main>;
 }
