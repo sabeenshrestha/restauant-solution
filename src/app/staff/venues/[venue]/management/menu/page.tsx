@@ -17,10 +17,9 @@ export default async function MenuEditorPage({ params }: { params: Promise<{ ven
   });
   const grant = await workspaceVenue(db, identity, venue, 'management');
   if (!grant) notFound();
-  return <div className="s08-workspace">
+  return <MenuEditor heading={<>
     <p className="rs-eyebrow">Menu &amp; deals · {grant.name}</p>
     <h1><VenueLabel icon="menu">Publish menu</VenueLabel></h1>
-    <MenuEditor feedbackQr={feedbackEnabled()} venue={venue} initial={initial}
-      venueName={grant.name} roleLabel={grant.role === 'super_admin' ? 'Super Admin' : 'Manager'} />
-  </div>;
+  </>} feedbackQr={feedbackEnabled()} venue={venue} initial={initial}
+    venueName={grant.name} roleLabel={grant.role === 'super_admin' ? 'Super Admin' : 'Manager'} />;
 }

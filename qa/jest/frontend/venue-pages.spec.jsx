@@ -79,7 +79,7 @@ jest.mock('../../../src/server/runner-assignments.mjs', () => ({
   readRunnerAssignments: jest.fn(),
   RunnerAssignmentError: class extends Error { constructor(status) { super(); this.status = status; } },
 }));
-jest.mock('../../../src/app/staff/venues/[venue]/management/menu/menu-editor', () => ({ MenuEditor: () => null }));
+jest.mock('../../../src/app/staff/venues/[venue]/management/menu/menu-editor', () => ({ MenuEditor: ({ heading }) => heading }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/table-qr/table-qr-panel', () => () => null);
 jest.mock('../../../src/app/staff/venues/[venue]/management/feedback-qr/feedback-qr-panel', () => ({ FeedbackQrPanel: () => null }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/settings/venue-settings-editor', () => ({ __esModule: true,

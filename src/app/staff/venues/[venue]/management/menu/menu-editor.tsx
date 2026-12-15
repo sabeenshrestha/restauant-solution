@@ -4,7 +4,7 @@ import { useStaffHeaderSave } from '../../../../staff-header-save';
 import { StaffWorkspaceFrame, VenueNavigation } from '../venue-navigation';
 import Link from 'next/link';
 import { VenueLabel } from '../venue-icon';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuInput, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
 import { type DealComponentDraft, DealEditor, dealChoiceMessage, dealReview, newDealComponent, parseDealMoney, parseDealQuantity } from './deal-editor';
 import { MenuPublicationReview } from './menu-publication-review';
@@ -122,9 +122,9 @@ function ChoiceEditor({ groups, onChange }: { groups: ChoiceDraft[]; onChange: (
 }
 
 const aud = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
-type EditorProps = { venue: string; initial: MenuEditorData; venueName?: string; roleLabel?: string; feedbackQr?: boolean };
+type EditorProps = { venue: string; initial: MenuEditorData; venueName?: string; roleLabel?: string; feedbackQr?: boolean; heading?: ReactNode };
 
-export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'Staff', feedbackQr = false }: EditorProps) {
+export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'Staff', feedbackQr = false, heading }: EditorProps) {
   const [published, setPublished] = useState(initial);
   const [categories, setCategories] = useState(draftCategories(initial));
   const [items, setItems] = useState(draftItems(initial));
@@ -298,6 +298,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   const item = activeItem;
   return <StaffWorkspaceFrame navigation={<VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
       current="menu" beforeNavigate={beforeNavigate} />}>
+    {heading}
     <form id="menu-header-form" className="menu-editor venue-settings s08-editor" onSubmit={submit}>
       <header className="s08-toolbar">
         <div>

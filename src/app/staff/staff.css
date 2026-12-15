@@ -115,12 +115,6 @@ body:has(.staff-shell) {
 .staff-card .rs-confirm-panel { margin-top: 1rem; padding: .9rem; border: 1px solid var(--rs-line); border-radius: var(--rs-radius); background: var(--rs-muted); }
 .staff-card .rs-confirm-panel h3 { margin: 0; }
 /* S08: venue rail, catalogue and selected item editor. */
-.staff-card:has(.s08-workspace) {
-  width: min(100%, 96rem);
-  padding: clamp(.75rem, 2vw, 1.65rem);
-  background: var(--rs-paper);
-}
-.s08-workspace > .rs-eyebrow { margin: 1rem 0 .25rem; }
 .s08-layout, .s08-editor, .s08-panes, .s08-details { display: grid; min-width: 0; gap: .85rem; align-items: start; }
 .s08-sidebar, .s08-catalogue, .s08-detail-card {
   min-width: 0;
@@ -252,8 +246,8 @@ body:has(.staff-shell) {
     font-size: .8rem;
   }
   .rs-runner-nav .venue-label { flex-direction: column; gap: .15rem; }
-  .staff-card .rs-runner-nav a:hover { background: var(--rs-teal-soft); }
   .rs-workspace-bottom [id] { scroll-margin-block: .75rem 5rem; }
+  .staff-card .rs-runner-nav a:hover { background: var(--rs-teal-soft); }
 }
 @media screen and (min-width: 48rem) {
   .staff-card > .rs-workspace-sidebar { grid-template-columns: 16rem minmax(0, 1fr); }
