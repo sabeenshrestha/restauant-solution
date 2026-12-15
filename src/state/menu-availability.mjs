@@ -20,6 +20,8 @@ export function visibleMenu(menu, timeZone, now) {
 }
 
 
+export const hasMenuChoices = item => Boolean(item.choices?.length);
+
 // Receives the items in currently visible categories, never another venue's menu.
 export function orderableItems(items) {
   const byId = new Map(items.map(item => [item.id, item]));
@@ -36,8 +38,8 @@ export function orderableItems(items) {
       const allergens = new Set(item.allergens);
       for (const component of dealComponents) {
         const dish = byId.get(component.itemId);
-        // A fixed deal must never silently choose a constituent's required option.
-        if (!dish || dish.soldOut || dish.dealComponents || dish.choices?.some(group => group.kind === 'required')) return [];
+        // A fixed deal cannot configure a component’s choices or extras.
+        if (!dish || dish.soldOut || dish.dealComponents || hasMenuChoices(dish)) return [];
         for (const allergen of dish.allergens) allergens.add(allergen);
         components.push({ name: dish.name, quantity: component.quantity });
       }

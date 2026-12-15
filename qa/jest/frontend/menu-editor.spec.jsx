@@ -261,3 +261,53 @@ test('sold-out dish and modifier edits send only when staff publish', async () =
   await screen.findByText(/Guests and staff can now browse revision 5/);
   expect(publish.mock.calls[0][0].body.items[0]).toMatchObject({ soldOut: true, choices: [{ options: [{ soldOut: true }, { id: 'large' }] }] });
 });
+
+test('disabled deal choices explain the rule and an existing incompatible deal must be repaired before publishing', async () => {
+  const momo = { ...sampleDish('momo', 'Vegetable Momo'), choices: [{ id: 'dip', name: 'Extra dip', kind: 'required',
+    options: [{ id: 'chilli', name: 'Chilli dip', priceCents: 0 }] }] };
+  const existing = { ...sampleDish('bundle', 'Momo and Samosa'), priceCents: 2500, dealComponents: [
+    { id: 'one', itemId: 'momo', stationId: 'grill', quantity: 1, shareCents: 2000 },
+    { id: 'two', itemId: 'samosa', stationId: 'bar', quantity: 1, shareCents: 500 },
+  ] };
+  render(<MenuEditor venue="bistro" initial={{
+    revision: 4, timeZone: 'Australia/Sydney', stations: sampleStations,
+    categories: [{ id: 'mains', name: 'Mains', windows: [] }], items: [
+      existing, momo, sampleDish('samosa', 'Samosa'), sampleDish('chicken', 'Chicken Momo'),
+    ],
+  }} />);
+  const components = within(screen.getByRole('region', { name: 'Deal component allocations' }));
+  const first = within(components.getByRole('group', { name: 'Component 1' }));
+  const second = within(components.getByRole('group', { name: 'Component 2' }));
+  expect(first.getByRole('combobox', { name: 'Dish' })).toHaveValue('momo');
+  expect(second.getByRole('option', { name: 'Vegetable Momo (has choices or extras)' })).toBeDisabled();
+  expect(components.getByText(/Replace Vegetable Momo before publishing/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Kept in the draft' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(/Replace Vegetable Momo in Momo and Samosa/);
+  expect(publish).not.toHaveBeenCalled();
+  fireEvent.change(first.getByRole('combobox', { name: 'Dish' }), { target: { value: 'chicken' } });
+  expect(components.queryByText(/Replace Vegetable Momo/)).not.toBeInTheDocument();
+  expect(components.getByText(/Reconciled:.*25.00 allocated/)).toBeVisible();
+  publish.mockImplementation(({ body }) => ({ unwrap: async () => ({ ...body, revision: 5, timeZone: 'Australia/Sydney', stations: sampleStations }) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  await screen.findByText(/Guests and staff can now browse revision 5/);
+  expect(publish.mock.calls[0][0].body.items[0].dealComponents.map(row => row.itemId)).toEqual(['chicken', 'samosa']);
+  expect(publish.mock.calls[0][0].body.items[1].choices[0].name).toBe('Extra dip');
+});
+
+test('editing choices on a dish explains which deals must be repaired', () => {
+  const existing = { ...sampleDish('bundle', 'Momo and Samosa'), priceCents: 2500, dealComponents: [
+    { id: 'one', itemId: 'momo', stationId: 'grill', quantity: 1, shareCents: 2000 },
+    { id: 'two', itemId: 'samosa', stationId: 'bar', quantity: 1, shareCents: 500 },
+  ] };
+  render(<MenuEditor venue="bistro" initial={{
+    revision: 4, timeZone: 'Australia/Sydney', stations: sampleStations,
+    categories: [{ id: 'mains', name: 'Mains', windows: [] }],
+    items: [sampleDish('momo', 'Vegetable Momo'), sampleDish('samosa', 'Samosa'), existing],
+  }} />);
+  expect(screen.getByText(/Vegetable Momo is used in Momo and Samosa/)).toBeVisible();
+  screen.getByText('Dish choices & extras').closest('details').open = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Add optional extras' }));
+  expect(screen.getByRole('button', { name: 'New deal' })).toBeDisabled();
+  expect(screen.getByText(/New deals need two dishes without choices or extras/)).toBeVisible();
+});
