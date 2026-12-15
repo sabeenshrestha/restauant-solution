@@ -52,3 +52,10 @@
 .dish-choice-row:focus-within { outline: 2px solid #114b46; outline-offset: -2px; }
 .dish-choice-note textarea { display: block; width: 100%; }
 .dish-choice-photo { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: .65rem; }
+
+.s09-table-help { margin-block: .75rem; }
+.s09-table-help summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+.s09-menu-filters { border: 0; padding: 0; margin-inline: 0; min-inline-size: 0; }
+.s09-menu-filters legend { font-weight: 700; margin-block-end: .4rem; }
+.s09-menu-filters button { min-height: 44px; border-radius: 999px; border: 1px solid var(--rs-line); padding: .5rem 1rem; }
+.s09-menu-filters button[aria-pressed="true"] { color: var(--rs-teal-dark); background: var(--rs-muted); font-weight: 700; }

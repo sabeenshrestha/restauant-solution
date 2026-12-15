@@ -2,7 +2,7 @@ import { staffVenueAccess } from './staff-access.mjs';
 
 const active = { $ne: false };
 const managers = ['manager', 'super_admin'];
-const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const days = /** @type {const} */ (['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const projection = { orderingPaused: 1, orderingPauseVersion: 1, timeZone: 1, serviceHours: 1 };
 const run = (db, action) => db.client.withSession(session =>
@@ -44,6 +44,27 @@ export function orderingAvailability(venue, now = new Date()) {
   const service = serviceAvailability(venue.serviceHours, timeZone, now);
   return { paused, timeZone, service, acceptingNewOrders: !paused && service === 'open',
     version: venue.orderingPauseVersion ?? 0 };
+}
+
+// Return the next nominal venue-local calendar window, not a guessed UTC timestamp.
+export function guestServiceStatus(venue, now = new Date()) {
+  const state = orderingAvailability(venue, now);
+  const ordering = state.paused ? 'paused' : state.service;
+  if (ordering !== 'outside_hours') return { ordering };
+  const parts = new Intl.DateTimeFormat('en-AU', { timeZone: state.timeZone, weekday: 'short',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const part = type => parts.find(entry => entry.type === type)?.value;
+  const today = days.indexOf(part('weekday'));
+  const minutes = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  const wallClock = minutes(`${part('hour')}:${part('minute')}`);
+  let next, shortest = Number.POSITIVE_INFINITY;
+  for (const window of venue.serviceHours) {
+    let distance = ((window.day - today + 7) % 7) * 1440 + minutes(window.opensAt) - wallClock;
+    if (distance <= 0) distance += 10080;
+    if (distance < shortest) { shortest = distance; next = window; }
+  }
+  return { ordering, ...(next ? { nextService: { day: days[next.day], opensAt: next.opensAt,
+    closesAt: next.closesAt, timeZone: state.timeZone } } : {}) };
 }
 
 function stale() {

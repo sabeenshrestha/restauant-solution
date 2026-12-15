@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { orderingAvailability, readOrderingControl, serviceAvailability,
+import { guestServiceStatus, orderingAvailability, readOrderingControl, serviceAvailability,
   updateOrderingControl } from '../src/server/ordering-control.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
 
@@ -28,6 +28,21 @@ test('venue-local ordering opens and closes precisely, accounting for split shif
   assert.equal(orderingAvailability({ timeZone: zone, serviceHours: hours }, now).acceptingNewOrders, true);
   assert.deepEqual(orderingAvailability({ timeZone: zone, serviceHours: hours, orderingPaused: true,
     orderingPauseVersion: 1 }, now), { paused: true, timeZone: zone, service: 'open', acceptingNewOrders: false, version: 1 });
+});
+
+test('guest service status shows only the next scheduled venue-local window when closed', () => {
+  const venue = { timeZone: 'Australia/Sydney', serviceHours: [
+    { day: 0, opensAt: '11:30', closesAt: '14:30' },
+    { day: 0, opensAt: '19:30', closesAt: '00:30' },
+  ] };
+  assert.deepEqual(guestServiceStatus(venue, new Date('2026-12-14T04:00:00Z')), {
+    ordering: 'outside_hours', nextService: { day: 'Mon', opensAt: '19:30', closesAt: '00:30', timeZone: 'Australia/Sydney' },
+  });
+  assert.deepEqual(guestServiceStatus(venue, new Date('2026-12-14T13:10:00Z')), { ordering: 'open' });
+  assert.deepEqual(guestServiceStatus(venue, new Date('2026-12-14T14:00:00Z')), {
+    ordering: 'outside_hours', nextService: { day: 'Mon', opensAt: '11:30', closesAt: '14:30', timeZone: 'Australia/Sydney' },
+  });
+  assert.deepEqual(guestServiceStatus({ ...venue, orderingPaused: true }, new Date('2026-12-14T04:00:00Z')), { ordering: 'paused' });
 });
 
 test('ordering control is venue-scoped, persists only intentional changes, and leaves paid work untouched', {

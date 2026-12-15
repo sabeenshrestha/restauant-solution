@@ -11,3 +11,6 @@
 .menu-display section { scroll-margin-block: 1rem; }
 .menu-display h4 span { color: var(--rs-teal-dark); }
 .menu-display p { color: var(--rs-secondary); }
+
+.menu-display .rs-sold-out { color: var(--rs-danger, #8a2827); }
+.menu-display .rs-menu-readonly { font-weight: 600; }

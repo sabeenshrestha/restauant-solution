@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { hasMenuChoices, orderableItems, visibleMenu } from '../state/menu-availability.mjs';
-import { orderingAvailability } from './ordering-control.mjs';
+import { displayMenuItems, hasMenuChoices, visibleMenu } from '../state/menu-availability.mjs';
+import { guestServiceStatus } from './ordering-control.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
 import { isTableQrToken, resolveTableQrInSnapshot, runSnapshot } from './table-qr.mjs';
 
@@ -169,18 +169,24 @@ const readPublished = (db, venue, session) => db.collection('menus').findOne(key
 const stationOptions = venue => (venue.stations ?? []).map(({ id, name, type }) => ({ id, name, type }));
 const publicView = (menu, timeZone, now) => {
   const result = visibleMenu(menu, timeZone, now);
-  const orderable = orderableItems(result.items);
-  const visible = new Set(orderable.map(item => item.categoryId));
+  const display = displayMenuItems(result.items);
+  const visible = new Set(display.map(item => item.categoryId));
   const raw = new Map(result.items.map(item => [item.id, item]));
-  return { ...result, categories: result.categories.filter(category => visible.has(category.id)),
-    items: orderable.map(({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, choices, deal }) => {
-      const dealKey = deal && createHash('sha256').update(JSON.stringify([
-        name, description, dietary, allergens, deal.components,
-        raw.get(id).dealComponents.map(component => component.itemId),
-      ])).digest('hex');
-      return { id, categoryId, name, description, photoUrl, priceCents, dietary, allergens,
-        ...(choices ? { choices } : {}), ...(deal ? { deal, dealKey } : {}) };
-    }) };
+  const items = [], unavailableItems = [];
+  for (const { id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, choices, deal, unavailable } of display) {
+    const base = { id, categoryId, name, description, photoUrl, priceCents, dietary, allergens };
+    if (unavailable) {
+      unavailableItems.push({ ...base, ...(deal ? { deal } : {}) });
+      continue;
+    }
+    const dealKey = deal && createHash('sha256').update(JSON.stringify([
+      name, description, dietary, allergens, deal.components,
+      raw.get(id).dealComponents.map(component => component.itemId),
+    ])).digest('hex');
+    items.push({ ...base, ...(choices ? { choices } : {}), ...(deal ? { deal, dealKey } : {}) });
+  }
+  return { ...result, categories: result.categories.filter(category => visible.has(category.id)), items,
+    ...(unavailableItems.length ? { unavailableItems } : {}) };
 };
 
 export async function readMenuEditor(db, identity, venuePublicId) {
@@ -243,10 +249,12 @@ export async function publishMenu(db, identity, venuePublicId, input, expectedRe
   }
 }
 
-function guestOrderingStatus(venue, now) {
-  const state = orderingAvailability(venue, now);
-  if (state.paused) return 'paused';
-  return state.service;
+export async function readGuestService(db, token, now = new Date()) {
+  if (!isTableQrToken(token)) return null;
+  return runSnapshot(db, async session => {
+    const result = await resolveTableQrInSnapshot(db, token, session, true);
+    return result ? guestServiceStatus(result.venue, now) : null;
+  });
 }
 
 export async function readGuestMenu(db, token, now = new Date(), includeOrdering = false) {
@@ -256,7 +264,7 @@ export async function readGuestMenu(db, token, now = new Date(), includeOrdering
     if (!result) return null;
     return { table: result.table, menu: publicView(await readPublished(db, result.venue, session),
       timeZoneOf(result.venue), now),
-      ...(includeOrdering && { ordering: guestOrderingStatus(result.venue, now) }) };
+      ...(includeOrdering && guestServiceStatus(result.venue, now)) };
   });
 }
 

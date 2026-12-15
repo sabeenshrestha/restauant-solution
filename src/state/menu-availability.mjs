@@ -23,15 +23,15 @@ export function visibleMenu(menu, timeZone, now) {
 export const hasMenuChoices = item => Boolean(item.choices?.length);
 
 // Receives the items in currently visible categories, never another venue's menu.
-export function orderableItems(items) {
+export function displayMenuItems(items) {
   const byId = new Map(items.map(item => [item.id, item]));
   return items.flatMap(item => {
-    if (item.soldOut) return [];
     const choices = (item.choices ?? []).map(({ id, name, kind, options }) => ({
       id, name, kind, options: options.map(({ id, name, priceCents, soldOut }) =>
         ({ id, name, priceCents, ...(soldOut ? { soldOut: true } : {}) })),
     }));
-    if (choices.some(group => group.kind === 'required' && !group.options.some(option => !option.soldOut))) return [];
+    let unavailable = item.soldOut === true || choices.some(group => group.kind === 'required' &&
+      !group.options.some(option => !option.soldOut));
     const { stationId: _station, dealComponents, soldOut: _soldOut, choices: _choices, ...detail } = item;
     if (dealComponents) {
       const components = [];
@@ -39,12 +39,17 @@ export function orderableItems(items) {
       for (const component of dealComponents) {
         const dish = byId.get(component.itemId);
         // A fixed deal cannot configure a component’s choices or extras.
-        if (!dish || dish.soldOut || dish.dealComponents || hasMenuChoices(dish)) return [];
+        if (!dish || dish.dealComponents || hasMenuChoices(dish)) return [];
+        unavailable ||= dish.soldOut === true;
         for (const allergen of dish.allergens) allergens.add(allergen);
         components.push({ name: dish.name, quantity: component.quantity });
       }
-      return [{ ...detail, allergens: [...allergens], deal: { components } }];
+      return [{ ...detail, ...(unavailable ? { unavailable: 'sold_out' } : {}), allergens: [...allergens], deal: { components } }];
     }
-    return [{ ...detail, ...(choices.length ? { choices } : {}) }];
+    return [{ ...detail, ...(unavailable ? { unavailable: 'sold_out' } : {}), ...(choices.length ? { choices } : {}) }];
   });
+}
+
+export function orderableItems(items) {
+  return displayMenuItems(items).filter(item => !item.unavailable);
 }
