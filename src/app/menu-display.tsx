@@ -3,10 +3,10 @@ import './menu-display.css';
 
 const dollars = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
 
-export function MenuDisplay({ menu, addItem }: { menu: PublicMenu; addItem?: (id: string) => void }) {
+export function MenuDisplay({ menu, addItem, preview = false }: { menu: PublicMenu; addItem?: (id: string) => void; preview?: boolean }) {
   return <section className="menu-display" aria-label="Venue menu">
     <h2>Menu <small>(AUD)</small></h2>
-    {menu.categories.length === 0 && <p>{menu.revision === 0
+    {menu.categories.length === 0 && <p>{menu.revision === 0 && !preview
       ? 'The menu hasn’t been published yet. Please ask a staff member.'
       : 'No menu categories are available at this time.'}</p>}
     {menu.categories.length > 1 && <nav className="rs-category-links" aria-label="Menu categories">
@@ -25,6 +25,12 @@ export function MenuDisplay({ menu, addItem }: { menu: PublicMenu; addItem?: (id
           {item.dietary.length > 0 && <p>Dietary: {item.dietary.join(', ')}</p>}
           {item.allergens.length > 0 && <p>Allergens: {item.allergens.join(', ')}</p>}
           {item.choices?.length ? <p>Options available · extras may cost more</p> : null}
+          {preview && item.choices?.map(group => <details key={group.id}>
+            <summary>{group.name} {group.kind === 'required' ? '(choose one)' : '(optional)'}</summary>
+            <ul>{group.options.map(option => <li key={option.id}>
+              {option.name}{option.priceCents > 0 ? ` +${dollars.format(option.priceCents / 100)}` : ''}
+            </li>)}</ul>
+          </details>)}
           {addItem && <button type="button" aria-label={item.choices?.length ? `Customise ${item.name}` : `Add ${item.name} to cart`} onClick={() => addItem(item.id)}>{item.choices?.length ? 'Customise' : 'Add to cart'}</button>}
         </div>
       </li>)}</ul>

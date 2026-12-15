@@ -1,6 +1,9 @@
+import { visibleMenu } from '../state/menu-availability.mjs';
 import { orderingAvailability } from './ordering-control.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
 import { isTableQrToken, resolveTableQrInSnapshot, runSnapshot } from './table-qr.mjs';
+
+export { visibleMenu };
 
 export class MenuError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -103,11 +106,12 @@ export function validateMenu(input) {
       fail('Prices must be whole AUD cents between 0 and 10000000.');
     }
     const choices = choiceGroups(row.choices);
+    const stationId = row.stationId === undefined ? undefined : identifier(row.stationId, new Set(), 'Station');
     return { id: identifier(row.id, itemIds, 'Item'), categoryId: row.categoryId,
       name: str(row.name, 100, 'Item name'), description: str(row.description, 500, 'Description', true),
       photoUrl: photo(row.photoUrl), priceCents: row.priceCents,
       dietary: labels(row.dietary, 12, 'Dietary label'),
-      allergens: labels(row.allergens, 24, 'Allergen label'), ...(choices.length ? { choices } : {}) };
+      allergens: labels(row.allergens, 24, 'Allergen label'), ...(choices.length ? { choices } : {}), ...(stationId ? { stationId } : {}) };
   });
   if (categories.some(category => !items.some(item => item.categoryId === category.id))) {
     fail('Add at least one item to every category before publishing.');
@@ -115,28 +119,9 @@ export function validateMenu(input) {
   return { categories, items };
 }
 
-export function visibleMenu(menu, timeZone, now) {
-  if (!menu) return { revision: 0, currency: 'AUD', categories: [], items: [] };
-  const fields = new Intl.DateTimeFormat('en-AU', {
-    timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(now);
-  const field = type => fields.find(part => part.type === type)?.value;
-  const today = field('weekday'), previous = days[(days.indexOf(today) + 6) % 7];
-  const local = `${field('hour')}:${field('minute')}`;
-  const categories = menu.categories.filter(category => !category.windows.length || category.windows.some(window =>
-    window.end > window.start
-      ? window.days.includes(today) && local >= window.start && local < window.end
-      : (window.days.includes(today) && local >= window.start) ||
-        (window.days.includes(previous) && local < window.end)));
-  const visible = new Set(categories.map(category => category.id));
-  return { revision: menu.revision, currency: 'AUD',
-    categories: categories.map(({ id, name }) => ({ id, name })),
-    items: menu.items.filter(item => visible.has(item.categoryId)) };
-}
-
 async function venueGrant(db, identity, venuePublicId, roles, session) {
   const venue = await db.collection('venues').findOne({ publicId: venuePublicId, active: { $ne: false } },
-    { session, projection: { name: 1, timeZone: 1 } });
+    { session, projection: { name: 1, timeZone: 1, stations: 1 } });
   const grant = venue && await staffVenueAccess(db, identity, venue._id, session);
   if (!grant || !roles.includes(grant.role)) throw new MenuError(403, 'You do not have access to this menu.');
   return { venue, grant };
@@ -144,13 +129,19 @@ async function venueGrant(db, identity, venuePublicId, roles, session) {
 const timeZoneOf = venue => venue.timeZone || 'Australia/Sydney';
 const key = venue => ({ _id: venue._id, venueId: venue._id });
 const readPublished = (db, venue, session) => db.collection('menus').findOne(key(venue), { session });
+const stationOptions = venue => (venue.stations ?? []).map(({ id, name, type }) => ({ id, name, type }));
+const publicView = (menu, timeZone, now) => {
+  const result = visibleMenu(menu, timeZone, now);
+  return { ...result, items: result.items.map(({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, choices }) =>
+    ({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, ...(choices ? { choices } : {}) })) };
+};
 
 export async function readMenuEditor(db, identity, venuePublicId) {
   return runSnapshot(db, async session => {
     const { venue } = await venueGrant(db, identity, venuePublicId, publishers, session);
     const existing = await readPublished(db, venue, session);
     return { revision: existing?.revision ?? 0, categories: existing?.categories ?? [],
-      items: existing?.items ?? [], timeZone: timeZoneOf(venue) };
+      items: existing?.items ?? [], timeZone: timeZoneOf(venue), stations: stationOptions(venue) };
   });
 }
 
@@ -168,6 +159,11 @@ export async function publishMenu(db, identity, venuePublicId, input, expectedRe
       if (!membership.matchedCount) throw new MenuError(403, 'You no longer have permission to publish this menu.');
       const existing = await readPublished(db, venue, session);
       if ((existing?.revision ?? 0) !== expectedRevision) throw conflict();
+      const stations = stationOptions(venue);
+      const available = new Set(stations.map(station => station.id));
+      if (body.items.some(item => item.stationId && !available.has(item.stationId))) {
+        throw new MenuError(400, 'A selected routing station is no longer available in this venue. Refresh the station choices or clear the selection.');
+      }
       const revision = expectedRevision + 1, now = new Date();
       const active = await db.collection('venues').updateOne({ _id: venue._id, active: { $ne: false } },
         { $set: { menuPublicationRevision: revision } }, { session });
@@ -191,7 +187,7 @@ export async function publishMenu(db, identity, venuePublicId, input, expectedRe
         resourceType: 'menu', resourceId: venue._id, action: 'menu-published', at: now,
         safeChange: { previousRevision: expectedRevision, revision, priceChanges },
       }, { session });
-      return { ...body, revision, timeZone: timeZoneOf(venue) };
+      return { ...body, revision, timeZone: timeZoneOf(venue), stations };
     });
   } catch (error) {
     if (error?.code === 11000) throw conflict();
@@ -210,7 +206,7 @@ export async function readGuestMenu(db, token, now = new Date(), includeOrdering
   return runSnapshot(db, async session => {
     const result = await resolveTableQrInSnapshot(db, token, session, includeOrdering);
     if (!result) return null;
-    return { table: result.table, menu: visibleMenu(await readPublished(db, result.venue, session),
+    return { table: result.table, menu: publicView(await readPublished(db, result.venue, session),
       timeZoneOf(result.venue), now),
       ...(includeOrdering && { ordering: guestOrderingStatus(result.venue, now) }) };
   });
@@ -219,6 +215,6 @@ export async function readGuestMenu(db, token, now = new Date(), includeOrdering
 export async function readAssistedMenu(db, identity, venuePublicId, now = new Date()) {
   return runSnapshot(db, async session => {
     const { venue } = await venueGrant(db, identity, venuePublicId, assistingRoles, session);
-    return { venueName: venue.name, menu: visibleMenu(await readPublished(db, venue, session), timeZoneOf(venue), now) };
+    return { venueName: venue.name, menu: publicView(await readPublished(db, venue, session), timeZoneOf(venue), now) };
   });
 }

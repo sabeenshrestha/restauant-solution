@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { publishMenu, readAssistedMenu, readGuestMenu, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
+import { saveVenueSettings } from '../src/server/venue-settings.mjs';
 import { issueTableQr } from '../src/server/table-qr.mjs';
 
 const menu = {
@@ -31,7 +32,7 @@ test('published menu accepts integer AUD cents and projects only validated catal
     { priceCents: 12.1 }, { priceCents: '1845' }, { priceCents: -1 }, { categoryId: 'wrong' },
     { photoUrl: 'http://images.example.test/momo.png' }, { photoUrl: 'javascript:alert(1)' },
     { photoUrl: 'https://name:password@images.example.test/momo.png' }, { allergens: ['Too,long'] },
-    { id: 'two' },
+    { id: 'two' }, { stationId: [] },
   ]) {
     assert.throws(() => validateMenu({ ...menu, items: [{ ...menu.items[0], ...changes }, ...menu.items.slice(1)] }), { status: 400 });
   }
@@ -75,7 +76,7 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
   }
   try {
     await db.collection('venues').insertMany([
-      { _id: venue, publicId: 'pilot', name: 'Test Bistro', timeZone: 'Australia/Sydney', floors: [{ id: 'u', name: 'Upstairs' }] },
+      { _id: venue, publicId: 'pilot', name: 'Test Bistro', timeZone: 'Australia/Sydney', floors: [{ id: 'u', name: 'Upstairs' }], stations: [{ id: 'grill', name: 'Grill', type: 'kitchen' }] },
       { _id: another, publicId: 'other', name: 'Other Bistro', timeZone: 'UTC' },
     ]);
     await db.collection('diningTables').insertOne({ _id: table, venueId: venue, publicId: 't12', floorId: 'u', label: 'Table 12' });
@@ -102,9 +103,13 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
     await assert.rejects(readAssistedMenu(db, cook, 'pilot'), { status: 403 });
     await assert.rejects(readAssistedMenu(db, outsider, 'pilot'), { status: 403 });
 
+    const routed = { ...menu, items: [{ ...menu.items[0], stationId: 'grill' }, ...menu.items.slice(1)] };
+    const invalidRoute = { ...menu, items: [{ ...menu.items[0], stationId: 'off-venue' }, ...menu.items.slice(1)] };
+    await assert.rejects(publishMenu(db, manager, 'pilot', invalidRoute, 0), { status: 400 });
+    assert.equal((await readMenuEditor(db, manager, 'pilot')).revision, 0);
     const attempts = await Promise.allSettled([
-      publishMenu(db, manager, 'pilot', menu, 0),
-      publishMenu(db, admin, 'pilot', menu, 0),
+      publishMenu(db, manager, 'pilot', routed, 0),
+      publishMenu(db, admin, 'pilot', routed, 0),
     ]);
     assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
     assert.equal(attempts.find(result => result.status === 'rejected').reason.status, 409);
@@ -115,6 +120,18 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
     assert.equal(guest.table.floorName, 'Upstairs');
     assert.deepEqual(guest.menu, (await readAssistedMenu(db, runner, 'pilot', instant)).menu);
     assert.equal(guest.menu.revision, 1);
+    assert.equal(Object.hasOwn(guest.menu.items[0], 'stationId'), false);
+    const editor = await readMenuEditor(db, manager, 'pilot');
+    assert.deepEqual(editor.stations, [{ id: 'grill', name: 'Grill', type: 'kitchen' }]);
+    assert.equal(editor.items[0].stationId, 'grill');
+    const withoutGrill = { name: 'Test Bistro', timeZone: 'Australia/Sydney',
+      serviceHours: [{ day: 0, opensAt: '09:00', closesAt: '18:00' }],
+      floors: [{ id: 'u', name: 'Upstairs' }], tables: [{ id: 't12', floorId: 'u', label: 'Table 12' }],
+      stations: [{ id: 'bar', name: 'Bar', type: 'bar' }], feedbackRecipient: 'qa@example.test' };
+    await assert.rejects(saveVenueSettings(db, admin, 'pilot', withoutGrill, 0), {
+      status: 400, message: /Move published menu items/,
+    });
+    assert.equal((await readMenuEditor(db, manager, 'pilot')).items[0].stationId, 'grill');
     assert.deepEqual(guest.menu.items.map(item => item.id), ['one', 'two']);
     assert.ok(!JSON.stringify(guest).includes(venue.toHexString()));
 
@@ -123,6 +140,7 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
     assert.equal((await readGuestMenu(db, token, instant)).menu.items[0].priceCents, 1845);
     assert.equal((await publishMenu(db, manager, 'pilot', changed, 1)).revision, 2);
     assert.equal((await readGuestMenu(db, token, instant)).menu.items[0].priceCents, 1950);
+    assert.deepEqual((await saveVenueSettings(db, admin, 'pilot', withoutGrill, 0)).stations, withoutGrill.stations);
     const audits = await db.collection('auditEvents').find({ action: 'menu-published' }).sort({ 'safeChange.revision': 1 }).toArray();
     assert.equal(audits.length, 2);
     assert.equal(audits[1].roleAtAction, 'manager');
@@ -142,7 +160,7 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
       await assert.rejects(readVenueAudit(db, identity, 'pilot', { category: 'menu' }), { status: 403 });
     }
     assert.deepEqual((await readVenueAudit(db, outsider, 'other', { category: 'menu' })).events, []);
-    assert.deepEqual((await readVenueAudit(db, manager, 'pilot', { category: 'settings' })).events, []);
+    assert.equal((await readVenueAudit(db, manager, 'pilot', { category: 'settings' })).events.length, 1);
     assert.ok((await readVenueAudit(db, manager, 'pilot')).events.some(event => event.action === 'Menu published'));
 
     const nextToken = tokenFrom((await issueTableQr(db, admin, 'pilot', 't12', 1, origin)).url);
