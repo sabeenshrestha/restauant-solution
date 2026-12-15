@@ -1,5 +1,6 @@
 'use client';
 
+import { VenueNavigation } from '../venue-navigation';
 import Link from 'next/link';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
@@ -89,9 +90,9 @@ function ChoiceEditor({ groups, onChange }: { groups: ChoiceDraft[]; onChange: (
 }
 
 const aud = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
-type EditorProps = { venue: string; initial: MenuEditorData; venueName?: string; roleLabel?: string };
+type EditorProps = { venue: string; initial: MenuEditorData; venueName?: string; roleLabel?: string; feedbackQr?: boolean };
 
-export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'Staff' }: EditorProps) {
+export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'Staff', feedbackQr = false }: EditorProps) {
   const [published, setPublished] = useState(initial);
   const [categories, setCategories] = useState(draftCategories(initial));
   const [items, setItems] = useState(draftItems(initial));
@@ -107,7 +108,6 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   const [publish, publishing] = staffApi.usePublishMenuMutation();
   const [reload, reloading] = staffApi.useLazyMenuEditorQuery();
   const busy = publishing.isLoading || reloading.isFetching;
-  const management = `/staff/venues/${encodeURIComponent(venue)}/management`;
   const categoryNames = new Map(categories.map(category => [category.id, category.name]));
   const activeItem = items.find(item => item.id === selectedId) ?? items[0];
   const query = search.trim().toLowerCase();
@@ -218,22 +218,9 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   }
 
   const item = activeItem;
-  const links = [
-    ['Venue configuration', `${management}/settings`],
-    ['Service hours', `${management}/settings#service-hours`],
-    ['Floors & tables', `${management}/settings#floors-tables`],
-    ['Stations', `${management}/settings#stations`],
-    ['Feedback & alerts', `${management}/feedback`],
-    ['Back to management', management],
-  ];
   return <div className="s08-layout">
-    <aside className="s08-sidebar">
-      <div className="s08-role"><strong>{venueName}</strong><span>{roleLabel}</span></div>
-      <nav aria-label="Venue navigation">
-        {links.map(([label, href]) => <Link key={href} href={href} prefetch={false} onNavigate={beforeNavigate}>{label}</Link>)}
-        <span className="s08-current" aria-current="page">Publish menu</span>
-      </nav>
-    </aside>
+    <VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
+      current="menu" beforeNavigate={beforeNavigate} />
     <form className="menu-editor venue-settings s08-editor" onSubmit={submit}>
       <header className="s08-toolbar">
         <div>

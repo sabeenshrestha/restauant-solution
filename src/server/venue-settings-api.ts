@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { staffScope } from './staff-scope.mjs';
 import { staffDatabase } from './staff-db.mjs';
-import { VenueSettingsError, readVenueSettings, saveVenueSettings } from './venue-settings.mjs';
+import { VenueSettingsError, createVenue, readVenueSettings, saveVenueSettings } from './venue-settings.mjs';
 
 async function settingsBody(req: Request): Promise<unknown> {
   const reader = req.body?.getReader();
@@ -51,6 +51,11 @@ export async function venueSettingsRequest(req: Request, venue: string) {
       throw new VenueSettingsError(403, 'A same-origin request is required.');
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new VenueSettingsError(400, 'Send JSON venue settings.');
+    if (req.method === 'POST') {
+      const body = await settingsBody(req);
+      const created = await createVenue(await staffDatabase(), identity, venue, body, req.headers.get('idempotency-key'));
+      return Response.json(created, { status: 201, headers });
+    }
     const match = req.headers.get('if-match');
     if (!match || !/^"\d+"$/.test(match)) throw new VenueSettingsError(400, 'Send the quoted settings version in If-Match.');
     const version = Number(match.slice(1, -1));

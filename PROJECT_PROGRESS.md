@@ -175,3 +175,7 @@ The scaffold is infrastructure. Completed Phase 1 PRD features: **3 of 35**. Sta
 
 1. MEN-01 is Done for technical QA; pilot release remains separate.
 2. Carry the VEN-02 runner restrictions into refund and feedback endpoint acceptance tests.
+
+## Super Admin venue creation and navigation
+
+Super Admins can open Add venue from management and configure an independent venue using the S04 form. Ordering starts paused. The shared menu extends the S08 navigation to management pages. See [Stitch alignment](DOC/STITCH_ALIGNMENT.md) for remaining design gaps. The existing VEN-01 sign-off covers editing. On 15 December, [PR #53](https://github.com/sabeenshrestha/restauant-solution/pull/53) at `dbb223e435417e42744bde1953c2118b45937884` passed [Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49429284449). Chrome QA on the disposable production build verified one navigation menu across 11 management pages, the Add venue form at 390px, Super Admin creation, initial station and table, paused ordering, audit history, two-venue selection and Manager link and direct-route restrictions. Hosted Auth0 and Vercel QA remain separate.

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { cookies } from 'next/headers';
 import * as directory from '../../../src/server/staff-directory.mjs';
+import { POST as provision } from '../../../src/app/api/v1/venues/[venueId]/provision/route';
 import * as settings from '../../../src/server/venue-settings.mjs';
 import * as menu from '../../../src/server/menu.mjs';
 import * as qr from '../../../src/server/table-qr.mjs';
@@ -41,7 +42,7 @@ jest.mock('../../../src/server/staff-directory.mjs', () => ({
 }));
 jest.mock('../../../src/server/venue-settings.mjs', () => ({
   VenueSettingsError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
-  readVenueSettings: jest.fn(), saveVenueSettings: jest.fn(),
+  createVenue: jest.fn(), readVenueSettings: jest.fn(), saveVenueSettings: jest.fn(),
 }));
 jest.mock('../../../src/server/menu.mjs', () => ({
   MenuError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
@@ -101,7 +102,7 @@ afterEach(() => {
 });
 
 const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox, getAssignments, getTableQr];
-const writers = [[inviteStaff, 'POST'], [updateStaff, 'PATCH'], [changeSettings, 'PUT'], [publishMenu, 'PUT'],
+const writers = [[provision, 'POST'], [inviteStaff, 'POST'], [updateStaff, 'PATCH'], [changeSettings, 'PUT'], [publishMenu, 'PUT'],
   [issueTableQr, 'POST'], [restoreTableQr, 'PATCH'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST'], [sendPreviewNotification, 'POST'], [saveAssignment, 'PUT']];
 
 test.each([...reads.map(handler => [handler, 'GET']), ...writers])('%p denies unsigned requests', async (handler, verb) => {
@@ -324,4 +325,11 @@ test('guest cart review validates current table and service before returning a r
   });
   expect(await (await response(guestCartReview, request('POST', {}, body), 503)).text()).not.toContain('diagnostic');
   expect(menu.readGuestMenu).toHaveBeenCalledWith(db, 'test-table-code', expect.any(Date), true);
+});
+
+test('venue creation passes the source, authenticated identity and retry key', async () => {
+  settings.createVenue.mockResolvedValue({ id: 'new-venue' });
+  const result = await response(provision, request('POST', { 'Idempotency-Key': 'retry' }, '{"name":"New"}'), 201);
+  expect(settings.createVenue).toHaveBeenCalledWith(db, identity, 'bistro', { name: 'New' }, 'retry');
+  expect(await result.json()).toEqual({ id: 'new-venue' });
 });

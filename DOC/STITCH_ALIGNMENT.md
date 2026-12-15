@@ -5,11 +5,11 @@ This UI pass keeps the existing feature boundaries and permissions. It does not 
 
 | Stitch | Aligned in this pass | Still separate |
 | --- | --- | --- |
-| S01–S04 Staff sign-in, venue entry, directory and settings | Shared staff brand, surfaces, focus, responsive controls and workspace navigation cards | Exact desktop detail panes, invitation drawers and distinct tablet variants |
+| S01–S04 Staff sign-in, venue entry, directory and settings | Shared staff brand, surfaces, focus, responsive controls and shared management navigation | Exact desktop detail panes, invitation drawers and distinct tablet variants |
 | S05 QR cards | Separate print cards for freshly issued ordering and feedback PNGs, with existing replacement rules | Combined printable card library and role-design decision. Issuance still requires Super Admin |
 | S06 Pause/resume | Styled service states and confirmation before pausing | Checkout enforcement and active paid-order queue |
 | S07 Menu publication | Category filtering, timed availability, photo preview and the existing whole-menu publish workflow in the S08 workspace | Station/routing attributes, full draft guest preview and visual comparison of competing revisions |
-| S08 Item and modifiers editor | Venue navigation rail, searchable item catalogue with category filter, and one selected-item editor pane on desktop. Tablet retains list/detail panes, with venue navigation above; phones stack the panes. Required choices and optional extras remain editable. | Deals, component allocations, and sell-out toggles |
+| S08 Item and modifiers editor | Venue navigation rail, searchable item catalogue with category filter, and one selected-item editor pane on desktop. Narrow tablets stack the catalogue and detail alongside the navigation. Phones stack the panes below a scrollable menu. Required choices and optional extras remain editable. | Deals, component allocations, and sell-out toggles |
 | S10 Guest dish customisation | Mobile dish details, required radio choices, optional extras, inline guidance, quantity, note and running AUD total | Deal variant and live sold-out toggles |
 | S09 Guest menu | Phone-oriented venue/floor/table header, category jump links, dish cards and existing price, photo and dietary details | Sold-out states, table help, and live paused/closed checkout states |
 | S11 Guest cart | Table confirmation, menu/order navigation, item cards, quantity controls, local notes, AUD summary, and empty/offline/paused or closed treatments. The QR menu stays browsable when service is paused. | Deal data, verified checkout and payment, tax breakdown and order status remain separate. The payment button is deliberately disabled. |
@@ -20,3 +20,9 @@ This UI pass keeps the existing feature boundaries and permissions. It does not 
 | S33/S34 Feedback inbox and case detail | Metadata-only latest and attention lists; opening an authorised exact case reveals existing details. Search and retries retained | Assignment, follow-up and anonymised closure; this is not FB-04 sign-off |
 
 The design uses the Stitch palette and local system typography rather than depending on externally downloaded fonts. Protected Preview and Production are unchanged until this branch is integrated. For QA, use the disposable preview procedure in [QA_PREVIEW.md](QA_PREVIEW.md).
+
+## 15 December screen review
+
+Reviewed 183 Phase 1 variants across S01–S34 and three standalone sign-in variants. The prior S08 editor had a venue menu. Other management pages used back links or overview cards. The shared menu covers management, staff, settings, QR tools, ordering, menu publishing, assignments, audit and feedback. It uses role-specific destinations, a desktop/tablet sidebar and a horizontally scrollable phone menu. Guest ordering, guest feedback, sign-in and venue selection have separate navigation. S04 supplies the controls for Add venue, a new workflow without a dedicated Stitch screen.
+
+S13–S16 payment and help, S18 assisted ordering, S20 expediting, S23–S25 requests and recovery, and S27–S31 order actions still require their end-to-end workflows. The existing kitchen and runner pages are limited to stations and table assignment status. The management overview has no live queue yet. The editor, QR, directory and feedback differences above remain relevant.

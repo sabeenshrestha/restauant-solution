@@ -6,6 +6,7 @@ import { MAX_VENUE_TABLES } from './venue-settings.mjs';
 const accessRoles = ['manager', 'super_admin'];
 const labels = { manager: 'Manager', super_admin: 'Super Admin', cook: 'Cook', runner: 'Runner' };
 const actions = new Map([
+  ['venue-created', { category: 'settings', resource: 'venue', title: 'Venue created' }],
   ['venue-settings-updated', { category: 'settings', resource: 'venue', title: 'Venue settings updated' }],
   ['ordering-paused', { category: 'ordering', resource: 'venue', title: 'Ordering paused' }],
   ['ordering-resumed', { category: 'ordering', resource: 'venue', title: 'Ordering resumed' }],
@@ -174,7 +175,7 @@ function tableLocationChanges(details, safe, tableReference) {
 export function auditChanges(action, safe, tableReference = '') {
   const details = [];
   const before = safe?.before, after = safe?.after;
-  if (action === 'venue-settings-updated') {
+  if (action === 'venue-settings-updated' || action === 'venue-created') {
     venueNameChange(details, before?.name, after?.name);
     change(details, 'Time zone', timeZone(before?.timeZone), timeZone(after?.timeZone));
     change(details, 'Service hours', hours(before?.serviceHours), hours(after?.serviceHours));

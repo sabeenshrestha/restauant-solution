@@ -185,6 +185,7 @@ test('workspaces show only the destinations and management options appropriate t
   await expect(Workspace(ctx({ workspace:'management' }))).rejects.toThrow('not-found');
   readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, role:'super_admin' });
   const v = render(await Workspace(ctx({ workspace:'management' })));
+  expect(screen.getByRole('link',{name:'Add venue'})).toHaveAttribute('href','/staff/venues/bistro/management/add-venue');
   expect(screen.getByRole('link',{name:'Table ordering QR codes'})).toBeVisible();
   expect(screen.getByRole('link',{name:'Feedback QR code'})).toBeVisible();
   expect(screen.getByText('Hot line (kitchen)')).toBeVisible();
@@ -193,6 +194,10 @@ test('workspaces show only the destinations and management options appropriate t
   readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, role:'super_admin' });
   v.rerender(await Workspace(ctx({ workspace:'management' })));
   expect(screen.queryByRole('link',{name:'Feedback QR code'})).not.toBeInTheDocument();
+  readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, role:'manager' });
+  v.rerender(await Workspace(ctx({ workspace:'management' })));
+  expect(screen.queryByRole('link',{name:'Add venue'})).not.toBeInTheDocument();
+  expect(screen.getByRole('link',{name:'Staff directory'})).toBeVisible();
   readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, stations:[], role:'cook' });
   v.rerender(await Workspace(ctx({ workspace:'kitchen' })));
   expect(screen.getByText('No stations configured.')).toBeVisible();
