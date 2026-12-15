@@ -286,6 +286,7 @@ body:has(.staff-shell) {
   body:has(.rs-qr-card) .staff-card { width: auto; padding: 0; margin: 0; border: 0; }
   body:has(.rs-qr-card) .staff-card > :not(.qr-flow, .s08-layout),
   body:has(.rs-qr-card) .s08-sidebar,
+  body:has(.rs-qr-card) .rs-staff-header,
   body:has(.rs-qr-card) .management-content > :not(.qr-flow),
   .qr-flow:has(.rs-qr-card) > :not(.rs-qr-result, .rs-qr-card),
   .qr-flow .rs-qr-result > :not(.rs-qr-card),

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSelectedLayoutSegment } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { type ReactNode, useSyncExternalStore } from 'react';
 import { VenueLabel, type VenueIconName } from './venue-icon';
 
 type NavigationProps = {
@@ -14,9 +14,24 @@ type NavigationProps = {
   beforeNavigate?: (event: { preventDefault(): void }) => void;
 };
 
+function subscribeToHash(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  window.addEventListener('popstate', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+    window.removeEventListener('popstate', onChange);
+  };
+}
+
+const settingsSections = ['#service-hours', '#floors-tables', '#stations', '#feedback-settings'];
+const readHash = () => window.location.hash;
+const serverHash = () => '';
+
 export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, current, beforeNavigate }: NavigationProps) {
   const base = `/staff/venues/${encodeURIComponent(venue)}/management`;
   const admin = roleLabel === 'Super Admin';
+  const hash = useSyncExternalStore(subscribeToHash, readHash, serverHash);
+  const activeSection = settingsSections.includes(hash) ? `settings${hash}` : 'settings';
   const links: (readonly [string, string, VenueIconName])[] = [
     ['Venue configuration', 'settings', 'venue'],
     ['Service hours', 'settings#service-hours', 'hours'],
@@ -38,9 +53,19 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
   return <aside className="s08-sidebar">
     <div className="s08-role"><strong>{venueName}</strong><span>{roleLabel}</span></div>
     <nav aria-label="Venue navigation">
-      {links.map(([label, path, icon]) => current === path
-        ? <span key={path} className={path ? 's08-current' : 's08-current rs-workspace-more'} aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
-        : <Link key={path} href={path ? `${base}/${path}` : base} className={path ? undefined : 'rs-workspace-more'} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>)}
+      {links.map(([label, path, icon]) => {
+        if (current === 'settings' && (path === 'settings' || path.startsWith('settings#'))) {
+          const selected = path === activeSection;
+          // Native fragment links scroll and update browser history without remounting the editor.
+          return <a key={path} href={`${base}/${path === 'settings' ? 'settings#venue-identity' : path}`}
+            className={selected ? 's08-current' : undefined} aria-current={selected ? 'location' : undefined}>
+            <VenueLabel icon={icon}>{label}</VenueLabel>
+          </a>;
+        }
+        return current === path
+          ? <span key={path} className={path ? 's08-current' : 's08-current rs-workspace-more'} aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
+          : <Link key={path} href={path ? `${base}/${path}` : base} className={path ? undefined : 'rs-workspace-more'} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>;
+      })}
       <Link href="/staff/venues" prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon="access">Venue access</VenueLabel></Link>
     </nav>
   </aside>;

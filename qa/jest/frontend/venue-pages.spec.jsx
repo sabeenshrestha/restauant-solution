@@ -1,5 +1,5 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { cookies, headers } from 'next/headers';
 import { useSelectedLayoutSegment } from 'next/navigation';
 import { proxy } from '../../../src/proxy';
@@ -328,7 +328,7 @@ test.each([
     expect(child.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(child.querySelector('svg')).toHaveAttribute('focusable', 'false');
   }
-  expect(nav.querySelector('[aria-current=page] svg')).toHaveAttribute('data-venue-icon', 'venue');
+  expect(nav.querySelector('[aria-current=location] svg')).toHaveAttribute('data-venue-icon', 'venue');
   expect(within(nav).getByRole('link', { name: 'Floors & tables' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#floors-tables');
   expect(within(nav).getByRole('link', { name: 'Feedback & alerts' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#feedback-settings');
   expect(within(nav).queryByRole('link', { name: 'Add venue' }) !== null).toBe(roleLabel === 'Super Admin');
@@ -364,4 +364,26 @@ test('management pages use the same flat frame and Stitch configuration links', 
   expect(container.querySelector('.rs-workspace-sidebar')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Feedback & alerts' })).toBeVisible();
   expect(screen.getAllByRole('navigation')).toHaveLength(1);
+});
+
+test('settings navigation follows deep links and history across each section', () => {
+  window.history.replaceState(null, '', '/staff/venues/bistro/management/settings#stations');
+  try {
+    render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel="Manager" feedbackQr={false} current="settings" />);
+    const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
+    const selected = () => nav.querySelector('[aria-current="location"]');
+    expect(selected()).toHaveTextContent('Stations');
+    for (const [hash, label] of [['#floors-tables', 'Floors & tables'], ['#service-hours', 'Service hours'],
+      ['#feedback-settings', 'Feedback & alerts'], ['#venue-identity', 'Venue configuration']]) {
+      window.history.replaceState(null, '', hash);
+      fireEvent(window, new HashChangeEvent('hashchange'));
+      expect(selected()).toHaveTextContent(label);
+      expect(nav.querySelectorAll('[aria-current]')).toHaveLength(1);
+    }
+    window.history.replaceState(null, '', '#stations');
+    fireEvent(window, new PopStateEvent('popstate'));
+    expect(selected()).toHaveTextContent('Stations');
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
 });

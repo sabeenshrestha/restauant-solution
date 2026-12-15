@@ -1,6 +1,7 @@
 'use client';
 
 import { useStaffHeaderSave } from '../../../../staff-header-save';
+import { useMenuNavigationGuard } from '../../../../staff-navigation-guard';
 import { StaffWorkspaceFrame, VenueNavigation } from '../venue-navigation';
 import Link from 'next/link';
 import { VenueLabel } from '../venue-icon';
@@ -177,9 +178,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  function beforeNavigate(event: { preventDefault(): void }) {
-    if (busy || (dirty && !window.confirm('Leave without publishing your menu edits?'))) event.preventDefault();
-  }
+  const beforeNavigate = useMenuNavigationGuard(dirty, busy);
   function selectItem(id: string) {
     if (id === activeItem?.id) { itemHeading.current?.focus(); return; }
     shouldFocus.current = true;

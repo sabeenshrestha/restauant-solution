@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { StaffSaveContext, type HeaderSave } from './staff-header-save';
+import { type NavigationGuard, StaffNavigationGuardContext } from './staff-navigation-guard';
 type HeaderMenu = 'notifications' | 'help' | 'profile';
 type Venue = { id: string; name: string; workspace: string };
 
@@ -20,6 +21,8 @@ function Icon({ name }: { name: keyof typeof icons }) {
 export function StaffHeader({ profile, venues, children, signOutAction }: { profile: { name: string; hasPhoto: boolean; version: number };
   venues: Venue[]; children: ReactNode; signOutAction?: () => Promise<void> }) {
   const [save, registerSave] = useState<HeaderSave>();
+  const guard = useRef<NavigationGuard | undefined>(undefined);
+  const registerGuard = useCallback((value?: NavigationGuard) => { guard.current = value; }, []);
   const tools = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const [menu, setMenu] = useState<HeaderMenu>();
@@ -50,22 +53,26 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
     onClick: () => setMenu(current => current === id ? undefined : id),
   });
   const dismiss = () => setMenu(undefined);
+  const navigate = (event: { preventDefault(): void }) => {
+    if (!guard.current || guard.current(event)) dismiss();
+  };
   const manage = venues.filter(row => row.workspace === 'management');
   const initials = profile.name.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]?.toLocaleUpperCase()).join('') || 'RS';
-  return <StaffSaveContext.Provider value={registerSave}>
+  return <StaffNavigationGuardContext.Provider value={registerGuard}>
+    <StaffSaveContext.Provider value={registerSave}>
     <header className="rs-staff-header">
-      <Link className="rs-staff-home" href="/staff/venues"><span><Icon name="utensils" /></span>Restaurant Solution</Link>
+      <Link className="rs-staff-home" onNavigate={navigate} href="/staff/venues"><span><Icon name="utensils" /></span>Restaurant Solution</Link>
       <div className="rs-staff-tools" ref={tools}>
         <button {...toggle('notifications')} className="rs-staff-tool" aria-label="Notifications"><Icon name="bell" /></button>
         <div className="rs-staff-popover" id={`${panelId}-notifications`} hidden={menu !== 'notifications'}><strong>Notifications</strong>
           {manage.length ? <ul>{manage.map(row => <li key={row.id}>
-            <Link onClick={dismiss} href={`/staff/venues/${encodeURIComponent(row.id)}/management/feedback?view=attention`}>Feedback needing attention · {row.name}</Link>
+            <Link onNavigate={navigate} href={`/staff/venues/${encodeURIComponent(row.id)}/management/feedback?view=attention`}>Feedback needing attention · {row.name}</Link>
           </li>)}</ul> : <p>There is no personal notifications inbox yet. Check your venue workspace for service updates.</p>}
         </div>
         <button {...toggle('help')} className="rs-staff-tool" aria-label="Help"><Icon name="help" /></button>
         <div className="rs-staff-popover" id={`${panelId}-help`} hidden={menu !== 'help'}><strong>Need help?</strong>
           <p>Ask your venue manager for account, access or shift support.</p>
-          <Link onClick={dismiss} href="/staff/venues">Choose venue or workspace</Link>
+          <Link onNavigate={navigate} href="/staff/venues">Choose venue or workspace</Link>
         </div>
         {save && <button className="rs-header-save" type="submit" form={save.formId} disabled={save.disabled} onClick={dismiss}>{save.label}</button>}
         <button {...toggle('profile')} aria-label="Profile menu" className="rs-staff-tool rs-profile-avatar">
@@ -75,11 +82,12 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
             : <span aria-hidden="true">{initials}</span>}
         </button>
         <div className="rs-staff-popover" id={`${panelId}-profile`} hidden={menu !== 'profile'}><strong>{profile.name || 'Staff profile'}</strong>
-          <Link onClick={dismiss} href="/staff/profile">Edit profile</Link>
-          <form action={signOutAction}><button className="rs-staff-sign-out" type="submit">Sign out</button></form>
+          <Link onNavigate={navigate} href="/staff/profile">Edit profile</Link>
+          <form action={signOutAction} onSubmit={navigate}><button className="rs-staff-sign-out" type="submit">Sign out</button></form>
         </div>
       </div>
     </header>
     {children}
-  </StaffSaveContext.Provider>;
+    </StaffSaveContext.Provider>
+  </StaffNavigationGuardContext.Provider>;
 }
