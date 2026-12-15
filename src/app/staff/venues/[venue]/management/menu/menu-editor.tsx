@@ -1,5 +1,6 @@
 'use client';
 
+import { useStaffHeaderSave } from '../../../../staff-header-save';
 import { VenueNavigation } from '../venue-navigation';
 import Link from 'next/link';
 import { VenueLabel } from '../venue-icon';
@@ -293,11 +294,12 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
     }
   }
 
+  useStaffHeaderSave('menu-header-form', publishing.isLoading ? 'Publishing…' : 'Publish menu', busy || !dirty || conflict);
   const item = activeItem;
   return <div className="s08-layout">
     <VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
       current="menu" beforeNavigate={beforeNavigate} />
-    <form className="menu-editor venue-settings s08-editor" onSubmit={submit}>
+    <form id="menu-header-form" className="menu-editor venue-settings s08-editor" onSubmit={submit}>
       <header className="s08-toolbar">
         <div>
           <h2><VenueLabel icon="menu">Item, modifiers &amp; deal editor</VenueLabel></h2>
