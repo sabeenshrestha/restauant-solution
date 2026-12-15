@@ -1,3 +1,4 @@
+import { VenueLabel } from '../venue-icon';
 import { feedbackEnabled } from '../../../../../../server/feedback.mjs';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
@@ -18,7 +19,7 @@ export default async function MenuEditorPage({ params }: { params: Promise<{ ven
   if (!grant) notFound();
   return <div className="s08-workspace">
     <p className="rs-eyebrow">Menu &amp; deals · {grant.name}</p>
-    <h1>Publish menu</h1>
+    <h1><VenueLabel icon="menu">Publish menu</VenueLabel></h1>
     <MenuEditor feedbackQr={feedbackEnabled()} venue={venue} initial={initial}
       venueName={grant.name} roleLabel={grant.role === 'super_admin' ? 'Super Admin' : 'Manager'} />
   </div>;

@@ -2,6 +2,7 @@
 
 import { VenueNavigation } from '../venue-navigation';
 import Link from 'next/link';
+import { VenueLabel } from '../venue-icon';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
 import { staffApi } from '../../../../../../state/staff-api';
@@ -58,7 +59,7 @@ function MenuPhotoPreview({ value, name }: { value: string; name: string }) {
 function ChoiceEditor({ groups, onChange }: { groups: ChoiceDraft[]; onChange: (groups: ChoiceDraft[]) => void }) {
   const newOption = () => ({ id: crypto.randomUUID(), name: '', price: '0.00' });
   return <details className="menu-item-choices">
-    <summary>Dish choices &amp; extras{groups.length > 0 ? ` (${groups.length})` : ''}</summary>
+    <summary><VenueLabel icon="choices">Dish choices &amp; extras{groups.length > 0 ? ` (${groups.length})` : ''}</VenueLabel></summary>
     <p>Guests choose one required option and can add any optional extras. Option prices are added to the dish price.</p>
     {groups.map(group => {
       const update = (change: Partial<ChoiceDraft>) => onChange(groups.map(entry => entry.id === group.id ? { ...entry, ...change } : entry));
@@ -226,7 +227,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
     <form className="menu-editor venue-settings s08-editor" onSubmit={submit}>
       <header className="s08-toolbar">
         <div>
-          <h2>Item, modifiers &amp; deal editor</h2>
+          <h2><VenueLabel icon="menu">Item, modifiers &amp; deal editor</VenueLabel></h2>
           <p>{published.revision ? `Published revision ${published.revision}` : 'No menu published yet'} · {dirty ? 'Unpublished edits' : 'No unpublished edits'}</p>
         </div>
         <div className="menu-editor-actions">
@@ -246,7 +247,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
       </div>}
       <div className="s08-panes">
         <section className="s08-catalogue" aria-labelledby="s08-catalogue-title">
-          <h3 id="s08-catalogue-title" ref={catalogueHeading} tabIndex={-1}>Menu items</h3>
+          <h3 id="s08-catalogue-title" ref={catalogueHeading} tabIndex={-1}><VenueLabel icon="menu">Menu items</VenueLabel></h3>
           <label>Search items
             <input type="search" placeholder="Search items or categories" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
@@ -274,7 +275,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
           {item ? <section className="s08-detail-card" aria-labelledby="s08-item-title">
             <h3 id="s08-item-title" ref={itemHeading} tabIndex={-1}>{item.name || 'New item'}</h3>
             <fieldset key={item.id} disabled={busy}>
-              <legend>Item details</legend>
+              <legend><VenueLabel icon="menu">Item details</VenueLabel></legend>
               <MenuPhotoPreview value={item.photoUrl} name={item.name} />
               <div className="venue-settings-row">
                 <label>Category <select value={item.categoryId} onChange={event => changeItem(item.id, { categoryId: event.target.value })}>
@@ -302,7 +303,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
             </fieldset>
           </section> : <section className="s08-detail-card"><h3>No item selected</h3><p>Use New item to start editing.</p></section>}
           <details ref={categoryEditor} className="s08-detail-card s08-categories">
-            <summary>Categories &amp; timed availability</summary>
+            <summary><VenueLabel icon="hours">Categories &amp; timed availability</VenueLabel></summary>
             <p>Availability times use {published.timeZone}.</p>
             {categories.map((category, i) => <fieldset key={category.id} disabled={busy}>
               <legend>{category.name || `Category ${i + 1}`}</legend>

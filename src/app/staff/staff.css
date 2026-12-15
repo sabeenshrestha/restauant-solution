@@ -304,3 +304,10 @@ body:has(.staff-shell) {
   .s08-layout:has(.s03-directory, .s04-workspace) > .s08-sidebar { position: static; max-height: none; }
   .s08-layout:has(.s03-directory, .s04-workspace) > .s08-sidebar nav { display: flex; }
 }
+
+/* Venue glyphs are decorative and retain the same label and focus target. */
+.venue-label { display: inline-flex; align-items: center; gap: .55em; min-width: 0; }
+.venue-label > span { min-width: 0; overflow-wrap: anywhere; }
+.venue-icon { display: block; flex: 0 0 auto; color: var(--rs-teal); width: 1.15em; height: 1.15em; }
+.staff-card :is(h1, h2, h3) .venue-icon { width: .92em; height: .92em; }
+.staff-card .s08-current .venue-icon { color: var(--rs-teal-dark); }

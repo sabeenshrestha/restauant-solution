@@ -1,3 +1,4 @@
+import { VenueLabel } from '../management/venue-icon';
 import { VenueNavigation } from '../management/venue-navigation';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -24,11 +25,11 @@ export default async function Workspace({
   if (!authorised) notFound();
   const content = (
     <div className="staff-workspace">
-      <h1>{workspaceLabels[workspace]}</h1>
+      <h1>{workspace === 'management' ? <VenueLabel icon="overview">{workspaceLabels[workspace]}</VenueLabel> : workspaceLabels[workspace]}</h1>
       <p>{authorised.name}</p>
       {workspace !== 'runner' && (
         <section aria-label="Preparation stations">
-          <h2>Preparation stations</h2>
+          <h2><VenueLabel icon="stations">Preparation stations</VenueLabel></h2>
           {authorised.stations.length ? <ul>{authorised.stations.map(row =>
             <li key={row.id}>{row.name} ({row.type})</li>)}</ul> : <p>No stations configured.</p>}
         </section>
@@ -39,7 +40,7 @@ export default async function Workspace({
       )}
       {workspace === 'management' && (
         <section aria-label="Table destinations">
-          <h2>Table destinations</h2>
+          <h2><VenueLabel icon="tables">Table destinations</VenueLabel></h2>
           {authorised.floors.length ? <ul>{authorised.floors.map(floor =>
             <li key={floor.id}><strong>{floor.name}</strong>: {authorised.tables
               .filter(row => row.floorId === floor.id).map(row => row.label).join(', ') || 'No tables'}</li>)}</ul>

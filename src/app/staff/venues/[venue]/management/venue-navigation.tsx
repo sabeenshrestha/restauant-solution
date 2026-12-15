@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSelectedLayoutSegment } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { VenueLabel, type VenueIconName } from './venue-icon';
 
 type NavigationProps = {
   venue: string;
@@ -16,29 +17,29 @@ type NavigationProps = {
 export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, current, beforeNavigate }: NavigationProps) {
   const base = `/staff/venues/${encodeURIComponent(venue)}/management`;
   const admin = roleLabel === 'Super Admin';
-  const links = [
-    ['Overview', ''],
-    ...(admin ? [['Add venue', 'add-venue']] : []),
-    ['Venue configuration', 'settings'],
-    ['Service hours', 'settings#service-hours'],
-    ['Floors & tables', 'settings#floors-tables'],
-    ['Stations', 'settings#stations'],
-    ['Staff directory', 'staff'],
-    ['Table assignments', 'table-assignments'],
-    ['Ordering controls', 'ordering'],
-    ['Publish menu', 'menu'],
-    ...(admin ? [['Table ordering QR codes', 'table-qr']] : []),
-    ...(admin && feedbackQr ? [['Feedback QR code', 'feedback-qr']] : []),
-    ['Feedback inbox', 'feedback'],
-    ['Audit history', 'audit'],
+  const links: (readonly [string, string, VenueIconName])[] = [
+    ['Overview', '', 'overview'],
+    ...(admin ? [['Add venue', 'add-venue', 'addVenue'] as const] : []),
+    ['Venue configuration', 'settings', 'venue'],
+    ['Service hours', 'settings#service-hours', 'hours'],
+    ['Floors & tables', 'settings#floors-tables', 'tables'],
+    ['Stations', 'settings#stations', 'stations'],
+    ['Staff directory', 'staff', 'staff'],
+    ['Table assignments', 'table-assignments', 'assignments'],
+    ['Ordering controls', 'ordering', 'ordering'],
+    ['Publish menu', 'menu', 'menu'],
+    ...(admin ? [['Table ordering QR codes', 'table-qr', 'qr'] as const] : []),
+    ...(admin && feedbackQr ? [['Feedback QR code', 'feedback-qr', 'feedbackQr'] as const] : []),
+    ['Feedback inbox', 'feedback', 'feedback'],
+    ['Audit history', 'audit', 'audit'],
   ];
   return <aside className="s08-sidebar">
     <div className="s08-role"><strong>{venueName}</strong><span>{roleLabel}</span></div>
     <nav aria-label="Venue navigation">
-      {links.map(([label, path]) => current === path
-        ? <span key={path} className="s08-current" aria-current="page">{label}</span>
-        : <Link key={path} href={path ? `${base}/${path}` : base} prefetch={false} onNavigate={beforeNavigate}>{label}</Link>)}
-      <Link href="/staff/venues" prefetch={false} onNavigate={beforeNavigate}>Venue access</Link>
+      {links.map(([label, path, icon]) => current === path
+        ? <span key={path} className="s08-current" aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
+        : <Link key={path} href={path ? `${base}/${path}` : base} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>)}
+      <Link href="/staff/venues" prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon="access">Venue access</VenueLabel></Link>
     </nav>
   </aside>;
 }

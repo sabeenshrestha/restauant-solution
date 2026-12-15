@@ -1,7 +1,7 @@
 # Phase 1 Stitch alignment
 
 Reference: [Restaurant Solution — Phase 1 screen review](https://stitch.withgoogle.com/projects/8063786424285650992).
-This UI pass keeps the existing feature boundaries and permissions. It does not turn a mockup into a claim that its workflow is implemented.
+The venue navigation and management section titles share local SVG icons, with visible text labels retained. This UI pass keeps the existing feature boundaries and permissions. It does not turn a mockup into a claim that its workflow is implemented.
 
 | Stitch | Aligned in this pass | Still separate |
 | --- | --- | --- |

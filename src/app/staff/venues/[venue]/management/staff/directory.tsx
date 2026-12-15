@@ -1,5 +1,6 @@
 'use client';
 
+import { VenueLabel } from '../venue-icon';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { staffApi, type Candidate, type Member, type Review } from '../../../../../../state/staff-api';
 
@@ -33,7 +34,7 @@ function StaffDrawer({ title, busy, onDismiss, children }: {
   return <dialog ref={drawer} className="s03-drawer" aria-labelledby="s03-drawer-title"
     onCancel={event => { event.preventDefault(); if (!busy) onDismiss(); }}>
     <header>
-      <div><p className="rs-eyebrow">Staff access</p><h2 id="s03-drawer-title">{title}</h2></div>
+      <div><p className="rs-eyebrow">Staff access</p><h2 id="s03-drawer-title"><VenueLabel icon="staff">{title}</VenueLabel></h2></div>
       <button className="s03-secondary" type="button" disabled={busy} onClick={onDismiss}>Close</button>
     </header>
     {children}
@@ -201,7 +202,7 @@ export default function Directory({
     {!modal && message.startsWith('Invitation saved') && <a href="/staff">Staff sign-in link</a>}
     <div className="s03-panes">
       <section className="s03-pane" aria-labelledby="s03-list-title">
-        <h2 id="s03-list-title">People</h2>
+        <h2 id="s03-list-title"><VenueLabel icon="staff">People</VenueLabel></h2>
         <label>Search staff <input type="search" value={search} onChange={event => changeSearch(event.target.value)}
           placeholder="Name, role or status" /></label>
         <p className="s03-count" aria-live="polite">{matching.length} {matching.length === 1 ? 'person' : 'people'}</p>
@@ -218,7 +219,7 @@ export default function Directory({
       </section>
       <section className="s03-pane" aria-labelledby="s03-person-title">
         <p className="rs-eyebrow">Venue access</p>
-        <h2 id="s03-person-title" ref={details} tabIndex={-1}>{member?.displayLabel ?? 'Staff details'}</h2>
+        <h2 id="s03-person-title" ref={details} tabIndex={-1}><VenueLabel icon="person">{member?.displayLabel ?? 'Staff details'}</VenueLabel></h2>
         {member ? <div key={member.staffId}>
           <dl className="s03-member-meta"><div><dt>Role</dt><dd>{member.role}</dd></div>
             <div><dt>Status</dt><dd>{memberState(member)}</dd></div></dl>

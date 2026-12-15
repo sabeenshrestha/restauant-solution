@@ -1,3 +1,4 @@
+import { VenueLabel } from '../venue-icon';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
@@ -13,7 +14,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ venue
   return (
     <>
       <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>Back to management</Link>
-      <h1>Venue settings</h1>
+      <h1><VenueLabel icon="venue">Venue settings</VenueLabel></h1>
       <VenueSettingsEditor venue={venue} editable={grant.role === 'super_admin'} />
     </>
   );

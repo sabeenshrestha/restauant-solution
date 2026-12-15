@@ -1,3 +1,4 @@
+import { VenueLabel } from '../venue-icon';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
@@ -15,7 +16,7 @@ export default async function FeedbackQrPage({ params }: { params: Promise<{ ven
   });
   return <>
     <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>Back to management</Link>
-    <h1>Feedback QR code</h1>
+    <h1><VenueLabel icon="feedbackQr">Feedback QR code</VenueLabel></h1>
     <p>{qr.name}</p>
     <p>This code is for feedback, not table orders. Use synthetic feedback in the test venue until the feedback inbox and email notifications are ready.</p>
     <FeedbackQrPanel venue={venue} venueName={qr.name} initialVersion={qr.version} />

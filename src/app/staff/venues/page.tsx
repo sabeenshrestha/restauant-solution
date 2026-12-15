@@ -1,5 +1,6 @@
 import { acceptInvitations } from '../../../server/staff-directory.mjs';
 import Link from 'next/link';
+import { VenueLabel } from './[venue]/management/venue-icon';
 import { redirect } from 'next/navigation';
 import { availableVenues } from '../../../server/staff-access.mjs';
 import { staffDatabase } from '../../../server/staff-db.mjs';
@@ -25,7 +26,7 @@ export default async function Venues({ searchParams }: {
   return (
     <section className="s02-entry" aria-labelledby="venue-entry-title">
       <p className="rs-eyebrow">Staff access</p>
-      <h1 id="venue-entry-title">{venues.length ? 'Choose your venue' : 'No active venue access'}</h1>
+      <h1 id="venue-entry-title"><VenueLabel icon="access">{venues.length ? 'Choose your venue' : 'No active venue access'}</VenueLabel></h1>
       {target && <p role="alert">This staff account can’t open that feedback case.</p>}
       {venues.length ? (
         <>

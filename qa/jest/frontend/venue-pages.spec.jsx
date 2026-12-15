@@ -1,5 +1,5 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { cookies, headers } from 'next/headers';
 import { proxy } from '../../../src/proxy';
 import { readIdentity, beginLogin, finishLogin, rotateStaffRevision } from '../../../src/server/staff-session.mjs';
@@ -13,6 +13,7 @@ import { acceptInvitations } from '../../../src/server/staff-directory.mjs';
 import { requireIdentity } from '../../../src/app/staff/access';
 import { signIn, signOut } from '../../../src/app/staff/actions';
 import { GET as finish } from '../../../src/app/staff/auth/callback/route';
+import { VenueNavigation } from '../../../src/app/staff/venues/[venue]/management/venue-navigation';
 import StaffSignIn from '../../../src/app/staff/page';
 import StaffLayout from '../../../src/app/staff/layout';
 import RootLayout from '../../../src/app/layout';
@@ -223,7 +224,9 @@ test.each([
   query.mockResolvedValueOnce(data);
   if (page === MenuPage) workspaceVenue.mockResolvedValueOnce({ name: 'Bistro', role: 'manager' });
   render(await page(ctx()));
-  expect(screen.getByRole('heading',{name:title})).toBeVisible();
+  const heading = screen.getByRole('heading',{name:title});
+  expect(heading).toBeVisible();
+  if (page !== AssistedMenu) expect(heading.querySelector('svg[data-venue-icon]')).toHaveAttribute('aria-hidden', 'true');
   expect(query).toHaveBeenLastCalledWith({}, identity, 'bistro');
 });
 
@@ -290,4 +293,27 @@ test('the assignment editor only renders for venue managers with management acce
   expect(screen.getByRole('heading',{name:'Table assignments'})).toBeVisible();
   expect(screen.getByText('Bistro')).toBeVisible();
   expect(screen.getByRole('link',{name:'Back to management'})).toHaveAttribute('href','/staff/venues/bistro/management');
+});
+
+
+test.each([
+  ['Manager', true, 12],
+  ['Super Admin', false, 14],
+  ['Super Admin', true, 15],
+])('venue navigation renders one SVG per label for %s with feedback QR %s', (roleLabel, feedbackQr, count) => {
+  render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel={roleLabel} feedbackQr={feedbackQr} current="settings" />);
+  const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
+  const icons = [...nav.querySelectorAll('svg[data-venue-icon]')];
+  expect(nav.children).toHaveLength(count);
+  expect(icons).toHaveLength(count);
+  expect(new Set(icons.map(icon => icon.getAttribute('data-venue-icon'))).size).toBe(count);
+  for (const child of nav.children) {
+    expect(child.querySelectorAll('svg')).toHaveLength(1);
+    expect(child.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(child.querySelector('svg')).toHaveAttribute('focusable', 'false');
+  }
+  expect(nav.querySelector('[aria-current=page] svg')).toHaveAttribute('data-venue-icon', 'venue');
+  expect(within(nav).getByRole('link', { name: 'Floors & tables' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#floors-tables');
+  expect(within(nav).queryByRole('link', { name: 'Add venue' }) !== null).toBe(roleLabel === 'Super Admin');
+  expect(within(nav).queryByRole('link', { name: 'Feedback QR code' }) !== null).toBe(roleLabel === 'Super Admin' && feedbackQr);
 });
