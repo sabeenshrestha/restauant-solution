@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 import { readRunnerAssignments, RunnerAssignmentError } from '../../../../../../server/runner-assignments.mjs';
-import { RunnerAssignmentPanel } from '../../runner-assignment-panel';
+import { RunnerHandoverPanel } from '../../runner-assignment-panel';
 
 export default async function TableAssignmentsPage({ params }: { params: Promise<{ venue: string }> }) {
   const { venue } = await params;
@@ -18,6 +18,6 @@ export default async function TableAssignmentsPage({ params }: { params: Promise
     <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>Back to management</Link>
     <h1><VenueLabel icon="assignments">Table assignments</VenueLabel></h1>
     <p>{initial.venueName}</p>
-    <RunnerAssignmentPanel venue={venue} manage />
+    <RunnerHandoverPanel venue={venue} />
   </>;
 }

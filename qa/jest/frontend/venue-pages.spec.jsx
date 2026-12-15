@@ -70,7 +70,8 @@ jest.mock('../../../src/server/venue-audit.mjs', () => ({
   assertVenueAuditAccess: jest.fn(), VenueAuditError: class extends Error { constructor(status) { super(); this.status = status; } },
 }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/audit/venue-audit-panel', () => ({ VenueAuditPanel: () => null }));
-jest.mock('../../../src/app/staff/venues/[venue]/runner-assignment-panel', () => ({ RunnerAssignmentPanel: () => <p>Runner assignments</p> }));
+jest.mock('../../../src/app/staff/venues/[venue]/service-board', () => ({ ServiceBoard: () => <p>Paid service board</p> }));
+jest.mock('../../../src/app/staff/venues/[venue]/runner-assignment-panel', () => ({ RunnerAssignmentPanel: () => <p>Runner assignments</p>, RunnerHandoverPanel: () => <p>Runner assignments</p> }));
 jest.mock('../../../src/server/runner-assignments.mjs', () => ({
   readRunnerAssignments: jest.fn(),
   RunnerAssignmentError: class extends Error { constructor(status) { super(); this.status = status; } },

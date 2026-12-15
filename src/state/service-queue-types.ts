@@ -1,0 +1,15 @@
+export type ServiceStage = 'awaitingDispatch' | 'sent' | 'preparing' | 'ready' | 'served' | 'cancelled';
+export type ServiceRow = {
+  ticketId: string; version: number; orderId: string; reference: string;
+  destination: { id: string; floor: string; label: string; assignmentVersion: number } | null;
+  stationId: string; station: string; stationAvailable: boolean; name: string; modifiers: string[]; note: string;
+  quantities: Record<ServiceStage, number>; purchasedQty: number; paidAt: string; acknowledged: boolean; overdue: boolean;
+  assignment?: 'unassigned' | 'assigned' | 'mine';
+};
+export type ServiceQueue = {
+  role: 'cook' | 'runner' | 'manager' | 'super_admin';
+  asOf: string; truncated: boolean; stations: { id: string; name: string }[]; rows: ServiceRow[];
+};
+export type ServiceAction = {
+  actionId: string; ticketId: string; expectedVersion: number; quantity: number;
+} & ({ kind: 'acknowledge' | 'start' | 'ready' } | { kind: 'serve'; tableId: string; assignmentVersion: number });

@@ -72,7 +72,7 @@ For each feature push, include the affected ID and update its row and the matchi
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
 | KIT-01 | Route paid items | Each preparable item has a station before sale. A paid burger-and-drink deal produces the correct grill and bar work, with quantities, modifiers, notes, table, reference and waiting time. | Planned | — |
-| KIT-02 | Progress by dish quantity | The cook acknowledges receipt, starts preparation and marks quantities ready independently. One of three identical mains can become ready while two continue cooking. Station acknowledgement is visible before preparation starts. | Planned | — |
+| KIT-02 | Progress by dish quantity | The cook acknowledges receipt, starts preparation and marks quantities ready independently. One of three identical mains can become ready while two continue cooking. Station acknowledgement is visible before preparation starts. | In progress | S19 online board; paid-dispatch acceptance remains. |
 | KIT-03 | Expedite a whole order | The expediter can locate one order and see progress across all its stations. The bar can release a drink while the kitchen prepares the main. | Planned | — |
 | KIT-04 | Record offline work | A disconnected cook or runner sees Offline, the last sync time and cached open tickets. A progress action on an existing ticket shows Waiting to sync and survives closing and reopening the app. Payments and refunds require connectivity. | Planned | — |
 | KIT-05 | Reconnect and reconcile | Reconnection restores outstanding tickets and submits pending actions automatically. Repeated sync counts an action once. If an offline delivery conflicts with a cancellation, preserve both reported actions for manager reconciliation and prevent double-counting. Staff can coordinate manually during a prolonged outage. | Planned | — |
@@ -82,7 +82,7 @@ For each feature push, include the affected ID and update its row and the matchi
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
 | RUN-01 | Assign or hand over a table | Any signed-in runner can serve an unassigned table. For an assigned table the designated runner records food delivery. A manager can reassign it during a break. The incoming runner sees outstanding dishes. | In progress | — |
-| RUN-02 | Deliver partial quantities | The runner sees the ready quantity, outstanding items and destination. Serving two ready mains reduces the outstanding count by two. A third main still cooking remains visible. | Planned | — |
+| RUN-02 | Deliver partial quantities | The runner sees the ready quantity, outstanding items and destination. Serving two ready mains reduces the outstanding count by two. A third main still cooking remains visible. | In progress | S21 online delivery; paid-dispatch acceptance remains. |
 | RUN-03 | Simultaneous actions | If a runner serves the last ready dish while a manager cancels it online, accept the first valid action and show the resulting state to the other person. Each quantity has one current stage. | Planned | — |
 | RUN-04 | Request and claim help | A guest can request water, clearing or help before ordering or after payment. The floor team sees table and request time. One staff member claims and completes the request, and open requests stay visible to the manager. Any staff member can fulfil water requests, including at an assigned table. | Planned | — |
 

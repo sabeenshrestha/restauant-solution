@@ -15,7 +15,9 @@ Updated 15 December 2026. The planning baseline is main at eb66486. That revisio
 | FB-02 · Save case and notify | Done | Hosted Preview QR scan, saved case, real Resend inbox delivery and exact protected case link passed on 14 December 2026. | Technical sign-off only. Public feedback remains off pending FB-04; no pilot release. |
 | VEN-05 · Audit sensitive actions | In progress | Venue settings, staff access, feedback QR events and menu price changes are visible in a scoped read-only history. | Add and verify cancellation and refund history when those workflows ship. |
 | VEN-06 · Pause and resume orders | In progress | Venue-scoped Manager and Super Admin control and local service-hours evaluation are implemented; no writes to existing paid work. | Connect both checkout paths and confirm paid receipt and service during a pause. |
-| RUN-01 · Assign or hand over a table | In progress | Managers assign, reassign or clear tables. Runner views show current ownership. | Verify outstanding dishes and enforce assignment on the live delivery write. |
+| RUN-01 · Assign or hand over a table | In progress | S22 shows outstanding work before confirmation. S21 checks the effective assignment, its revision and the current order destination before accepting delivery. | Pilot QA after paid dispatch is wired. |
+| KIT-02 · Progress by dish quantity | In progress | S19 online paid station board supports acknowledgement, partial starting and partial ready quantities. S26 shows stage counts and overdue acknowledgement. | Payment-triggered dispatch, heartbeat and offline action replay remain separate. |
+| RUN-02 · Deliver partial quantities | In progress | S21 serves a partial ready quantity while preparing work stays visible. | Pilot QA after paid dispatch is wired; cancellation writes are separate. |
 
 ## Runner assignment verification
 

@@ -1,0 +1,197 @@
+import { createHash } from 'node:crypto';
+import { ObjectId } from 'mongodb';
+import { activeVenue, staffVenueAccess } from './staff-access.mjs';
+import { runnerCanDeliver } from './runner-assignments.mjs';
+
+const stages = ['awaitingDispatch', 'sent', 'preparing', 'ready', 'served', 'cancelled'];
+const outstanding = stages.slice(0, 4);
+const actions = { acknowledge: null, start: ['sent', 'preparing'], ready: ['preparing', 'ready'], serve: ['ready', 'served'] };
+const id = /^[0-9a-f]{24}$/;
+const actionId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
+const qty = value => revision(value) && value <= 9999;
+const hex = value => value?.toHexString?.();
+const same = (left, right) => Boolean(hex(left) && hex(left) === hex(right));
+const validDate = value => value instanceof Date && Number.isFinite(value.getTime());
+const paid = { paymentState: 'paid', paidAt: { $type: 'date' } };
+const cap = 240;
+const run = (db, fn) => db.client.withSession(session =>
+  session.withTransaction(() => fn(session), { readConcern: { level: 'snapshot' } }));
+
+export class ServiceQueueError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const denied = () => new ServiceQueueError(403, 'You do not have access to this service action or queue.');
+const stale = () => new ServiceQueueError(409, 'This ticket or its destination changed. Refresh before trying again.');
+
+function balances(ticket) {
+  const result = Object.fromEntries(stages.map(stage => [stage, ticket.stages?.[stage] ?? 0]));
+  return stages.every(stage => qty(result[stage])) && qty(ticket.purchasedQty) && ticket.purchasedQty > 0 &&
+    stages.reduce((sum, stage) => sum + result[stage], 0) === ticket.purchasedQty ? result : null;
+}
+
+async function grant(db, identity, publicId, session) {
+  const venue = await db.collection('venues').findOne({ publicId, active: activeVenue },
+    { session, projection: { floors: 1, stations: 1 } });
+  const access = venue && await staffVenueAccess(db, identity, venue._id, session);
+  if (!access) throw denied();
+  // Pending and unclaimed staff cannot view service details or mutate tickets.
+  const member = await db.collection('memberships').findOne({
+    venueId: venue._id, staffId: access.staffId, role: access.role, active: true,
+    pending: { $ne: true }, unclaimed: { $ne: true },
+  }, { session, projection: { _id: 1 } });
+  if (!member) throw denied();
+  return { venue, access, member };
+}
+
+async function runnerForTable(db, table, session) {
+  if (!hex(table?.assignedRunnerMembershipId) || !hex(table?.assignedRunnerId)) return null;
+  const member = await db.collection('memberships').findOne({
+    _id: table.assignedRunnerMembershipId, venueId: table.venueId, staffId: table.assignedRunnerId,
+    active: true, role: 'runner', pending: { $ne: true }, unclaimed: { $ne: true },
+  }, { session, projection: { staffId: 1, version: 1 } });
+  return member && (member.version ?? 0) === table.assignedRunnerMembershipVersion ? member.staffId : null;
+}
+
+function describeTicket(ticket, row, venue, access, assigned, now) {
+  const quantities = balances(ticket);
+  const station = venue.stations?.find(x => x.id === ticket.stationId);
+  const line = Array.isArray(row.lines) && row.lines.find(x => x.id === ticket.lineId);
+  const component = Array.isArray(line?.components) && line.components.find(x => x.id === ticket.componentId);
+  const floor = venue.floors?.find(x => x.id === row.table?.floorId);
+  const hasDestination = Boolean(row.table && floor && row.table.active !== false);
+  if (!quantities || !revision(ticket.version) || !hex(ticket._id) || !validDate(row.paidAt)) return null;
+  const runner = access.role === 'runner';
+  return {
+    ticketId: hex(ticket._id), version: ticket.version,
+    orderId: typeof row.publicId === 'string' ? row.publicId : hex(row._id),
+    reference: typeof row.reference === 'string' && row.reference ? row.reference : 'Paid order',
+    destination: hasDestination ? { id: row.table.publicId ?? hex(row.table._id), floor: floor.name, label: row.table.label,
+      assignmentVersion: row.table.assignmentVersion ?? 0 } : null,
+    stationId: ticket.stationId, station: station?.name ?? 'Station unavailable',
+    stationAvailable: Boolean(station),
+    name: component?.name ?? line?.name ?? 'Paid dish',
+    // Do not expose order notes or modifiers to a runner from other stages.
+    modifiers: runner ? [] : (Array.isArray(line?.modifiers) ? line.modifiers.map(x =>
+      typeof x === 'string' ? x : x?.label).filter(x => typeof x === 'string').slice(0, 20) : []),
+    note: !runner && typeof line?.note === 'string' ? line.note.slice(0, 160) : '',
+    quantities, purchasedQty: ticket.purchasedQty, paidAt: row.paidAt.toISOString(),
+    acknowledged: validDate(ticket.acknowledgedAt),
+    overdue: !validDate(ticket.acknowledgedAt) && quantities.sent > 0 && now - row.paidAt >= 120000,
+    ...(runner && { assignment: !assigned ? 'unassigned' : same(assigned, access.staffId) ? 'mine' : 'assigned' }),
+  };
+}
+
+export async function readServiceQueue(db, identity, publicId, now = new Date()) {
+  return run(db, async session => {
+    const { venue, access } = await grant(db, identity, publicId, session);
+    const role = access.role;
+    const selectedStages = role === 'cook' ? ['sent', 'preparing', 'ready', 'cancelled'] : outstanding;
+    const rows = await db.collection('tickets').aggregate([
+      { $match: { venueId: venue._id, $or: selectedStages.map(stage => ({ [`stages.${stage}`]: { $gt: 0 } })) } },
+      { $lookup: { from: 'orders', localField: 'orderId', foreignField: '_id', as: 'order',
+        pipeline: [{ $match: { venueId: venue._id, ...paid } },
+          { $project: { publicId: 1, reference: 1, tableId: 1, paidAt: 1, lines: 1 } }] } },
+      { $unwind: '$order' },
+      ...(role === 'cook' ? [
+        { $set: { working: { $or: [{ $gt: ['$stages.sent', 0] }, { $gt: ['$stages.preparing', 0] }] } } },
+        { $match: { $or: [{ working: true }, { 'order.paidAt': { $gte: new Date(now.getTime() - 43200000) } }] } },
+        { $sort: { working: -1, 'order.paidAt': 1, _id: 1 } },
+      ] : [{ $sort: { 'order.paidAt': 1, _id: 1 } }]),
+      { $limit: cap + 1 },
+      { $lookup: { from: 'diningTables', localField: 'order.tableId', foreignField: '_id', as: 'table',
+        pipeline: [{ $match: { venueId: venue._id } }, { $project: { venueId: 1, publicId: 1, floorId: 1, label: 1, active: 1, assignmentVersion: 1,
+          assignedRunnerId: 1, assignedRunnerMembershipId: 1, assignedRunnerMembershipVersion: 1 } }] } },
+      { $set: { 'order.table': { $first: '$table' } } },
+    ], { session }).toArray();
+    const owners = new Map();
+    const result = [];
+    for (const ticket of rows.slice(0, cap)) {
+      const table = ticket.order.table;
+      const key = hex(table?._id);
+      if (role === 'runner' && key && !owners.has(key)) owners.set(key, await runnerForTable(db, table, session));
+      const row = describeTicket(ticket, ticket.order, venue, access, owners.get(key), now);
+      if (row) result.push(row);
+    }
+    return { role, asOf: now.toISOString(), truncated: rows.length > cap,
+      stations: (venue.stations ?? []).map(({ id, name }) => ({ id, name })), rows: result };
+  });
+}
+
+export function parseServiceAction(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) ||
+      !Object.hasOwn(actions, input.kind) || typeof input.actionId !== 'string' || !actionId.test(input.actionId) ||
+      typeof input.ticketId !== 'string' || !id.test(input.ticketId) || !revision(input.expectedVersion) ||
+      !qty(input.quantity) || (input.kind === 'acknowledge' ? input.quantity !== 0 : input.quantity < 1) ||
+      Object.keys(input).length !== (input.kind === 'serve' ? 7 : 5) ||
+      (input.kind === 'serve' && (typeof input.tableId !== 'string' || input.tableId.length < 1 ||
+        input.tableId.length > 150 || !revision(input.assignmentVersion)))) {
+    throw new ServiceQueueError(400, 'Choose a valid ticket action and quantity.');
+  }
+  const { kind, ticketId, expectedVersion, quantity } = input;
+  return { actionId: input.actionId.toLowerCase(), kind, ticketId, expectedVersion, quantity,
+    ...(kind === 'serve' && { tableId: input.tableId, assignmentVersion: input.assignmentVersion }) };
+}
+
+export async function applyServiceAction(db, identity, publicId, input, now = new Date()) {
+  const data = parseServiceAction(input);
+  return run(db, async session => {
+    const { venue, access, member } = await grant(db, identity, publicId, session);
+    if (access.role !== (data.kind === 'serve' ? 'runner' : 'cook')) throw denied();
+    const venueId = venue._id;
+    // Serialize with venue deactivation and role changes, as with runner assignments.
+    const v = await db.collection('venues').updateOne({ _id: venueId, active: activeVenue },
+      { $inc: { serviceSequence: 1 } }, { session });
+    const m = await db.collection('memberships').updateOne({ _id: member._id, active: true, role: access.role,
+      pending: { $ne: true }, unclaimed: { $ne: true } }, { $inc: { administrationSequence: 1 } }, { session });
+    if (!v.matchedCount || !m.matchedCount) throw denied();
+    const log = db.collection('serviceActions');
+    const key = createHash('sha256').update(`${hex(venueId)}:${data.actionId}`).digest('hex');
+    const fingerprint = JSON.stringify(data);
+    const prior = await log.findOne({ _id: key }, { session });
+    if (prior) {
+      if (!same(prior.actorId, access.staffId) || prior.fingerprint !== fingerprint) throw stale();
+      return { version: prior.version, replayed: true };
+    }
+    const tickets = db.collection('tickets');
+    const ticket = await tickets.findOne({ _id: new ObjectId(data.ticketId), venueId, version: data.expectedVersion }, { session });
+    if (!ticket) throw stale();
+    const quantities = balances(ticket);
+    if (!quantities) throw stale();
+    const orders = db.collection('orders');
+    const order = await orders.findOne({ _id: ticket.orderId, venueId, ...paid }, { session, projection: { tableId: 1 } });
+    if (!order) throw stale();
+    if (data.kind === 'serve') {
+      const tables = db.collection('diningTables');
+      const table = await tables.findOne({ _id: order.tableId, venueId, active: activeVenue }, { session });
+      if (!table || !venue.floors?.some(x => x.id === table.floorId) || (table.publicId ?? hex(table._id)) !== data.tableId ||
+          (table.assignmentVersion ?? 0) !== data.assignmentVersion) throw stale();
+      if (!runnerCanDeliver(access.staffId, await runnerForTable(db, table, session))) throw denied();
+      const locked = await tables.updateOne({ _id: table._id, venueId, active: activeVenue,
+        assignmentVersion: table.assignmentVersion ?? { $exists: false } }, { $inc: { serviceSequence: 1 } }, { session });
+      if (!locked.matchedCount) throw stale();
+    } else if (!venue.stations?.some(x => x.id === ticket.stationId)) throw stale();
+    // A destination change contends on the same order before the quantities commit.
+    const lockedOrder = await orders.updateOne({ _id: order._id, venueId, ...paid, tableId: order.tableId },
+      { $inc: { serviceSequence: 1 } }, { session });
+    if (!lockedOrder.matchedCount) throw stale();
+    const transition = actions[data.kind];
+    const update = { $inc: { version: 1 } };
+    if (transition) {
+      const [from, to] = transition;
+      if (quantities[from] < data.quantity || (data.kind === 'start' && !validDate(ticket.acknowledgedAt))) throw stale();
+      update.$inc[`stages.${from}`] = -data.quantity;
+      update.$inc[`stages.${to}`] = data.quantity;
+    } else {
+      if (validDate(ticket.acknowledgedAt) || quantities.sent === 0) throw stale();
+      update.$set = { acknowledgedAt: now };
+    }
+    const result = await tickets.updateOne({ _id: ticket._id, venueId, version: data.expectedVersion }, update, { session });
+    if (!result.matchedCount) throw stale();
+    const version = data.expectedVersion + 1;
+    await log.insertOne({ _id: key, venueId, actionId: data.actionId, actorId: access.staffId,
+      roleAtAction: access.role, ticketId: ticket._id, kind: data.kind, quantity: data.quantity,
+      expectedVersion: data.expectedVersion, version, fingerprint, receivedAt: now }, { session });
+    return { version, replayed: false };
+  });
+}

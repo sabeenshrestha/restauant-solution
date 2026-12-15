@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { ServiceAction, ServiceQueue } from './service-queue-types';
 import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { OrderingControl } from './ordering-control-types';
 import type { FeedbackInbox } from './feedback-types';
@@ -49,8 +50,17 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl', 'RunnerAssignments'],
+  tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl', 'RunnerAssignments', 'ServiceQueue'],
   endpoints: build => ({
+    serviceQueue: build.query<ServiceQueue, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/service/queue`,
+      providesTags: (_result, _error, venue) => [{ type: 'ServiceQueue', id: venue }],
+      keepUnusedDataFor: 0,
+    }),
+    submitServiceAction: build.mutation<{ version: number; replayed: boolean }, { venue: string; body: ServiceAction }>({
+      query: ({ venue, body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/actions`, method: 'POST', body }),
+      invalidatesTags: (_result, _error, { venue }) => [{ type: 'ServiceQueue', id: venue }],
+    }),
     menuEditor: build.query<MenuEditorData, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/menu`,
       providesTags: (_result, _error, venue) => [{ type: 'Menu', id: venue }],
@@ -100,7 +110,7 @@ export const staffApi = createApi({
         method: 'PUT', body, headers: { 'If-Match': `"${version}"` },
       }),
       invalidatesTags: (_result, error, { venue }) =>
-        !error || error.status === 409 ? [{ type: 'RunnerAssignments', id: venue }] : [],
+        !error || error.status === 409 ? [{ type: 'RunnerAssignments', id: venue }, { type: 'ServiceQueue', id: venue }] : [],
     }),
     feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string; view?: 'attention'; cursor?: string }>({
       query: ({ venue, reference, view, cursor }) => ({

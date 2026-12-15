@@ -7,6 +7,7 @@ import { readWorkspaceDestinations } from '../../../../../server/venue-settings.
 import { staffDatabase } from '../../../../../server/staff-db.mjs';
 import { requireIdentity, workspaceLabels } from '../../../access';
 import { signOut } from '../../../actions';
+import { ServiceBoard } from '../service-board';
 import { RunnerAssignmentPanel } from '../runner-assignment-panel';
 
 export default async function Workspace({
@@ -34,6 +35,8 @@ export default async function Workspace({
             <li key={row.id}>{row.name} ({row.type})</li>)}</ul> : <p>No stations configured.</p>}
         </section>
       )}
+      {(workspace === 'kitchen' || workspace === 'runner' || workspace === 'management') &&
+        <ServiceBoard venue={venue} mode={workspace} />}
       {workspace === 'runner' && <RunnerAssignmentPanel venue={venue} manage={false} />}
       {workspace !== 'kitchen' && (
         <Link href={`/staff/venues/${encodeURIComponent(venue)}/menu`}>Browse published menu</Link>
