@@ -2,11 +2,13 @@ import { cookies } from 'next/headers';
 import { randomUUID } from 'node:crypto';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { staffScope } from './staff-scope.mjs';
+import { staffInvitationEmailConfig } from './staff-invitation-email.mjs';
 import { staffDatabase } from './staff-db.mjs';
 import {
   DirectoryError,
   directoryDisplayMembers,
   changeMember,
+  deliverStaffInvitation,
   inviteMember,
   listDirectory,
   reviewInvitation,
@@ -47,17 +49,18 @@ export async function directoryRequest(
       throw new DirectoryError(400, 'Invalid JSON.');
     });
     const db = await staffDatabase();
-    if (staffId === undefined)
-      return Response.json(
-        await inviteMember(
-          db,
-          identity,
-          venue,
-          body,
-          req.headers.get('idempotency-key'),
-        ),
-        { status: 201, headers },
-      );
+    if (staffId === undefined) {
+      const key = req.headers.get('idempotency-key');
+      const emailConfig = staffInvitationEmailConfig();
+      const invitation = emailConfig
+        ? await inviteMember(db, identity, venue, body, key, emailConfig)
+        : await inviteMember(db, identity, venue, body, key);
+      // A mail failure or access change here never undoes the committed invitation.
+      const emailDelivery = emailConfig
+        ? await deliverStaffInvitation(db, identity, venue, invitation, emailConfig).catch(() => 'unconfirmed' as const)
+        : 'not_sent';
+      return Response.json({ ...invitation, emailDelivery }, { status: 201, headers });
+    }
     const match = req.headers.get('if-match');
     if (match !== null && !/^"[0-9]+"$/.test(match))
       throw new DirectoryError(400, 'Invalid membership version.');

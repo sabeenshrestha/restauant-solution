@@ -4,6 +4,7 @@ import * as directory from '../../../src/server/staff-directory.mjs';
 import { POST as provision } from '../../../src/app/api/v1/venues/[venueId]/provision/route';
 import * as settings from '../../../src/server/venue-settings.mjs';
 import * as menu from '../../../src/server/menu.mjs';
+import { staffInvitationEmailConfig } from '../../../src/server/staff-invitation-email.mjs';
 import * as qr from '../../../src/server/table-qr.mjs';
 import * as feedback from '../../../src/server/feedback.mjs';
 import * as audit from '../../../src/server/venue-audit.mjs';
@@ -37,10 +38,11 @@ jest.mock('../../../src/server/staff-session.mjs', () => ({
 }));
 jest.mock('../../../src/server/staff-scope.mjs', () => ({ staffScope: () => 'current-venue-scope' }));
 jest.mock('../../../src/server/staff-db.mjs', () => ({ staffDatabase: jest.fn() }));
+jest.mock('../../../src/server/staff-invitation-email.mjs', () => ({ staffInvitationEmailConfig: jest.fn() }));
 jest.mock('../../../src/server/staff-directory.mjs', () => ({
   DirectoryError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
   directoryDisplayMembers: members => ({ members }),
-  changeMember: jest.fn(), inviteMember: jest.fn(), listDirectory: jest.fn(), reviewInvitation: jest.fn(),
+  changeMember: jest.fn(), inviteMember: jest.fn(), deliverStaffInvitation: jest.fn(), listDirectory: jest.fn(), reviewInvitation: jest.fn(),
 }));
 jest.mock('../../../src/server/venue-settings.mjs', () => ({
   VenueSettingsError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
@@ -180,6 +182,21 @@ test('audit forwards category and cursor but hides internal errors', async () =>
   await response(getAudit, request(), 403);
   audit.readVenueAudit.mockRejectedValueOnce(new Error('internal diagnostic'));
   expect(await (await response(getAudit, request(), 503)).json()).not.toHaveProperty('message', 'internal diagnostic');
+});
+
+test('staff mail runs only after invitation save and does not change the saved result on failure', async () => {
+  const config = { from: 'test@example.test', origin };
+  const invitation = { staffId: 'pending-entry', version: 1, status: 'Invited' };
+  staffInvitationEmailConfig.mockReturnValue(config);
+  directory.inviteMember.mockResolvedValueOnce(invitation).mockRejectedValueOnce(new directory.DirectoryError(409, 'Already invited'));
+  directory.deliverStaffInvitation.mockRejectedValueOnce(new Error('provider details hidden'));
+  const body = JSON.stringify({ email: 'new@example.test', role: 'cook' });
+  const ok = await response(inviteStaff, request('POST', { 'Idempotency-Key': 'test-key' }, body), 201);
+  expect(await ok.json()).toEqual({ ...invitation, emailDelivery: 'unconfirmed' });
+  expect(directory.inviteMember).toHaveBeenCalledWith(db, identity, 'bistro', JSON.parse(body), 'test-key', config);
+  expect(directory.deliverStaffInvitation).toHaveBeenCalledWith(db, identity, 'bistro', invitation, config);
+  await response(inviteStaff, request('POST', { 'Idempotency-Key': 'test-key-2' }, body), 409);
+  expect(directory.deliverStaffInvitation).toHaveBeenCalledTimes(1);
 });
 
 test('table and feedback QR issuance validate version and keep feedback gated', async () => {
