@@ -1,3 +1,5 @@
+import type { VenueStation } from './venue-settings-types';
+
 export const menuDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 export type MenuDay = typeof menuDays[number];
 export type MenuWindow = { days: MenuDay[]; start: string; end: string };
@@ -14,12 +16,13 @@ export type MenuItem = {
   dietary: string[];
   allergens: string[];
   choices?: ChoiceGroup[];
+  stationId?: string;
 };
 export type MenuInput = { categories: MenuCategory[]; items: MenuItem[] };
-export type MenuEditorData = MenuInput & { revision: number; timeZone: string };
+export type MenuEditorData = MenuInput & { revision: number; timeZone: string; stations?: VenueStation[] };
 export type PublicMenu = {
   revision: number;
   currency: string;
   categories: Pick<MenuCategory, 'id' | 'name'>[];
-  items: MenuItem[];
+  items: Omit<MenuItem, 'stationId'>[];
 };

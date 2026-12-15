@@ -326,3 +326,17 @@ body:has(.staff-shell) {
   body:has(.s05-library) .s05-card-pane[hidden] { display: none; }
   body:has(.s05-library) .s05-card-pane { border: 0; padding: 0; }
 }
+
+.s07-review { margin-block: 1rem; }
+.s07-review-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.staff-card .s07-review-header h3 { margin: 0; }
+.s07-phone { width: min(100%, 27rem); margin: 1rem auto 0; overflow-wrap: anywhere; }
+.staff-card .s07-review label:has(input[type="checkbox"]) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.staff-card .s07-review input[type="checkbox"] { width: auto; }
+.s07-difference { margin-block: 1rem; }
+.s07-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.s07-compare > section { border: 1px solid var(--rs-line); border-radius: .75rem; padding: .75rem; overflow-wrap: anywhere; }
+.s07-compare dl { margin: 0; }
+.s07-compare dt { font-weight: 700; }
+.s07-compare dd { margin: 0 0 .5rem; }
+@media (max-width: 520px) { .s07-compare { grid-template-columns: minmax(0, 1fr); } }

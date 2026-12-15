@@ -4,7 +4,8 @@ import { VenueNavigation } from '../venue-navigation';
 import Link from 'next/link';
 import { VenueLabel } from '../venue-icon';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
+import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuInput, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
+import { MenuPublicationReview } from './menu-publication-review';
 import { staffApi } from '../../../../../../state/staff-api';
 
 type ItemDraft = Omit<MenuItem, 'priceCents' | 'dietary' | 'allergens' | 'choices'> & {
@@ -30,6 +31,23 @@ const draftItems = (data: MenuEditorData): ItemDraft[] => data.items.map(item =>
   })) })),
 }));
 const labels = (value: string) => value.split(',').map(label => label.trim()).filter(Boolean);
+
+function toMenuInput(categories: CategoryDraft[], items: ItemDraft[]): MenuInput {
+  return {
+    categories: categories.map(({ name, id, windows }) => ({ id, name: name.trim(), windows: windows.map(
+      ({ days, start, end }) => ({ days, start, end }),
+    ) })),
+    items: items.map(({ price, dietary, allergens, choices, ...item }) => ({
+      id: item.id, categoryId: item.categoryId, ...(item.stationId ? { stationId: item.stationId } : {}),
+      name: item.name.trim(), description: item.description.trim(), photoUrl: item.photoUrl.trim(),
+      priceCents: audCents(price), dietary: labels(dietary), allergens: labels(allergens),
+      ...(choices?.length ? { choices: choices.map(group => ({ ...group, name: group.name.trim(), options: group.options.map(
+        ({ price, ...option }) => ({ ...option, name: option.name.trim(), priceCents: audCents(price) }),
+      ) })) } : {}),
+    })),
+  };
+}
+
 
 function errorText(error: unknown) {
   if (error && typeof error === 'object' && 'data' in error &&
@@ -106,6 +124,12 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   const shouldFocus = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [latest, setLatest] = useState<MenuEditorData>();
+  const stationOptions = latest?.stations ?? published.stations;
+  const [review, setReview] = useState<'preview' | 'compare'>();
+  const [asOf, setAsOf] = useState<Date>();
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (review) reviewHeading.current?.focus(); }, [review]);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
   const [publish, publishing] = staffApi.usePublishMenuMutation();
   const [reload, reloading] = staffApi.useLazyMenuEditorQuery();
@@ -168,6 +192,23 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
     setCategoryFilter(value => next.categories.some(category => category.id === value) ? value : '');
     setDirty(false);
     setConflict(false);
+    setLatest(undefined);
+    setReview(undefined);
+  }
+  async function compareLatest() {
+    if (busy) return;
+    try {
+      const current = await reload(venue).unwrap();
+      setLatest(current);
+      if (current.revision !== published.revision || conflict) {
+        setConflict(true);
+        setReview('compare');
+      } else {
+        setFeedback({ text: 'Refreshed routing stations. Your draft is unchanged.', error: false });
+      }
+    } catch (error) {
+      setFeedback({ text: errorText(error), error: true });
+    }
   }
   async function reloadPublished() {
     if (busy || (dirty && !window.confirm('Discard your unpublished edits and load the current published menu?'))) return;
@@ -203,19 +244,14 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
       return;
     }
     try {
-      const next = await publish({ venue, revision: published.revision, body: {
-        categories: categories.map(category => ({ ...category, windows: category.windows.map(({ days, start, end }) => ({ days, start, end })) })),
-        items: items.map(({ price, dietary, allergens, choices, ...item }) => ({
-          ...item, priceCents: audCents(price), dietary: labels(dietary), allergens: labels(allergens),
-          ...(choices?.length ? { choices: choices.map(group => ({ ...group, options: group.options.map(
-            ({ price, ...option }) => ({ ...option, priceCents: audCents(price) }),
-          ) })) } : {}),
-        })),
-      } }).unwrap();
+      const next = await publish({ venue, revision: published.revision, body: toMenuInput(categories, items) }).unwrap();
       reset(next);
       setFeedback({ text: `Menu published. Guests and staff can now browse revision ${next.revision}.`, error: false });
     } catch (error) {
-      if (error && typeof error === 'object' && 'status' in error && error.status === 409) setConflict(true);
+      if (error && typeof error === 'object' && 'status' in error && error.status === 409) {
+        setConflict(true);
+        setLatest(undefined);
+      }
       setFeedback({ text: errorText(error), error: true });
     }
   }
@@ -233,10 +269,25 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
         <div className="menu-editor-actions">
           <button type="button" disabled={busy || items.length >= 150}
             onClick={() => editableCategories ? addItem(editableCategories) : addCategory()}>New item</button>
+          <button type="button" disabled={busy} onClick={() => {
+            setAsOf(new Date());
+            setReview('preview');
+          }}>Guest preview</button>
           <button type="submit" disabled={busy || !dirty || conflict}>{publishing.isLoading ? 'Publishing…' : 'Publish menu'}</button>
         </div>
       </header>
       {feedback && <p className="s08-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+      {conflict && <div className="s08-filter-warning">
+        <p>The latest published menu remains live. Compare it with your draft before deciding what to do.</p>
+        <button className="s08-secondary" type="button" disabled={busy} onClick={compareLatest}>Review changes</button>
+      </div>}
+      {review && <MenuPublicationReview
+        headingRef={reviewHeading} mode={review} base={published} latest={latest} asOf={asOf}
+        draft={toMenuInput(categories, items)}
+        incompleteItemIds={new Set(items.filter(item => !item.name.trim() || !pricePattern.test(item.price) ||
+          item.choices?.some(group => !group.name.trim() ||
+            group.options.some(option => !option.name.trim() || !pricePattern.test(option.price)))).map(item => item.id))}
+        onClose={() => setReview(undefined)} />}
       {itemHidden && item && <div className="s08-filter-warning">
         <p role="status">{`You’re still editing “${item.name || 'Untitled item'}”, which is hidden by the current filters. Your edits are still here and haven’t been published.`}</p>
         <button className="s08-secondary" type="button" onClick={() => {
@@ -265,7 +316,8 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
               <button type="button" aria-pressed={entry.id === item?.id} disabled={busy} onClick={() => selectItem(entry.id)}>
                 <span className="s08-item-top"><strong>{entry.name || 'Untitled item'}</strong>
                   <span>{pricePattern.test(entry.price) ? aud.format(audCents(entry.price) / 100) : 'No price'}</span></span>
-                <span className="s08-item-category">{categoryNames.get(entry.categoryId) || 'Untitled category'}</span>
+                <span className="s08-item-category">{categoryNames.get(entry.categoryId) || 'Untitled category'}{entry.stationId
+                  ? ` · ${stationOptions?.find(station => station.id === entry.stationId)?.name ?? 'Station unavailable'}` : ''}</span>
               </button>
             </li>)}
           </ul>
@@ -296,6 +348,15 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
                 onChange={event => changeItem(item.id, { dietary: event.target.value })} /></label>
               <label>Allergen labels (comma separated) <input value={item.allergens}
                 onChange={event => changeItem(item.id, { allergens: event.target.value })} /></label>
+              <label>Routing station (optional)
+                <select value={item.stationId ?? ''} onChange={event => changeItem(item.id, { stationId: event.target.value || undefined })}>
+                  <option value="">Unassigned</option>
+                  {item.stationId && !stationOptions?.some(station => station.id === item.stationId) &&
+                    <option value={item.stationId}>Station unavailable</option>}
+                  {stationOptions?.map(station => <option key={station.id} value={station.id}>{station.name}</option>)}
+                </select>
+              </label>
+              <button className="s08-secondary" disabled={busy} type="button" onClick={compareLatest}>Refresh routing stations</button>
               <ChoiceEditor groups={item.choices ?? []} onChange={choices => changeItem(item.id, { choices })} />
               <button className="s08-secondary" type="button" onClick={() => {
                 setItems(rows => rows.filter(row => row.id !== item.id)); setDirty(true);

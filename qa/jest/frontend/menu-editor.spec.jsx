@@ -1,5 +1,5 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MenuEditor } from '../../../src/app/staff/venues/[venue]/management/menu/menu-editor';
 import { staffApi } from '../../../src/state/staff-api';
 
@@ -13,6 +13,7 @@ const publish = jest.fn();
 const labels = { field: 'Public HTTPS photo URL (optional)', photo: 'Photo preview for Vegetable Momo' };
 
 beforeEach(() => {
+  publish.mockReset();
   staffApi.usePublishMenuMutation.mockReturnValue([publish, { isLoading: false }]);
   staffApi.useLazyMenuEditorQuery.mockReturnValue([jest.fn(), { isFetching: false }]);
 });
@@ -144,4 +145,60 @@ test('switching to a visible result removes the hidden-item warning', () => {
   expect(screen.getByRole('button', { name: 'Show edited item' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: /Lassi/ }));
   expect(screen.queryByRole('button', { name: 'Show edited item' })).not.toBeInTheDocument();
+});
+
+test('shows an unpublished draft in the diner layout without publishing or starting an order', () => {
+  editor();
+  fireEvent.change(screen.getByLabelText('Price (AUD)'), { target: { value: '15.50' } });
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'A draft description' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Guest preview' }));
+  const preview = within(screen.getByRole('region', { name: 'Guest preview' }));
+  expect(preview.getByText('Unpublished draft. Guests still see revision 4.')).toBeVisible();
+  expect(preview.getByRole('heading', { name: /Vegetable Momo.*15.50/ })).toBeVisible();
+  expect(preview.getByText('A draft description')).toBeVisible();
+  expect(preview.queryByRole('button', { name: /Add to cart/ })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Price (AUD)'), { target: { value: 'bad' } });
+  expect(preview.getByText(/Incomplete items/)).toBeVisible();
+  expect(preview.queryByRole('heading', { name: /Vegetable Momo/ })).not.toBeInTheDocument();
+  fireEvent.click(preview.getByRole('button', { name: 'Close preview' }));
+  expect(screen.getByLabelText('Price (AUD)')).toHaveValue('bad');
+  expect(publish).not.toHaveBeenCalled();
+});
+
+test('compares competing revisions without overwriting either menu', async () => {
+  const reload = jest.fn(() => ({ unwrap: async () => ({
+    revision: 5, timeZone: 'Australia/Sydney', categories: [{ id: 'mains', name: 'Mains', windows: [] }],
+    items: [{ id: 'momo', categoryId: 'mains', name: 'Vegetable Momo', description: '',
+      priceCents: 1600, dietary: [], allergens: [], photoUrl: '' }],
+  }) }));
+  staffApi.useLazyMenuEditorQuery.mockReturnValue([reload, { isFetching: false }]);
+  publish.mockImplementation(() => ({ unwrap: async () => { throw { status: 409, data: { message: 'Another staff member published.' } }; } }));
+  editor();
+  fireEvent.change(screen.getByLabelText('Price (AUD)'), { target: { value: '15.50' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Another staff member published.');
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+  const compare = within(await screen.findByRole('region', { name: 'Review competing revisions' }));
+  expect(compare.getByText('Changed in both versions.')).toBeVisible();
+  expect(within(compare.getByRole('region', { name: 'Your draft' })).getByText(/15.50/)).toBeVisible();
+  expect(within(compare.getByRole('region', { name: 'Live revision 5' })).getByText(/16.00/)).toBeVisible();
+  expect(reload).toHaveBeenCalledWith('bistro');
+  expect(screen.getByLabelText('Price (AUD)')).toHaveValue('15.50');
+  expect(screen.getByRole('button', { name: 'Publish menu' })).toBeDisabled();
+  expect(publish).toHaveBeenCalledTimes(1);
+});
+
+test('publishes an optional routing station through the existing menu mutation', async () => {
+  render(<MenuEditor venue="bistro" initial={{
+    revision: 4, timeZone: 'Australia/Sydney', stations: [{ id: 'grill', name: 'Grill', type: 'kitchen' }],
+    categories: [{ id: 'mains', name: 'Mains', windows: [] }],
+    items: [{ id: 'momo', categoryId: 'mains', name: 'Momo', description: '',
+      priceCents: 1400, dietary: [], allergens: [], photoUrl: '' }],
+  }} />);
+  publish.mockImplementation(({ body }) => ({ unwrap: async () => ({ ...body, revision: 5, timeZone: 'Australia/Sydney' }) }));
+  fireEvent.change(screen.getByLabelText('Routing station (optional)'), { target: { value: 'grill' } });
+  expect(screen.getByRole('button', { name: /Momo.*Grill/ })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  expect(await screen.findByText(/Guests and staff can now browse revision 5/)).toBeVisible();
+  expect(publish.mock.calls[0][0].body.items[0].stationId).toBe('grill');
 });
