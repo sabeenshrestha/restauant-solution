@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import { MenuDisplay } from '../../menu-display';
 import { RestaurantBrand } from '../../restaurant-brand';
-import { guestCartActions as actions, makeGuestCartStore, keyOfLine, maxCartLines, maxCartNote, maxCartQuantity, readCart, type CartLine, type GuestCartStore } from '../../../state/guest-cart';
+import { guestCartActions as actions, makeGuestCartStore, cartLineDisplay, keyOfLine, maxCartLines, maxCartNote, maxCartQuantity, readCart, type CartLine, type GuestCartStore } from '../../../state/guest-cart';
 import { CartReviewPanel, formatReviewTotal, type ReviewResponse, type ServiceBlock } from './cart-review-panel';
 import { priceChoices } from '../../../state/menu-choices.mjs';
 import { DishChoices } from './dish-choices';
@@ -25,6 +25,10 @@ function readNextService(value: unknown): NextService | undefined {
     return { day: row.day, opensAt: row.opensAt, closesAt: row.closesAt, timeZone: row.timeZone };
   }
   return undefined;
+}
+function describeSelection(item: PublicMenu['items'][number], labels: string[]) {
+  const components = item.deal?.components.map(component => `${component.quantity} × ${component.name}`) ?? [];
+  return [...new Set([...labels, ...components])].join(' · ');
 }
 const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
 const serviceLabels: Record<Ordering, string> = {
@@ -49,6 +53,7 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
   const opener = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(initialMenu);
   const [review, setReview] = useState<{ key: string; response: ReviewResponse }>();
+  const [draftNotice, setDraftNotice] = useState<string>();
   const [checking, setChecking] = useState(false);
   const activeCheck = useRef<AbortController>(null);
   const [serviceBlock, setServiceBlock] = useState<ServiceBlock>();
@@ -57,6 +62,15 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
   const [refreshStatus, setRefreshStatus] = useState(0);
   const [statusNotice, setStatusNotice] = useState<string>();
   const reviewEpoch = useRef(0);
+  const cartHeading = useRef<HTMLHeadingElement>(null);
+  const restoreCartFocus = useRef(false);
+  const invalidateReview = useRef(() => {
+    reviewEpoch.current++;
+    activeCheck.current?.abort();
+    activeCheck.current = null;
+    setChecking(false);
+    setReview(undefined);
+  }).current;
   useEffect(() => {
     if (!statusUrl) return;
     let pending: AbortController | undefined;
@@ -70,10 +84,10 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
         const data = await response.json();
         if (controller.signal.aborted || epoch !== reviewEpoch.current) return;
         if (response.status === 404 && data.code === 'table_unavailable') {
-          setReview(undefined);
+          invalidateReview();
           setServiceInfo({ ordering: 'table_unavailable' });
         } else if (response.ok && ['open', 'paused', 'outside_hours', 'hours_unavailable'].includes(data.ordering)) {
-          if (data.ordering !== 'open') setReview(undefined);
+          if (data.ordering !== 'open') invalidateReview();
           setServiceInfo({ ordering: data.ordering, nextService: readNextService(data.nextService) });
         } else {
           setStatusNotice(navigator.onLine ? 'Couldn’t refresh service status. Try again or ask staff.'
@@ -102,21 +116,22 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
       window.removeEventListener('focus', checkStatus);
       window.removeEventListener('online', checkStatus);
     };
-  }, [statusUrl, refreshStatus]);
+  }, [statusUrl, refreshStatus, invalidateReview]);
   useEffect(() => {
-    function invalidateReview() {
-      reviewEpoch.current++;
-      activeCheck.current?.abort();
-      activeCheck.current = null;
-      setChecking(false);
-      setReview(undefined);
-    }
+    const onNavigation = () => {
+      if (location.hash !== '#order') {
+        invalidateReview();
+        setDraftNotice(undefined);
+      }
+    };
     window.addEventListener('offline', invalidateReview);
+    window.addEventListener('hashchange', onNavigation);
     return () => {
       window.removeEventListener('offline', invalidateReview);
+      window.removeEventListener('hashchange', onNavigation);
       activeCheck.current?.abort();
     };
-  }, []);
+  }, [invalidateReview]);
   const ready = useSelector((state: ReturnType<GuestCartStore['getState']>) => state.ready);
   const lines = useSelector((state: ReturnType<GuestCartStore['getState']>) => state.lines);
   const dispatch = useDispatch<GuestCartStore['dispatch']>();
@@ -155,18 +170,34 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
   const shownMenu = { ...menu, items: dealItems, unavailableItems: unavailableDeals,
     categories: onlyDeals ? menu.categories.filter(category => dealCategories.has(category.id)) : menu.categories };
   const readOnly = service !== 'open';
-  const request = { revision: quotedRevision, totalCents: cents, lines: lines.map(line => ({
-    id: line.id, quantity: line.quantity, unitPriceCents: quotedPrices.get(keyOfLine(line)) ?? 0,
+  const reviewUnit = (line: CartLine) => line.quotedUnitCents ?? pricedLines.get(keyOfLine(line))?.unitPriceCents;
+  const previousTotal = lines.every(line => reviewUnit(line) !== undefined)
+    ? lines.reduce((sum, line) => sum + (reviewUnit(line) ?? 0) * line.quantity, 0) : null;
+  const request = { revision: quotedRevision, totalCents: lines.reduce((sum, line) => sum + (reviewUnit(line) ?? 0) * line.quantity, 0), lines: lines.map(line => ({
+    id: line.id, quantity: line.quantity, unitPriceCents: reviewUnit(line) ?? 0,
     ...(line.optionIds?.length ? { optionIds: line.optionIds } : {}), ...(line.dealKey ? { dealKey: line.dealKey } : {}),
   })) };
   const reviewKey = JSON.stringify(request);
   const result = online && !readOnly && review?.key === reviewKey ? review.response : undefined;
+
+  useEffect(() => {
+    if (restoreCartFocus.current && result?.kind !== 'changed') {
+      restoreCartFocus.current = false;
+      cartHeading.current?.focus();
+    }
+  }, [result]);
+  function closeReview(message?: string) {
+    restoreCartFocus.current = true;
+    setReview(undefined);
+    setDraftNotice(message);
+  }
 
   async function checkCart() {
     if (!reviewUrl || !online || readOnly || activeCheck.current || !count) return;
     const controller = new AbortController();
     activeCheck.current = controller;
     setChecking(true);
+    setDraftNotice(undefined);
     setReview(undefined);
     try {
       const res = await fetch(reviewUrl, { method: 'POST', body: reviewKey, cache: 'no-store',
@@ -207,13 +238,14 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
     const same = lines.find(entry => keyOfLine(entry) === next && next !== previous);
     const item = visibleItems.get(line.id);
     const price = item && priceChoices(item, line.optionIds);
-    if (!price) return 'This selection can’t be priced. Return to the menu and try again.';
+    if (!item || !price) return 'This selection can’t be priced. Return to the menu and try again.';
     if (same && same.dealKey !== line.dealKey) return 'This deal changed. Open your cart and review the saved deal before adding another.';
     if (same?.quotedUnitCents !== undefined && same.quotedUnitCents !== price.unitPriceCents) return 'The price of the line already in your cart changed. Check your cart before adding another.';
     if (same && (same.note ?? '') !== (line.note ?? '')) return 'This choice is already in your cart with a different note. Change that line’s note or select different options.';
     if (same && same.quantity + line.quantity > maxCartQuantity) return 'This choice would exceed 99 items. Reduce the quantity.';
     if (!same && !previous && lines.length >= maxCartLines) return 'Your cart is full. Remove a line before adding another dish.';
-    dispatch(actions.saveChoices({ previous, line: { ...line, quotedUnitCents: price.unitPriceCents, quotedRevision: menu.revision } }));
+    dispatch(actions.saveChoices({ previous, line: { ...line, ...cartLineDisplay(item.name, describeSelection(item, price.labels)),
+      quotedUnitCents: price.unitPriceCents, quotedRevision: menu.revision } }));
     setReview(undefined);
     closeChoices();
     return undefined;
@@ -221,7 +253,7 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
   const add = ready && !readOnly ? (id: string) => {
     const item = visibleItems.get(id);
     if (item?.deal || item?.choices?.length) openChoices(id);
-    else if (item) dispatch(actions.addPlainItem({ id, quotedUnitCents: item.priceCents, quotedRevision: menu.revision }));
+    else if (item) dispatch(actions.addPlainItem({ id, ...cartLineDisplay(item.name), quotedUnitCents: item.priceCents, quotedRevision: menu.revision }));
   } : undefined;
   const selectedItem = customising && visibleItems.get(customising.itemId);
 
@@ -265,10 +297,36 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
       item={selectedItem} existing={customising.line} disabled={readOnly} save={saveChoices} cancel={closeChoices} />
     : isOrder ? <section className="cart-order" aria-labelledby="guest-cart-title">
       <div className="cart-section-heading">
-        <h2 id="guest-cart-title">{readOnly && count > 0 ? 'Preserved cart' : 'Your order'}</h2>
+        <h2 id="guest-cart-title" ref={cartHeading} tabIndex={-1}>{readOnly && count > 0 ? 'Preserved cart' : 'Your order'}</h2>
         <span className="cart-badge">{count} {count === 1 ? 'item' : 'items'}</span>
       </div>
-      {!ready ? <p role="status">Loading your saved cart…</p> : count === 0 ? <div className="rs-guest-card cart-empty">
+      {draftNotice && <p className="cart-notice" role="status">{draftNotice}</p>}
+      {result?.kind === 'changed' ? <CartReviewPanel key={reviewKey} review={result} previous={previousTotal}
+        lines={lines.map(line => {
+          const key = keyOfLine(line);
+          const item = visibleItems.get(line.id) ?? menu.unavailableItems?.find(row => row.id === line.id);
+          const price = pricedLines.get(key);
+          return { key, name: line.displayName ?? item?.name ?? 'Saved item', quantity: line.quantity, unitCents: reviewUnit(line),
+            details: line.displayDetails ?? (item && price ? describeSelection(item, price.labels) : undefined) };
+        })}
+        cancel={() => closeReview()}
+        remove={key => {
+          dispatch(actions.remove(key));
+          closeReview('Item removed. Check the remaining cart when you’re ready.');
+        }}
+        accept={() => {
+          setMenu(result.menu);
+          const atCurrentPrice = new Map(result.menu.items.map(item => [item.id, item]));
+          const removed = new Set(result.changes.filter(change => change.kind !== 'price').map(change => change.id));
+          dispatch(actions.load(lines.flatMap(line => {
+            const item = atCurrentPrice.get(line.id);
+            const price = item && item.dealKey === line.dealKey ? priceChoices(item, line.optionIds) : null;
+            return item && price && !removed.has(keyOfLine(line))
+              ? [{ ...line, ...cartLineDisplay(item.name, describeSelection(item, price.labels)),
+                quotedUnitCents: price.unitPriceCents, quotedRevision: result.menu.revision }] : [];
+          })));
+          closeReview('Draft updated. No order was placed.');
+        }} /> : !ready ? <p role="status">Loading your saved cart…</p> : count === 0 ? <div className="rs-guest-card cart-empty">
         <span className="cart-empty-icon" aria-hidden="true">▤</span>
         <h3>Your cart is empty</h3>
         <p>Browse the menu for {table.venueName} and add a dish to start an order for {table.tableLabel}.</p>
@@ -280,7 +338,7 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
             const key = keyOfLine(line);
             const priced = pricedLines.get(key);
             if (!item) return <li className="rs-guest-card" key={key}>
-              <p>{menu.unavailableItems?.find(row => row.id === line.id)?.name ?? 'An item in your cart'} is no longer available ({line.quantity}).</p>
+              <p>{line.displayName ?? menu.unavailableItems?.find(row => row.id === line.id)?.name ?? 'An item in your cart'} is no longer available ({line.quantity}).</p>
               {!readOnly && <button type="button" onClick={() => dispatch(actions.remove(key))}>Remove unavailable item</button>}
             </li>;
             if (!priced) return <li className="rs-guest-card" key={key}>
@@ -338,31 +396,16 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
             <strong>{unavailable ? 'Available items subtotal' : 'Cart total'} (AUD):</strong> <strong>{money.format(cents / 100)}</strong>
           </p>
         </div>
-        {result?.kind === 'changed' ? <CartReviewPanel review={result} previous={cents}
-          nameById={id => visibleItems.get(lines.find(line => keyOfLine(line) === id)?.id ?? '')?.name ?? 'A saved item'}
-          cancel={() => setReview(undefined)} accept={() => {
-            setMenu(result.menu);
-            const atCurrentPrice = new Map(result.menu.items.map(item => [item.id, item]));
-            const removed = new Set(result.changes.filter(change => change.kind !== 'price').map(change => change.id));
-            dispatch(actions.load(lines.flatMap(line => {
-              const item = atCurrentPrice.get(line.id);
-              const price = item && item.dealKey === line.dealKey ? priceChoices(item, line.optionIds) : null;
-              return price && !removed.has(keyOfLine(line))
-                ? [{ ...line, quotedUnitCents: price.unitPriceCents, quotedRevision: result.menu.revision }] : [];
-            })));
-            setReview(undefined);
-          }} /> : <>
-          {reviewUrl && <button className="cart-primary cart-checkout" type="button"
-            disabled={checking || !online || readOnly} onClick={() => void checkCart()}>
-            {checking ? 'Checking cart…' : 'Check cart'}
-          </button>}
-          {result?.kind === 'ready' && <p className="cart-notice" role="status">
-            Cart verified at {formatReviewTotal(result.totalCents)}. No order was placed.
-          </p>}
-          {result?.kind === 'error' && <p className="cart-notice" role="alert">{result.message}</p>}
-          {(!online || readOnly || !reviewUrl || result?.kind === 'ready') && <button className="cart-primary cart-checkout" type="button"
-            disabled aria-describedby="cart-checkout-hint">Continue to payment{!online ? ' (Offline)' : ''} · {money.format(cents / 100)}</button>}
-        </>}
+        {reviewUrl && <button className="cart-primary cart-checkout" type="button"
+          disabled={checking || !online || readOnly} onClick={() => void checkCart()}>
+          {checking ? 'Checking cart…' : 'Check cart'}
+        </button>}
+        {result?.kind === 'ready' && <p className="cart-notice" role="status">
+          Cart verified at {formatReviewTotal(result.totalCents)}. No order was placed.
+        </p>}
+        {result?.kind === 'error' && <p className="cart-notice" role="alert">{result.message}</p>}
+        {(!online || readOnly || !reviewUrl || result?.kind === 'ready') && <button className="cart-primary cart-checkout" type="button"
+          disabled aria-describedby="cart-checkout-hint">Continue to payment{!online ? ' (Offline)' : ''} · {money.format(cents / 100)}</button>}
         <p className="cart-secondary cart-checkout-hint" id="cart-checkout-hint">Ordering and payment aren’t available yet.</p>
         <p className="cart-continue"><a href="#menu">{readOnly ? 'Browse menu (read-only)' : 'Add more items'}</a></p>
       </>}

@@ -5,7 +5,14 @@ import { cartLineKey, choiceId, dealKeyPattern, validChoiceIds } from './menu-ch
 export const maxCartQuantity = 99;
 export const maxCartLines = 150;
 export const maxCartNote = 160;
-export type CartLine = { id: string; quantity: number; note?: string; optionIds?: string[]; dealKey?: string; quotedUnitCents?: number; quotedRevision?: number };
+const safeDisplay = (value: unknown, length: number) =>
+  typeof value === 'string' ? value.trim().slice(0, length) : '';
+export const cartLineDisplay = (name: unknown, details?: unknown) => {
+  const displayName = safeDisplay(name, 100);
+  const displayDetails = safeDisplay(details, 180);
+  return { ...(displayName && { displayName }), ...(displayDetails && { displayDetails }) };
+};
+export type CartLine = { id: string; quantity: number; note?: string; optionIds?: string[]; dealKey?: string; quotedUnitCents?: number; quotedRevision?: number; displayName?: string; displayDetails?: string };
 type CartState = { lines: CartLine[]; ready: boolean };
 
 export function readCart(value: string | null): CartLine[] {
@@ -32,7 +39,9 @@ export function readCart(value: string | null): CartLine[] {
       const quote = typeof unit === 'number' && Number.isSafeInteger(unit) && unit >= 0 && unit <= 99_999_999 &&
         typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
         ? { quotedUnitCents: unit, quotedRevision: revision } : {};
-      return [{ id, quantity, ...quote, ...(note && { note }), ...(dealKey ? { dealKey } : {}), ...(selected.length ? { optionIds: selected } : {}) }];
+      const display = cartLineDisplay('displayName' in row ? row.displayName : undefined,
+        'displayDetails' in row ? row.displayDetails : undefined);
+      return [{ id, quantity, ...quote, ...display, ...(note && { note }), ...(dealKey ? { dealKey } : {}), ...(selected.length ? { optionIds: selected } : {}) }];
     });
   } catch {
     return [];
@@ -50,7 +59,7 @@ const cart = createSlice({
       state.lines = action.payload;
       state.ready = true;
     },
-    addPlainItem(state, action: PayloadAction<{ id: string; quotedUnitCents: number; quotedRevision: number }>) {
+    addPlainItem(state, action: PayloadAction<{ id: string; quotedUnitCents: number; quotedRevision: number; displayName?: string }>) {
       const line = state.lines.find(row => keyOfLine(row) === action.payload.id);
       if (line) line.quantity = Math.min(maxCartQuantity, line.quantity + 1);
       else if (state.lines.length < maxCartLines) state.lines.push({ ...action.payload, quantity: 1 });
