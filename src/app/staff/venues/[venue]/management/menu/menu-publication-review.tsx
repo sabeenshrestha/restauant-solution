@@ -1,13 +1,14 @@
 import { type RefObject, useState } from 'react';
 import { MenuDisplay } from '../../../../../menu-display';
-import { visibleMenu } from '../../../../../../state/menu-availability.mjs';
-import type { MenuEditorData, MenuInput } from '../../../../../../state/menu-types';
+import { orderableItems, visibleMenu } from '../../../../../../state/menu-availability.mjs';
+import type { MenuEditorData, MenuInput, PublicMenu } from '../../../../../../state/menu-types';
 
 const aud = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
 type Row = { id: string; name: string; fields: [string, string][] };
 
 function catalogueRows(menu: MenuInput, incomplete = new Set<string>(),
   stations: MenuEditorData['stations'] = []): Row[] {
+  const dishNames = new Map(menu.items.map(row => [row.id, row.name]));
   const categories = new Map(menu.categories.map(row => [row.id, row.name || 'Unnamed category']));
   return [
     ...menu.categories.map((row): Row => ({ id: `category:${row.id}`, name: `Category: ${categories.get(row.id)}`, fields: [
@@ -15,12 +16,15 @@ function catalogueRows(menu: MenuInput, incomplete = new Set<string>(),
       ['Availability', row.windows.map(window => `${window.days.join(', ')} ${window.start}–${window.end}`).join('; ') || 'All day'],
     ] })),
     ...menu.items.map((row): Row => ({ id: `dish:${row.id}`, name: row.name || 'Untitled item', fields: [
-      ['Name', row.name], ['Category', categories.get(row.categoryId) ?? 'Unnamed category'],
+      ['Name', row.name], ['Availability', row.soldOut ? 'Sold out' : 'Available'], ['Category', categories.get(row.categoryId) ?? 'Unnamed category'],
       ['Price', Number.isFinite(row.priceCents) && !incomplete.has(row.id) ? aud.format(row.priceCents / 100) : 'Incomplete'],
       ['Routing station', row.stationId ? stations.find(station => station.id === row.stationId)?.name ?? 'Station unavailable' : 'Unassigned'],
+      ['Deal components', (row.dealComponents ?? []).map(component =>
+        `${component.quantity} × ${dishNames.get(component.itemId) || 'Unavailable dish'} at ${stations.find(station => station.id === component.stationId)?.name ?? 'unavailable station'} (${aud.format(component.shareCents / 100)} each)`
+      ).join('; ')],
       ['Description', row.description], ['Photo', row.photoUrl], ['Dietary', row.dietary.join(', ')],
       ['Allergens', row.allergens.join(', ')], ['Choices', (row.choices ?? []).map(group =>
-        `${group.name} (${group.kind}): ${group.options.map(option => `${option.name} +${aud.format(option.priceCents / 100)}`).join(', ')}`
+        `${group.name} (${group.kind}): ${group.options.map(option => `${option.name} +${aud.format(option.priceCents / 100)}${option.soldOut ? ' (sold out)' : ''}`).join(', ')}`
       ).join('; ')],
     ] })),
   ];
@@ -65,10 +69,14 @@ function GuestPreview({ draft, base, incomplete, asOf }: {
   draft: MenuInput; base: MenuEditorData; incomplete: Set<string>; asOf?: Date;
 }) {
   const [scheduled, setScheduled] = useState(false);
-  const categories = draft.categories.filter(row => row.name);
+  const standalone = draft.items.filter(row => !row.dealComponents);
+  const complete = standalone.filter(row => !incomplete.has(row.id));
+  const orderable: PublicMenu['items'] = orderableItems(complete);
+  const standaloneCategories = new Set(orderable.map(row => row.categoryId));
+  const categories = draft.categories.filter(row => row.name && standaloneCategories.has(row.id));
   const ids = new Set(categories.map(row => row.id));
-  const safe = { revision: base.revision, categories, items: draft.items
-    .filter(row => !incomplete.has(row.id) && ids.has(row.categoryId))
+  const safe = { revision: base.revision, categories, items: orderable
+    .filter(row => ids.has(row.categoryId))
     .map(row => {
       const link = URL.canParse(row.photoUrl) ? new URL(row.photoUrl) : null;
       return { ...row, photoUrl: link?.protocol === 'https:' && !link.username && !link.password ? link.href : '' };
@@ -77,7 +85,9 @@ function GuestPreview({ draft, base, incomplete, asOf }: {
   return <>
     <p>Unpublished draft. Guests still see {base.revision ? `revision ${base.revision}` : 'no published menu'}.</p>
     <label><input type="checkbox" checked={scheduled} onChange={event => setScheduled(event.target.checked)} /> Show only categories available now ({base.timeZone})</label>
-    {(safe.items.length !== draft.items.length || safe.categories.length !== draft.categories.length) &&
+    {draft.items.length !== standalone.length && <p>Deals are staff-only and are excluded from this guest preview.</p>}
+    {orderable.length !== complete.length && <p>Sold-out dishes and dishes without an available required choice are excluded.</p>}
+    {(safe.items.length !== orderable.length || complete.length !== standalone.length) &&
       <p role="status">Incomplete items or unnamed categories are hidden from this preview.</p>}
     <div className="s07-phone"><MenuDisplay menu={menu} preview /></div>
   </>;

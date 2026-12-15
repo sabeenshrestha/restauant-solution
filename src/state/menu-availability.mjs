@@ -18,3 +18,18 @@ export function visibleMenu(menu, timeZone, now) {
     categories: categories.map(({ id, name }) => ({ id, name })),
     items: menu.items.filter(item => visible.has(item.categoryId)) };
 }
+
+
+// A guest or an assisted order sees only choices that can currently be selected.
+export function orderableItems(items) {
+  return items.flatMap(item => {
+    if (item.soldOut || item.dealComponents) return [];
+    const choices = (item.choices ?? []).map(({ options, ...group }) => ({
+      ...group, options: options.filter(option => !option.soldOut),
+    }));
+    if (choices.some(group => group.kind === 'required' && !group.options.length)) return [];
+    const available = choices.filter(group => group.options.length);
+    const { stationId: _station, dealComponents: _deal, soldOut: _soldOut, choices: _choices, ...detail } = item;
+    return [{ ...detail, ...(available.length ? { choices: available } : {}) }];
+  });
+}

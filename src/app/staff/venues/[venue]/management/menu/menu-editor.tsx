@@ -5,16 +5,18 @@ import Link from 'next/link';
 import { VenueLabel } from '../venue-icon';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuInput, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
+import { type DealComponentDraft, DealEditor, dealReview, newDealComponent, parseDealMoney, parseDealQuantity } from './deal-editor';
 import { MenuPublicationReview } from './menu-publication-review';
 import { staffApi } from '../../../../../../state/staff-api';
 
-type ItemDraft = Omit<MenuItem, 'priceCents' | 'dietary' | 'allergens' | 'choices'> & {
+type ItemDraft = Omit<MenuItem, 'priceCents' | 'dietary' | 'allergens' | 'choices' | 'dealComponents'> & {
   price: string;
   choices?: ChoiceDraft[];
+  dealComponents?: DealComponentDraft[];
   dietary: string;
   allergens: string;
 };
-type ChoiceDraft = Omit<ChoiceGroup, 'options'> & { options: { id: string; name: string; price: string }[] };
+type ChoiceDraft = Omit<ChoiceGroup, 'options'> & { options: { id: string; name: string; price: string; soldOut?: boolean }[] };
 const pricePattern = /^\d{1,6}(?:\.\d{1,2})?$/;
 function audCents(price: string) {
   const [whole, fraction = ''] = price.split('.');
@@ -26,8 +28,11 @@ const draftCategories = (data: MenuEditorData): CategoryDraft[] => data.categori
 }));
 const draftItems = (data: MenuEditorData): ItemDraft[] => data.items.map(item => ({
   ...item, price: (item.priceCents / 100).toFixed(2), dietary: item.dietary.join(', '), allergens: item.allergens.join(', '),
+  dealComponents: item.dealComponents?.map(({ quantity, shareCents, ...row }) => ({
+    ...row, quantity: String(quantity), share: (shareCents / 100).toFixed(2),
+  })),
   choices: item.choices?.map(group => ({ ...group, options: group.options.map(option => ({
-    id: option.id, name: option.name, price: (option.priceCents / 100).toFixed(2),
+    id: option.id, name: option.name, price: (option.priceCents / 100).toFixed(2), soldOut: option.soldOut,
   })) })),
 }));
 const labels = (value: string) => value.split(',').map(label => label.trim()).filter(Boolean);
@@ -37,12 +42,16 @@ function toMenuInput(categories: CategoryDraft[], items: ItemDraft[]): MenuInput
     categories: categories.map(({ name, id, windows }) => ({ id, name: name.trim(), windows: windows.map(
       ({ days, start, end }) => ({ days, start, end }),
     ) })),
-    items: items.map(({ price, dietary, allergens, choices, ...item }) => ({
-      id: item.id, categoryId: item.categoryId, ...(item.stationId ? { stationId: item.stationId } : {}),
+    items: items.map(({ price, dietary, allergens, choices, dealComponents, ...item }) => ({
+      id: item.id, categoryId: item.categoryId, ...(item.stationId ? { stationId: item.stationId } : {}), ...(item.soldOut ? { soldOut: true } : {}),
       name: item.name.trim(), description: item.description.trim(), photoUrl: item.photoUrl.trim(),
       priceCents: audCents(price), dietary: labels(dietary), allergens: labels(allergens),
+      ...(dealComponents ? { dealComponents: dealComponents.map(({ quantity, share, ...row }) => ({
+        ...row, quantity: parseDealQuantity(quantity), shareCents: parseDealMoney(share),
+      })) } : {}),
       ...(choices?.length ? { choices: choices.map(group => ({ ...group, name: group.name.trim(), options: group.options.map(
-        ({ price, ...option }) => ({ ...option, name: option.name.trim(), priceCents: audCents(price) }),
+        ({ price, soldOut, id, name }) => ({ id, name: name.trim(), priceCents: audCents(price),
+          ...(soldOut ? { soldOut: true } : {}) }),
       ) })) } : {}),
     })),
   };
@@ -91,6 +100,8 @@ function ChoiceEditor({ groups, onChange }: { groups: ChoiceDraft[]; onChange: (
           return <div className="venue-settings-row" key={option.id}>
             <label>Option {index + 1} name <input maxLength={60} value={option.name} onChange={event => edit({ name: event.target.value })} /></label>
             <label>Extra cost (AUD) <input inputMode="decimal" value={option.price} onChange={event => edit({ price: event.target.value })} /></label>
+            <label><input type="checkbox" checked={option.soldOut === true}
+              onChange={event => edit({ soldOut: event.target.checked })} /> Option {index + 1} sold out</label>
             <button type="button" disabled={group.options.length === 1} onClick={() => update({
               options: group.options.filter(entry => entry.id !== option.id),
             })}>Remove option {index + 1}</button>
@@ -118,6 +129,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   const [selectedId, setSelectedId] = useState(initial.items[0]?.id ?? '');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [dealsOnly, setDealsOnly] = useState(false);
   const itemHeading = useRef<HTMLHeadingElement>(null);
   const catalogueHeading = useRef<HTMLHeadingElement>(null);
   const categoryEditor = useRef<HTMLDetailsElement>(null);
@@ -137,7 +149,8 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   const categoryNames = new Map(categories.map(category => [category.id, category.name]));
   const activeItem = items.find(item => item.id === selectedId) ?? items[0];
   const query = search.trim().toLowerCase();
-  const listed = items.filter(item => (!categoryFilter || item.categoryId === categoryFilter) &&
+  const dishes = items.filter(row => !row.dealComponents && row.name.trim());
+  const listed = items.filter(item => (!dealsOnly || item.dealComponents) && (!categoryFilter || item.categoryId === categoryFilter) &&
     (!query || [item.name, categoryNames.get(item.categoryId) ?? ''].some(text => text.toLowerCase().includes(query))));
   const itemHidden = activeItem && !listed.some(item => item.id === activeItem.id);
   const editableCategories = categoryFilter || activeItem?.categoryId || categories[0]?.id;
@@ -170,11 +183,13 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
     setItems(rows => rows.map(row => row.id === id ? { ...row, ...update } : row));
     setDirty(true);
   }
-  function addItem(categoryId: string) {
+  function addItem(categoryId: string, deal = false) {
     const id = crypto.randomUUID();
-    setItems(rows => [...rows, { id, categoryId, name: '', description: '',
-      price: '', photoUrl: '', dietary: '', allergens: '' }]);
+    const next = { id, categoryId, name: '', description: '', price: '', photoUrl: '', dietary: '', allergens: '',
+      ...(deal ? { dealComponents: [newDealComponent(), newDealComponent()] } : {}) };
+    setItems(rows => [...rows, next]);
     setSearch('');
+    setDealsOnly(deal);
     setCategoryFilter(categoryId);
     selectItem(id);
     setDirty(true);
@@ -189,6 +204,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
     setPublished(next);
     setCategories(draftCategories(next));
     setItems(draftItems(next));
+    setDealsOnly(false);
     setCategoryFilter(value => next.categories.some(category => category.id === value) ? value : '');
     setDirty(false);
     setConflict(false);
@@ -243,6 +259,13 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
       setFeedback({ text: `Check dish choices for ${invalid.name}: name each group and option, and enter a valid extra cost.`, error: true });
       return;
     }
+    const badDeal = items.find(item => item.dealComponents &&
+      !dealReview(item.dealComponents, item.price, dishes, stationOptions).valid);
+    if (badDeal) {
+      selectItem(badDeal.id);
+      setFeedback({ text: `Check allocations for ${badDeal.name}: select each dish and prep station and match the deal price exactly.`, error: true });
+      return;
+    }
     try {
       const next = await publish({ venue, revision: published.revision, body: toMenuInput(categories, items) }).unwrap();
       reset(next);
@@ -269,6 +292,8 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
         <div className="menu-editor-actions">
           <button type="button" disabled={busy || items.length >= 150}
             onClick={() => editableCategories ? addItem(editableCategories) : addCategory()}>New item</button>
+          <button type="button" disabled={busy || items.length >= 150 || dishes.length < 2 || !editableCategories}
+            onClick={() => { if (editableCategories) addItem(editableCategories, true); }}>New deal</button>
           <button type="button" disabled={busy} onClick={() => {
             setAsOf(new Date());
             setReview('preview');
@@ -293,6 +318,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
         <button className="s08-secondary" type="button" onClick={() => {
           setSearch('');
           setCategoryFilter('');
+          setDealsOnly(false);
           catalogueHeading.current?.focus();
         }}>Show edited item</button>
       </div>}
@@ -310,12 +336,18 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
               </option>)}
             </select>
           </label>
+          <button type="button" className="s08-secondary" aria-pressed={dealsOnly}
+            onClick={() => setDealsOnly(value => !value)}>{`Deals (${items.filter(row => row.dealComponents).length})`}</button>
           <p className="s08-count" aria-live="polite">{listed.length} {listed.length === 1 ? 'item' : 'items'}</p>
           <ul className="s08-item-list">
             {listed.map(entry => <li key={entry.id}>
               <button type="button" aria-pressed={entry.id === item?.id} disabled={busy} onClick={() => selectItem(entry.id)}>
                 <span className="s08-item-top"><strong>{entry.name || 'Untitled item'}</strong>
                   <span>{pricePattern.test(entry.price) ? aud.format(audCents(entry.price) / 100) : 'No price'}</span></span>
+                {entry.dealComponents && <span className="s08-item-category">
+                  { `Deal · ${dealReview(entry.dealComponents, entry.price, dishes, stationOptions).valid ? 'Reconciled' : 'Unreconciled'}` }
+                </span>}
+                {entry.soldOut && <span className="s08-item-category">Sold out</span>}
                 <span className="s08-item-category">{categoryNames.get(entry.categoryId) || 'Untitled category'}{entry.stationId
                   ? ` · ${stationOptions?.find(station => station.id === entry.stationId)?.name ?? 'Station unavailable'}` : ''}</span>
               </button>
@@ -338,6 +370,9 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
                 <label>Price (AUD) <input required inputMode="decimal" placeholder="18.50" value={item.price}
                   onChange={event => changeItem(item.id, { price: event.target.value })} /></label>
               </div>
+              <label><input type="checkbox" checked={item.soldOut === true}
+                onChange={event => changeItem(item.id, { soldOut: event.target.checked })} /> Mark {item.dealComponents ? 'deal' : 'item'} sold out</label>
+              <p>Availability changes apply when you publish the menu.</p>
               <label>Description <textarea maxLength={500} value={item.description}
                 onChange={event => changeItem(item.id, { description: event.target.value })} /></label>
               <div className="menu-editor-photo-field">
@@ -348,6 +383,9 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
                 onChange={event => changeItem(item.id, { dietary: event.target.value })} /></label>
               <label>Allergen labels (comma separated) <input value={item.allergens}
                 onChange={event => changeItem(item.id, { allergens: event.target.value })} /></label>
+              {item.dealComponents ? <DealEditor rows={item.dealComponents} price={item.price}
+                dishes={dishes} stations={stationOptions} onRefresh={compareLatest}
+                onChange={dealComponents => changeItem(item.id, { dealComponents })} /> : <>
               <label>Routing station (optional)
                 <select value={item.stationId ?? ''} onChange={event => changeItem(item.id, { stationId: event.target.value || undefined })}>
                   <option value="">Unassigned</option>
@@ -358,6 +396,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
               </label>
               <button className="s08-secondary" disabled={busy} type="button" onClick={compareLatest}>Refresh routing stations</button>
               <ChoiceEditor groups={item.choices ?? []} onChange={choices => changeItem(item.id, { choices })} />
+              </>}
               <button className="s08-secondary" type="button" onClick={() => {
                 setItems(rows => rows.filter(row => row.id !== item.id)); setDirty(true);
               }}>Remove item</button>
