@@ -1,6 +1,7 @@
 import { afterEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { StaffHeader } from '../../../src/app/staff/staff-header';
+import { useMenuNavigationGuard } from '../../../src/app/staff/staff-navigation-guard';
 import { useStaffHeaderSave } from '../../../src/app/staff/staff-header-save';
 import { ProfileForm } from '../../../src/app/staff/profile/profile-form';
 
@@ -67,4 +68,24 @@ test('profile name update carries the current profile scope and version without 
   expect(request.headers['X-Staff-Scope']).toBe('qa-scope');
   expect(JSON.parse(request.body)).toEqual({name:'New Name',version:0});
   expect(mockRefresh).toHaveBeenCalled();
+});
+
+test('sign out uses the same draft guard and keeps the profile menu open if cancelled', () => {
+  function Draft() {
+    useMenuNavigationGuard(true, false);
+    return <p>Unpublished changes</p>;
+  }
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  const signOutAction = jest.fn();
+  try {
+    render(<StaffHeader profile={profile} venues={[]} signOutAction={signOutAction}><Draft /></StaffHeader>);
+    fireEvent.click(screen.getByRole('button', { name: 'Profile menu' }));
+    const signOut = screen.getByRole('button', { name: 'Sign out' });
+    expect(fireEvent.submit(signOut.closest('form'))).toBe(false);
+    expect(confirm).toHaveBeenCalledWith('Leave without publishing your menu edits?');
+    expect(signOutAction).not.toHaveBeenCalled();
+    expect(signOut).toBeVisible();
+  } finally {
+    confirm.mockRestore();
+  }
 });
