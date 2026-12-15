@@ -209,15 +209,15 @@ test('workspaces show only the destinations and management options appropriate t
   expect(screen.getByText('No stations configured.')).toBeVisible();
   expect(screen.queryByText(/Table 12/)).not.toBeInTheDocument();
   const stations = screen.getByRole('navigation', { name: 'Station navigation' });
-  expect(within(stations).getByRole('link', {name:'Station board'})).toHaveAttribute('href', '#work-queue');
-  expect(within(stations).getByRole('link', {name:'All stations'})).toHaveAttribute('href', '#station-filter');
+  expect(within(stations).getByRole('button', {name:'Station board'})).toHaveAttribute('aria-controls', 'work-queue');
+  expect(within(stations).getByRole('button', {name:'All stations'})).toHaveAttribute('aria-controls', 'work-queue');
   expect(screen.queryByRole('link', {name:'Staff directory'})).not.toBeInTheDocument();
   readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, floors:[], role:'runner' });
   v.rerender(await Workspace(ctx({ workspace:'runner' })));
   expect(screen.getByText('Runner assignments')).toBeVisible();
   expect(screen.getByRole('link',{name:'Browse published menu'})).toBeVisible();
   const runner = screen.getByRole('navigation', {name:'Runner navigation'});
-  expect(within(runner).getByRole('link', {name:'All queues'})).toHaveAttribute('href', '#work-queue');
+  expect(within(runner).getByRole('button', {name:'All queues'})).toHaveAttribute('aria-controls', 'work-queue');
   expect(within(runner).getByRole('link', {name:'Floor'})).toHaveAttribute('href', '#runner-floor-filter');
   expect(within(runner).getByRole('link', {name:'Tables'})).toHaveAttribute('href', '#runner-tables');
   expect(screen.queryByRole('navigation',{name:'Venue navigation'})).not.toBeInTheDocument();

@@ -5,7 +5,9 @@ The venue navigation and management section titles share local SVG icons, with v
 
 ## QA status · 15 December 2026
 
-Tested [develop at 788c384](https://github.com/sabeenshrestha/restauant-solution/commit/788c3843830b0862a7fcc60732757f4d06cb6496). All 103 frontend tests across 12 suites and 59 targeted Node tests passed, with no skips. Database tests used an isolated MongoDB replica set. [Project checks also passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49459062609).
+Baseline tested on [develop at 788c384](https://github.com/sabeenshrestha/restauant-solution/commit/788c3843830b0862a7fcc60732757f4d06cb6496). All 103 frontend tests across 12 suites and 59 targeted Node tests passed, with no skips. Database tests used an isolated MongoDB replica set. [Project checks also passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49459062609).
+
+**Service queue follow-up (CR-16–CR-19).** Local QA on the fixes based on `1a12644` passed 113 frontend, 73 backend and 86 Node tests. In a browser with 241 synthetic paid components, the Manager saw both orders and all 723 dishes. The Cook switched between active and completed work and reset the station. The Runner served the final three ready dishes on the second page, then saw all 240 remaining components after the selected floor disappeared. Automated tests covered device clocks 45 seconds ahead and behind, stale actions, and interrupted pagination.
 
 **Passed** covers the automated checks named in that row. **Pending** means the full workflow is still open. This run did not verify every Stitch variant in a browser, hosted Auth0, physical printing, live email delivery or production readiness. Keep release gates in the last column open until verified.
 
@@ -29,14 +31,14 @@ Tested [develop at 788c384](https://github.com/sabeenshrestha/restauant-solution
 | S16 Immediate table help | **Pending** | Guest screens give in-person directions. | Sending a help request to staff |
 | S17 Guest feedback | **Passed** — Validation, retry and case reference | Phone-oriented category cards, field and summary validation, optional table/order disclosure, and a separate confirmation with category and copyable case reference. Table help gives in-person directions. | No immediate staff alert, guest contact collection or FB-04 privacy sign-off; live feedback stays gated. |
 | S18 Assisted ordering and guest link | **Pending** | — | End-to-end workflow |
-| S19 Station board | **Passed** — Partial preparation and stale action rejection | Paid station work, acknowledgement, partial or full preparation/ready actions, and read-only stale views. | No offline action queue or production payment dispatch. |
+| S19 Station board | **Passed** — Partial preparation, station navigation, clock skew and stale action rejection | Paid station work, acknowledgement, partial or full preparation/ready actions, and read-only stale views. | No offline action queue or production payment dispatch. |
 | S20 Whole-order expediter | **Pending** | — | End-to-end workflow |
-| S21 Runner deliveries | **Passed** — Ready quantities and assignment checks | Floor filtering, ready and outstanding quantities, and partial serving guarded by live assignment, destination and ticket revisions. | No offline replay or cancellation writer. |
+| S21 Runner deliveries | **Passed** — Ready quantities, assignment checks and floor reset after delivery | Floor filtering, ready and outstanding quantities, and partial serving guarded by live assignment, destination and ticket revisions. | No offline replay or cancellation writer. |
 | S22 Runner handover | **Passed** — Handover confirmation and stale revisions | Floor filter and explicit handover confirmation with the latest outstanding work. | Does not move an order or mark a dish served. |
 | S23 Floor requests and claims | **Pending** | — | End-to-end workflow |
 | S24 Offline work and reconnect | **Pending** | Guest drafts survive disconnection and service boards restrict stale writes. | Queued offline actions and replay on reconnect |
 | S25 Manager conflict review | **Pending** | — | End-to-end workflow |
-| S26 Live kitchen queue | **Passed** — Order counts and overdue warnings | Distinct order counts, stage dish counts, elapsed waits, stale views and a two-minute unacknowledged warning. | No station heartbeat, push paging or manager acknowledgement override. |
+| S26 Live kitchen queue | **Passed** — Multi-page order counts and overdue warnings | Distinct order counts, stage dish counts, elapsed waits, stale views and a two-minute unacknowledged warning. | No station heartbeat, push paging or manager acknowledgement override. |
 | S27 Stalled ticket detail | **Pending** | The queue flags overdue acknowledgements. | Individual stalled-ticket investigation and recovery |
 | S28 Order and payment lookup | **Pending** | — | End-to-end workflow |
 | S29 Transfer one order | **Pending** | — | End-to-end workflow |
@@ -56,7 +58,7 @@ The shared header follows the Stitch reference: brand, notifications, help, cont
 
 The shared signed-in venue workspace uses the desktop navigation frame from Stitch S03–S08, S22, S26, and S32–S34: a flush 16rem rail with a straight divider and page content on the canvas. Settings, staff, menus, QR tools, ordering, assignments, audit and feedback reuse that frame. The rail starts with Stitch’s five configuration destinations; additional functional links remain available without changing permissions. Settings no longer repeats the rail inside the page. Rounded forms and detail cards are preserved. Narrow management screens use a scrollable row instead of copying every prototype drawer variant.
 
-S19 adds a Cook station rail with links to the live board, completed view and station filter. S21 uses a bottom bar for Runner queues, floor filtering and tables, matching the mobile reference. Unavailable prototype settings and actions are not exposed. S01/S02 sign-in and venue entry, public guest flows, and assisted menu browsing keep their separate layouts. This aligns the navigation shells, not the internal detail layouts or unimplemented actions of every mockup.
+S19 adds a Cook station rail with controls to switch between active and completed work and clear the station filter. S21 uses a bottom bar for Runner queues, floor filtering and tables, matching the mobile reference. Unavailable prototype settings and actions are not exposed. S01/S02 sign-in and venue entry, public guest flows, and assisted menu browsing keep their separate layouts. This aligns the navigation shells, not the internal detail layouts or unimplemented actions of every mockup.
 
 The kitchen, runner and management workspaces now show the station board, deliveries and live queue respectively. Service tests used seeded paid tickets. Payment dispatch and offline action replay remain open.
 

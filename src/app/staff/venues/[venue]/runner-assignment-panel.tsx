@@ -115,7 +115,11 @@ export function RunnerAssignmentPanel({ venue, manage, work }: { venue: string; 
 
   const data = query.currentData;
   const floors = [...new Set(data?.tables.map(table => table.floor) ?? [])].sort();
-  const tables = data?.tables.filter(table => !floor || table.floor === floor) ?? [];
+  const selectedFloor = floors.includes(floor) ? floor : '';
+  useEffect(() => {
+    if (data && floor && !selectedFloor) setFloor('');
+  }, [data, floor, selectedFloor]);
+  const tables = data?.tables.filter(table => !selectedFloor || table.floor === selectedFloor) ?? [];
   const shown = data && (!manage || data.canManage) && !query.isError;
   return <section className="directory" aria-label={manage ? 'Manage table assignments' : 'Runner table assignments'}>
     <h2>{manage ? 'Assign or hand over tables' : 'Tables and assignments'}</h2>
@@ -123,10 +127,10 @@ export function RunnerAssignmentPanel({ venue, manage, work }: { venue: string; 
     <button type="button" disabled={query.isFetching} onClick={() => void refetch()}>Refresh assignments</button>
     {query.isLoading && <p>Loading assignments…</p>}
     {query.isError && <p role="alert">{failure(query.error)}</p>}
-    {shown && work && <label>Filter assignment floor<select value={floor} onChange={event => setFloor(event.target.value)}>
+    {shown && work && <label>Filter assignment floor<select value={selectedFloor} onChange={event => setFloor(event.target.value)}>
       <option value="">All floors</option>{floors.map(name => <option key={name}>{name}</option>)}
     </select></label>}
-    {shown && !tables.length && <p>{floor ? 'No active tables on this floor.' : 'No active tables configured.'}</p>}
+    {shown && !tables.length && <p>{selectedFloor ? 'No active tables on this floor.' : 'No active tables configured.'}</p>}
     {shown && tables.length > 0 && <ul>{tables.map(table => manage
       ? <AssignmentRow key={table.id} venue={venue} table={table} runners={data.runners} work={work} />
       : <li key={table.id}><strong>{table.label} · {table.floor}</strong><p>{label[table.status]}</p></li>)}</ul>}

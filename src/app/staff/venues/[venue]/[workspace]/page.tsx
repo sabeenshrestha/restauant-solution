@@ -7,6 +7,7 @@ import { readWorkspaceDestinations } from '../../../../../server/venue-settings.
 import { staffDatabase } from '../../../../../server/staff-db.mjs';
 import { requireIdentity, workspaceLabels } from '../../../access';
 import { signOut } from '../../../actions';
+import { QueueViewButton, ServiceFilters } from '../service-filters';
 import { ServiceBoard } from '../service-board';
 import { RunnerAssignmentPanel } from '../runner-assignment-panel';
 
@@ -55,25 +56,25 @@ export default async function Workspace({
       </form>
     </div>
   );
-  if (workspace === 'kitchen') return <StaffWorkspaceFrame navigation={
+  if (workspace === 'kitchen') return <ServiceFilters><StaffWorkspaceFrame navigation={
     <aside className="s08-sidebar">
       <div className="s08-role"><strong>{authorised.name}</strong><span>Cook</span></div>
       <nav aria-label="Station navigation">
-        <a href="#work-queue"><VenueLabel icon="menu">Station board</VenueLabel></a>
-        <a href="#station-completed-filter"><VenueLabel icon="assignments">Completed view</VenueLabel></a>
-        <a href="#station-filter"><VenueLabel icon="stations">All stations</VenueLabel></a>
+        <QueueViewButton view="active"><VenueLabel icon="menu">Station board</VenueLabel></QueueViewButton>
+        <QueueViewButton view="completed"><VenueLabel icon="assignments">Completed view</VenueLabel></QueueViewButton>
+        <QueueViewButton view="stations"><VenueLabel icon="stations">All stations</VenueLabel></QueueViewButton>
         <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>
       </nav>
     </aside>
-  }>{content}</StaffWorkspaceFrame>;
-  if (workspace === 'runner') return <StaffWorkspaceFrame mode="bottom" navigation={
+  }>{content}</StaffWorkspaceFrame></ServiceFilters>;
+  if (workspace === 'runner') return <ServiceFilters><StaffWorkspaceFrame mode="bottom" navigation={
     <nav className="rs-runner-nav" aria-label="Runner navigation">
-      <a href="#work-queue"><VenueLabel icon="overview">All queues</VenueLabel></a>
+      <QueueViewButton view="deliveries"><VenueLabel icon="overview">All queues</VenueLabel></QueueViewButton>
       <a href="#runner-floor-filter"><VenueLabel icon="choices">Floor</VenueLabel></a>
       <a href="#runner-tables"><VenueLabel icon="tables">Tables</VenueLabel></a>
       <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>
     </nav>
-  }>{content}</StaffWorkspaceFrame>;
+  }>{content}</StaffWorkspaceFrame></ServiceFilters>;
   return <StaffWorkspaceFrame navigation={
     <VenueNavigation venue={venue} venueName={authorised.name} current="" feedbackQr={feedbackEnabled()}
       roleLabel={authorised.role === 'super_admin' ? 'Super Admin' : 'Manager'} />
