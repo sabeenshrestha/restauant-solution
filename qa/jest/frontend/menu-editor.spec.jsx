@@ -78,3 +78,29 @@ test('publishes configured required options as AUD cents, not shopper-entered to
     { name: 'Size', kind: 'required', options: [{ name: 'Large', priceCents: 225 }] },
   ]);
 });
+
+test('searches and filters the catalogue, focuses a single item, and preserves edits across selections', () => {
+  const item = (id, categoryId, name) => ({
+    id, categoryId, name, description: '', priceCents: 1200, dietary: [], allergens: [], photoUrl: '',
+  });
+  render(<MenuEditor venue="bistro" venueName="Bistro" roleLabel="Manager" initial={{
+    revision: 4, timeZone: 'Australia/Sydney',
+    categories: [{ id: 'mains', name: 'Mains', windows: [] }, { id: 'drinks', name: 'Drinks', windows: [] }],
+    items: [item('momo', 'mains', 'Momo'), item('lassi', 'drinks', 'Lassi')],
+  }} />);
+  expect(screen.getByRole('navigation', { name: 'Venue navigation' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Stations' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#stations');
+  expect(screen.getByLabelText('Item name')).toHaveValue('Momo');
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Keep this draft' } });
+  fireEvent.change(screen.getByLabelText('Search items'), { target: { value: 'lassi' } });
+  expect(screen.queryByRole('button', { name: /Momo/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Lassi/ }));
+  expect(screen.getByRole('heading', { name: 'Lassi' })).toHaveFocus();
+  fireEvent.change(screen.getByLabelText('Search items'), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Filter by category'), { target: { value: 'mains' } });
+  expect(screen.queryByRole('button', { name: /Lassi/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Momo/ }));
+  expect(screen.getByLabelText('Description')).toHaveValue('Keep this draft');
+  expect(screen.getByRole('button', { name: 'Publish menu' })).toBeEnabled();
+  expect(publish).not.toHaveBeenCalled();
+});

@@ -216,6 +216,7 @@ test.each([
   query.mockRejectedValueOnce(new Error('temporarily unavailable'));
   await expect(page(ctx())).rejects.toThrow('temporarily unavailable');
   query.mockResolvedValueOnce(data);
+  if (page === MenuPage) workspaceVenue.mockResolvedValueOnce({ name: 'Bistro', role: 'manager' });
   render(await page(ctx()));
   expect(screen.getByRole('heading',{name:title})).toBeVisible();
   expect(query).toHaveBeenLastCalledWith({}, identity, 'bistro');
