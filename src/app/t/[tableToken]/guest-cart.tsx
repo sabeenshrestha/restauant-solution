@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import { MenuDisplay } from '../../menu-display';
-import { RestaurantBrand } from '../../restaurant-brand';
 import { guestCartActions as actions, makeGuestCartStore, cartLineDisplay, keyOfLine, maxCartLines, maxCartNote, maxCartQuantity, readCart, type CartLine, type GuestCartStore } from '../../../state/guest-cart';
 import { CartReviewPanel, formatReviewTotal, type ReviewResponse, type ServiceBlock } from './cart-review-panel';
 import { priceChoices } from '../../../state/menu-choices.mjs';
@@ -258,14 +257,12 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
   const selectedItem = customising && visibleItems.get(customising.itemId);
 
   return <div className="guest-cart" id={isStatus ? 'status' : isOrder ? 'order' : 'menu'}>
-    <RestaurantBrand context={isStatus ? 'Draft status' : isOrder ? 'Your order' : 'Table menu'} />
-    <header className="rs-guest-card cart-table">
+    <header className="cart-table">
+      <h1 ref={tableHeading} tabIndex={-1}>{table.venueName} <span aria-hidden="true">·</span> {table.tableLabel}</h1>
       <div className="cart-table-heading">
-        <p className="rs-eyebrow">{isOrder ? 'Confirmed seating' : table.venueName}</p>
+        <span className="cart-table-floor">{table.floorName}</span>
         <span className="cart-badge" data-notice={!online || readOnly}>{online ? serviceLabels[service] : 'Offline'}</span>
       </div>
-      <h1 ref={tableHeading} tabIndex={-1}>{isOrder ? table.venueName : table.tableLabel}</h1>
-      <p>{isOrder ? `${table.floorName} · ${table.tableLabel}` : table.floorName}</p>
     </header>
     {!online && <section className="cart-notice" aria-label="Offline cart">
       <p role="status">Connection lost. {canSave ? 'Your cart is saved on this device.' : 'Keep this page open to retain your cart.'} No order will be sent.</p>
@@ -282,12 +279,11 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
     </section>}
     {statusNotice && <p className="cart-notice" role="status">{statusNotice}</p>}
     {!canSave && <p className="cart-notice" role="status">This browser can’t save your cart. Keep this page open to retain it.</p>}
-    {!isOrder && !isStatus && !customising && service !== 'table_unavailable' && <details className="rs-guest-card s09-table-help">
+    {!isOrder && !isStatus && !customising && service !== 'table_unavailable' && <details className="s09-table-help">
       <summary>Need table help?</summary>
       <p>Ask a staff member in person and mention {table.floorName} · {table.tableLabel}. This page does not send a notification.</p>
     </details>}
     {isStatus ? <section className="rs-guest-card cart-draft-status" aria-labelledby="draft-status-title">
-      <p className="rs-eyebrow">{table.tableLabel} · {table.floorName}</p>
       <h2 id="draft-status-title">No order sent</h2>
       <p>{count ? (canSave ? 'Your cart is a draft saved on this device.' : 'Keep this page open to retain your draft.')
         : 'There are no items in your draft cart.'}</p>
