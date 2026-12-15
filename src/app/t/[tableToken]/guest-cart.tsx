@@ -325,7 +325,7 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
               ? [{ ...line, ...cartLineDisplay(item.name, describeSelection(item, price.labels)),
                 quotedUnitCents: price.unitPriceCents, quotedRevision: result.menu.revision }] : [];
           })));
-          closeReview('Updated draft saved. No order was placed.');
+          closeReview('Draft updated. No order was placed.');
         }} /> : !ready ? <p role="status">Loading your saved cart…</p> : count === 0 ? <div className="rs-guest-card cart-empty">
         <span className="cart-empty-icon" aria-hidden="true">▤</span>
         <h3>Your cart is empty</h3>
