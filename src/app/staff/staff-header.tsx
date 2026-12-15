@@ -23,10 +23,24 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
   const [save, registerSave] = useState<HeaderSave>();
   const guard = useRef<NavigationGuard | undefined>(undefined);
   const registerGuard = useCallback((value?: NavigationGuard) => { guard.current = value; }, []);
+  const header = useRef<HTMLElement>(null);
   const tools = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const [menu, setMenu] = useState<HeaderMenu>();
   const path = usePathname();
+  useEffect(() => {
+    const element = header.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const update = () => root.style.setProperty('--rs-staff-header-height', `${element.offsetHeight}px`);
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(element, { box: 'border-box' });
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--rs-staff-header-height');
+    };
+  }, []);
   useEffect(() => { if (path) setMenu(undefined); }, [path]);
   useEffect(() => {
     if (!menu) return;
@@ -60,7 +74,7 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
   const initials = profile.name.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]?.toLocaleUpperCase()).join('') || 'RS';
   return <StaffNavigationGuardContext.Provider value={registerGuard}>
     <StaffSaveContext.Provider value={registerSave}>
-    <header className="rs-staff-header">
+    <header className="rs-staff-header" ref={header}>
       <Link className="rs-staff-home" onNavigate={navigate} href="/staff/venues"><span><Icon name="utensils" /></span>Restaurant Solution</Link>
       <div className="rs-staff-tools" ref={tools}>
         <button {...toggle('notifications')} className="rs-staff-tool" aria-label="Notifications"><Icon name="bell" /></button>

@@ -21,3 +21,8 @@
 @media (max-width: 37rem) { .rs-staff-tools { position: static; } .rs-staff-header { position: relative; } .rs-staff-popover { inset-inline-end: .7rem; top: 100%; } }
 
 .staff-card:has(.rs-profile-form) { box-sizing: border-box; width: min(42rem, 100%); min-width: 0; }
+
+@media screen {
+  body:has(.rs-workspace-sidebar) .rs-staff-header { position: sticky; top: 0; z-index: 20; }
+  html:has(.rs-staff-header):has(.rs-workspace-sidebar) { scroll-padding-block-start: var(--rs-staff-header-height, 0px); }
+}
