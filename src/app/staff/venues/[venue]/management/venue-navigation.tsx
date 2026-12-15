@@ -18,13 +18,13 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
   const base = `/staff/venues/${encodeURIComponent(venue)}/management`;
   const admin = roleLabel === 'Super Admin';
   const links: (readonly [string, string, VenueIconName])[] = [
-    ['Overview', '', 'overview'],
-    ...(admin ? [['Add venue', 'add-venue', 'addVenue'] as const] : []),
     ['Venue configuration', 'settings', 'venue'],
     ['Service hours', 'settings#service-hours', 'hours'],
     ['Floors & tables', 'settings#floors-tables', 'tables'],
     ['Stations', 'settings#stations', 'stations'],
-    ...(current === 'settings' ? [['Feedback email', 'settings#feedback-settings', 'mail'] as const] : []),
+    ['Feedback & alerts', 'settings#feedback-settings', 'mail'],
+    ['Overview', '', 'overview'],
+    ...(admin ? [['Add venue', 'add-venue', 'addVenue'] as const] : []),
     ['Staff directory', 'staff', 'staff'],
     ['Table assignments', 'table-assignments', 'assignments'],
     ['Ordering controls', 'ordering', 'ordering'],
@@ -39,19 +39,29 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     <div className="s08-role"><strong>{venueName}</strong><span>{roleLabel}</span></div>
     <nav aria-label="Venue navigation">
       {links.map(([label, path, icon]) => current === path
-        ? <span key={path} className="s08-current" aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
-        : <Link key={path} href={path ? `${base}/${path}` : base} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>)}
+        ? <span key={path} className={path ? 's08-current' : 's08-current rs-workspace-more'} aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
+        : <Link key={path} href={path ? `${base}/${path}` : base} className={path ? undefined : 'rs-workspace-more'} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>)}
       <Link href="/staff/venues" prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon="access">Venue access</VenueLabel></Link>
     </nav>
   </aside>;
 }
 
-export function ManagementFrame({ children, ...props }: Omit<NavigationProps, 'current'> & { children: ReactNode }) {
-  const page = useSelectedLayoutSegment();
-  // The menu editor supplies the same navigation with its unsaved-draft guard.
-  if (page === 'menu') return children;
-  return <div className={page === 'settings' ? 's08-layout s04-workspace' : 's08-layout'}>
-    <VenueNavigation {...props} current={page ?? ''} />
+export function StaffWorkspaceFrame({ navigation, children, mode = 'sidebar' }: {
+  navigation: ReactNode;
+  children: ReactNode;
+  mode?: 'sidebar' | 'bottom';
+}) {
+  return <div className={mode === 'bottom' ? 's08-layout rs-workspace-bottom' : 's08-layout rs-workspace-sidebar'}>
+    {navigation}
     <div className="management-content">{children}</div>
   </div>;
+}
+
+export function ManagementFrame({ children, ...props }: Omit<NavigationProps, 'current'> & { children: ReactNode }) {
+  const page = useSelectedLayoutSegment();
+  // The menu editor supplies the same frame with its unsaved-draft guard.
+  if (page === 'menu') return children;
+  return <StaffWorkspaceFrame navigation={<VenueNavigation {...props} current={page ?? ''} />}>
+    {children}
+  </StaffWorkspaceFrame>;
 }

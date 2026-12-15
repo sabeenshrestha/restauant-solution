@@ -187,33 +187,84 @@ body:has(.staff-shell) {
   .s08-panes { grid-template-columns: minmax(13rem, .88fr) minmax(0, 1.72fr); }
 }
 
-.staff-shell .staff-card:has(.s08-layout) {
-  width: min(100%, 96rem);
-  margin-block: 0;
-  padding: clamp(.75rem, 2vw, 1.65rem);
-  background: var(--rs-paper);
-}
-.staff-card > .s08-layout { margin-top: 1.25rem; }
-.staff-shell .staff-card:has(> .s04-workspace) { padding: 0; background: transparent; border: 0; }
-.staff-card > .s04-workspace { margin-top: 0; }
-.management-content {
-  min-width: 0;
-  background: var(--rs-surface);
-  border: 1px solid var(--rs-line);
-  border-radius: var(--rs-radius);
-  padding: clamp(.8rem, 2.2vw, 2rem);
-}
+.management-content { min-width: 0; }
 .management-content > a:first-child { display: none; }
 .staff-card .s08-sidebar nav { font-size: .91rem; }
-.staff-card .s08-sidebar nav > :last-child { border-top: 1px solid var(--rs-line); }
+.staff-card .s08-sidebar nav > :is(.rs-workspace-more, :last-child) { border-top: 1px solid var(--rs-line); }
 .staff-card .s08-sidebar .s08-current { box-shadow: inset 3px 0 var(--rs-teal); }
+
+@media screen {
+  /* The rail starts at the viewport edge. Only the navigation items and page
+     content have interior padding; neither side has an enclosing card. */
+  .staff-shell:has(> .staff-card > .s08-layout) {
+    display: block;
+    min-height: calc(100svh - 4.5rem);
+    padding: 0;
+  }
+  .staff-shell .staff-card:has(> .s08-layout) {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+  .staff-card > .s08-layout {
+    gap: 0;
+    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: calc(100svh - 4.5rem);
+  }
+  .s08-layout > .management-content {
+    padding: clamp(1rem, 2vw, 2rem);
+  }
+  .s08-layout > .s08-sidebar {
+    position: static;
+    padding: 1rem .75rem;
+    background: var(--rs-muted);
+    border: 0;
+    border-block-end: 1px solid var(--rs-line);
+    border-radius: 0;
+  }
+  .rs-workspace-bottom > .management-content {
+    box-sizing: border-box;
+    width: min(100%, 46rem);
+    justify-self: center;
+    padding-block-end: calc(5.25rem + env(safe-area-inset-bottom));
+  }
+  .rs-runner-nav {
+    position: fixed;
+    z-index: 5;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: stretch;
+    background: var(--rs-surface);
+    border-block-start: 1px solid var(--rs-line);
+    padding: .3rem .4rem max(.3rem, env(safe-area-inset-bottom));
+  }
+  .staff-card .rs-runner-nav a {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    text-align: center;
+    text-decoration: none;
+    font-size: .8rem;
+  }
+  .rs-runner-nav .venue-label { flex-direction: column; gap: .15rem; }
+  .staff-card .rs-runner-nav a:hover { background: var(--rs-teal-soft); }
+  .rs-workspace-bottom [id] { scroll-margin-block: .75rem 5rem; }
+}
 @media screen and (min-width: 48rem) {
-  .s08-layout { grid-template-columns: 14rem minmax(0, 1fr); gap: 1.25rem; }
-  .s08-sidebar { position: sticky; top: .5rem; max-height: calc(100svh - 1rem); overflow-y: auto; }
+  .staff-card > .rs-workspace-sidebar { grid-template-columns: 16rem minmax(0, 1fr); }
+  .rs-workspace-sidebar > .s08-sidebar {
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--rs-line);
+  }
   .s08-sidebar nav { display: grid; }
 }
-@media screen and (min-width: 48rem) and (max-width: 65rem) {
-  .s08-panes { grid-template-columns: 1fr; }
+@media screen and (min-width: 48rem) and (max-width: 67.99rem) {
+  .staff-card .s08-layout :is(.s08-panes, .s03-panes) { grid-template-columns: minmax(0, 1fr); }
 }
 @media screen and (max-width: 47.99rem) {
   .staff-card .s08-sidebar nav { flex-wrap: nowrap; overflow-x: auto; padding: .3rem; }
@@ -293,12 +344,6 @@ body:has(.staff-shell) {
 @media screen and (min-width: 49rem) {
   .s03-panes { grid-template-columns: minmax(12rem, .85fr) minmax(0, 1.25fr); }
 }
-@media screen and (min-width: 48rem) and (max-width: 68rem) {
-  .s08-layout:is(.s04-workspace, :has(.s03-directory)) { grid-template-columns: minmax(0, 1fr); }
-  .s08-layout:is(.s04-workspace, :has(.s03-directory)) > .s08-sidebar { position: static; max-height: none; }
-  .s08-layout:is(.s04-workspace, :has(.s03-directory)) > .s08-sidebar nav { display: flex; }
-}
-
 /* Venue glyphs are decorative and retain the same label and focus target. */
 .venue-label { display: inline-flex; align-items: center; gap: .55em; min-width: 0; }
 .venue-label > span { min-width: 0; overflow-wrap: anywhere; }

@@ -137,16 +137,16 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
     {!online && <p className="service-warning">Offline. The last loaded view is read-only; actions aren’t queued on this device.</p>}
     {query.isError && <p className="service-warning" role="alert">{snapshot ? 'The queue couldn’t refresh. Check the connection before acting.' : 'The service queue is unavailable.'}</p>}
     {snapshot?.truncated && <p className="service-warning">Only the first 240 components are shown. Totals below reflect the displayed records.</p>}
-    {snapshot && <>
-      {mode === 'kitchen' && <div className="service-controls">
-        <label>Preparation station<select value={station} onChange={event => setStation(event.target.value)}>
-          <option value="">All stations</option>{snapshot.stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select></label>
-        <button type="button" aria-pressed={completed} onClick={() => setCompleted(!completed)}>{completed ? 'Showing ready and cancelled' : 'Show ready and cancelled'}</button>
-      </div>}
-      {mode === 'runner' && <div className="service-controls"><label>Filter by floor<select value={floor} onChange={event => setFloor(event.target.value)}>
+    {mode === 'runner' && <div className="service-controls" id="runner-floor-filter"><label>Filter by floor<select disabled={!snapshot} value={floor} onChange={event => setFloor(event.target.value)}>
         <option value="">All floors</option>{floors.map(f => <option key={f}>{f}</option>)}
       </select></label></div>}
+    {snapshot && <>
+      {mode === 'kitchen' && <div className="service-controls">
+        <label id="station-filter">Preparation station<select value={station} onChange={event => setStation(event.target.value)}>
+          <option value="">All stations</option>{snapshot.stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select></label>
+        <button type="button" id="station-completed-filter" aria-pressed={completed} onClick={() => setCompleted(!completed)}>{completed ? 'Showing ready and cancelled' : 'Show ready and cancelled'}</button>
+      </div>}
       {mode === 'management' && <>
         {!stale && waiting.length > 0 && <div className="service-warning" role="status">
           <strong>2+ minutes without kitchen acknowledgement</strong>

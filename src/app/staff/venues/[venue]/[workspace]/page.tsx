@@ -1,5 +1,5 @@
 import { VenueLabel } from '../management/venue-icon';
-import { VenueNavigation } from '../management/venue-navigation';
+import { StaffWorkspaceFrame, VenueNavigation } from '../management/venue-navigation';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { feedbackEnabled } from '../../../../../server/feedback.mjs';
@@ -29,15 +29,15 @@ export default async function Workspace({
       <h1>{workspace === 'management' ? <VenueLabel icon="overview">{workspaceLabels[workspace]}</VenueLabel> : workspaceLabels[workspace]}</h1>
       <p>{authorised.name}</p>
       {workspace !== 'runner' && (
-        <section aria-label="Preparation stations">
+        <section id="preparation-stations" aria-label="Preparation stations">
           <h2><VenueLabel icon="stations">Preparation stations</VenueLabel></h2>
           {authorised.stations.length ? <ul>{authorised.stations.map(row =>
             <li key={row.id}>{row.name} ({row.type})</li>)}</ul> : <p>No stations configured.</p>}
         </section>
       )}
       {(workspace === 'kitchen' || workspace === 'runner' || workspace === 'management') &&
-        <ServiceBoard venue={venue} mode={workspace} />}
-      {workspace === 'runner' && <RunnerAssignmentPanel venue={venue} manage={false} />}
+        <div id="work-queue"><ServiceBoard venue={venue} mode={workspace} /></div>}
+      {workspace === 'runner' && <div id="runner-tables"><RunnerAssignmentPanel venue={venue} manage={false} /></div>}
       {workspace !== 'kitchen' && (
         <Link href={`/staff/venues/${encodeURIComponent(venue)}/menu`}>Browse published menu</Link>
       )}
@@ -50,16 +50,32 @@ export default async function Workspace({
             : <p>No tables configured.</p>}
         </section>
       )}
-      {workspace !== 'management' && <Link href="/staff/venues">Venue access</Link>}
       <form action={signOut}>
         <button type="submit">Sign out</button>
       </form>
     </div>
   );
-  if (workspace !== 'management') return content;
-  return <div className="s08-layout">
+  if (workspace === 'kitchen') return <StaffWorkspaceFrame navigation={
+    <aside className="s08-sidebar">
+      <div className="s08-role"><strong>{authorised.name}</strong><span>Cook</span></div>
+      <nav aria-label="Station navigation">
+        <a href="#work-queue"><VenueLabel icon="menu">Station board</VenueLabel></a>
+        <a href="#station-completed-filter"><VenueLabel icon="assignments">Completed view</VenueLabel></a>
+        <a href="#station-filter"><VenueLabel icon="stations">All stations</VenueLabel></a>
+        <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>
+      </nav>
+    </aside>
+  }>{content}</StaffWorkspaceFrame>;
+  if (workspace === 'runner') return <StaffWorkspaceFrame mode="bottom" navigation={
+    <nav className="rs-runner-nav" aria-label="Runner navigation">
+      <a href="#work-queue"><VenueLabel icon="overview">All queues</VenueLabel></a>
+      <a href="#runner-floor-filter"><VenueLabel icon="choices">Floor</VenueLabel></a>
+      <a href="#runner-tables"><VenueLabel icon="tables">Tables</VenueLabel></a>
+      <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>
+    </nav>
+  }>{content}</StaffWorkspaceFrame>;
+  return <StaffWorkspaceFrame navigation={
     <VenueNavigation venue={venue} venueName={authorised.name} current="" feedbackQr={feedbackEnabled()}
       roleLabel={authorised.role === 'super_admin' ? 'Super Admin' : 'Manager'} />
-    <div className="management-content">{content}</div>
-  </div>;
+  }>{content}</StaffWorkspaceFrame>;
 }

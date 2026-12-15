@@ -1,7 +1,7 @@
 'use client';
 
 import { useStaffHeaderSave } from '../../../../staff-header-save';
-import { VenueNavigation } from '../venue-navigation';
+import { StaffWorkspaceFrame, VenueNavigation } from '../venue-navigation';
 import Link from 'next/link';
 import { VenueLabel } from '../venue-icon';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
@@ -296,9 +296,8 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
 
   useStaffHeaderSave('menu-header-form', publishing.isLoading ? 'Publishing…' : 'Publish menu', busy || !dirty || conflict);
   const item = activeItem;
-  return <div className="s08-layout">
-    <VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
-      current="menu" beforeNavigate={beforeNavigate} />
+  return <StaffWorkspaceFrame navigation={<VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
+      current="menu" beforeNavigate={beforeNavigate} />}>
     <form id="menu-header-form" className="menu-editor venue-settings s08-editor" onSubmit={submit}>
       <header className="s08-toolbar">
         <div>
@@ -473,5 +472,5 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
         <button className="s08-secondary" type="button" disabled={busy} onClick={reloadPublished}>Reload published menu</button>
       </footer>
     </form>
-  </div>;
+  </StaffWorkspaceFrame>;
 }

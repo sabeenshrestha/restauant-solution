@@ -54,7 +54,9 @@ The shared header follows the Stitch reference: brand, notifications, help, cont
 
 ## Design and navigation notes
 
-Reviewed 183 Phase 1 variants across S01–S34 and three standalone sign-in variants. The prior S08 editor had a venue menu. Other management pages used back links or overview cards. The shared menu covers management, staff, settings, QR tools, ordering, menu publishing, assignments, audit and feedback. It uses role-specific destinations, a desktop/tablet sidebar and a horizontally scrollable phone menu. Guest ordering, guest feedback, sign-in and venue selection have separate navigation. S04 supplies the controls for Add venue, a new workflow without a dedicated Stitch screen.
+The shared signed-in venue workspace uses the desktop navigation frame from Stitch S03–S08, S22, S26, and S32–S34: a flush 16rem rail with a straight divider and page content on the canvas. Settings, staff, menus, QR tools, ordering, assignments, audit and feedback reuse that frame. The rail starts with Stitch’s five configuration destinations; additional functional links remain available without changing permissions. Settings no longer repeats the rail inside the page. Rounded forms and detail cards are preserved. Narrow management screens use a scrollable row instead of copying every prototype drawer variant.
+
+S19 adds a Cook station rail with links to the live board, completed view and station filter. S21 uses a bottom bar for Runner queues, floor filtering and tables, matching the mobile reference. Unavailable prototype settings and actions are not exposed. S01/S02 sign-in and venue entry, public guest flows, and assisted menu browsing keep their separate layouts. This aligns the navigation shells, not the internal detail layouts or unimplemented actions of every mockup.
 
 The kitchen, runner and management workspaces now show the station board, deliveries and live queue respectively. Service tests used seeded paid tickets. Payment dispatch and offline action replay remain open.
 
