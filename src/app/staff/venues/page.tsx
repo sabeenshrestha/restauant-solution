@@ -23,21 +23,26 @@ export default async function Venues({ searchParams }: {
     redirect(target.path);
   if (!target && venues.length === 1) redirect(url(venues[0]));
   return (
-    <>
-      <h1>{venues.length ? 'Choose your venue' : 'No active venue access'}</h1>
+    <section className="s02-entry" aria-labelledby="venue-entry-title">
+      <p className="rs-eyebrow">Staff access</p>
+      <h1 id="venue-entry-title">{venues.length ? 'Choose your venue' : 'No active venue access'}</h1>
       {target && <p role="alert">This staff account can’t open that feedback case.</p>}
       {venues.length ? (
-        <ul>
+        <>
+        <p>Choose a venue to continue to your assigned workspace.</p>
+        <ul className="s02-venue-list">
           {venues.map(v => (
             <li key={v.id}>
-              <Link href={url(v)}>
-                {v.name} · {workspaceLabels[v.workspace]}
+              <Link href={url(v)} aria-label={`${v.name} · ${workspaceLabels[v.workspace]}`}>
+                <span><strong>{v.name}</strong><small>{workspaceLabels[v.workspace]}</small></span>
+                <span className="s02-open" aria-hidden="true">Open workspace →</span>
               </Link>
             </li>
           ))}
         </ul>
+        </>
       ) : (
-        <p>
+        <p className="s01-notice">
           Ask your venue manager to check your access, or switch to another
           staff account.
         </p>
@@ -46,6 +51,6 @@ export default async function Venues({ searchParams }: {
         {target && <input type="hidden" name="returnTo" value={target.path} />}
         <button type="submit">Switch account</button>
       </form>
-    </>
+    </section>
   );
 }

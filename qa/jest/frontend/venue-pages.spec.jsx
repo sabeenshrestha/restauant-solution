@@ -42,7 +42,7 @@ jest.mock('next/navigation', () => ({
   redirect: url => { throw Error('redirect:'+url); },
   notFound: () => { throw Error('not-found'); },
 }));
-jest.mock('next/link', () => ({ __esModule: true, default: ({href,children}) => <a href={href}>{children}</a> }));
+jest.mock('next/link', () => ({ __esModule: true, default: ({href,children,'aria-label':label}) => <a href={href} aria-label={label}>{children}</a> }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
   readIdentity: jest.fn(), beginLogin: jest.fn(), finishLogin: jest.fn(), rotateStaffRevision: jest.fn(),
   settings: () => ({ secure: true }), sessionCookie: 'test-session', flowCookie: 'test-flow',

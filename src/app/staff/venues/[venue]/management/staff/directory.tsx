@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { staffApi, type Candidate, type Member, type Review } from '../../../../../../state/staff-api';
 
 type DirectoryError = { message?: string; code?: string; returningMembers?: Candidate[]; review?: Review };
@@ -12,6 +12,36 @@ function errorDetails(error: unknown): DirectoryError & { status?: unknown } {
 function candidates(rows: Candidate[]) {
   return rows.map(row => ({ ...row, displayLabel: `${row.name} · Venue staff ref ${row.venueStaffRef}` }));
 }
+
+function StaffDrawer({ title, busy, onDismiss, children }: {
+  title: string; busy: boolean; onDismiss: () => void; children: ReactNode;
+}) {
+  const drawer = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = drawer.current;
+    if (!dialog) return;
+    const previous = dialog.ownerDocument.activeElement as HTMLElement | null;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', ''); // DOM-only regression runners do not implement showModal.
+    dialog.querySelector<HTMLElement>('[data-drawer-focus]')?.focus();
+    return () => {
+      if (dialog.open && typeof dialog.close === 'function') dialog.close();
+      else dialog.removeAttribute('open');
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+  return <dialog ref={drawer} className="s03-drawer" aria-labelledby="s03-drawer-title"
+    onCancel={event => { event.preventDefault(); if (!busy) onDismiss(); }}>
+    <header>
+      <div><p className="rs-eyebrow">Staff access</p><h2 id="s03-drawer-title">{title}</h2></div>
+      <button className="s03-secondary" type="button" disabled={busy} onClick={onDismiss}>Close</button>
+    </header>
+    {children}
+  </dialog>;
+}
+
+const memberState = (member: Member) => member.superseded ? 'Superseded invitation' :
+  member.pendingReplacement ? 'Replacement invitation pending' : member.status;
 
 export default function Directory({
   venue,
@@ -33,8 +63,32 @@ export default function Directory({
     review?: Review;
   } | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const [search, setSearch] = useState('');
+  const [confirmation, setConfirmation] = useState<{ fields: FormData; member: Member; review?: Review }>();
+  const details = useRef<HTMLHeadingElement>(null);
+  const focusDetails = useRef(false);
   const [editing, setEditing] = useState<string | null>(null);
   const retry = useRef({ payload: '', key: '' });
+  const member = members?.find(row => row.staffId === selected) ?? members?.[0];
+  useEffect(() => {
+    if (!member?.staffId || !focusDetails.current) return;
+    focusDetails.current = false;
+    details.current?.focus();
+  }, [member?.staffId]);
+
+  function select(id: string) {
+    if (member?.staffId === id) { details.current?.focus(); return; }
+    setEditing(null);
+    focusDetails.current = true;
+    setSelected(id);
+  }
+  function closeDrawer() {
+    setInviting(false);
+    setChoice(null);
+    setConfirmation(undefined);
+    setMessage('');
+  }
   async function loadReview(member: Member) {
     setChoice(null);
     setMessage('');
@@ -51,6 +105,7 @@ export default function Directory({
     member?: Member,
     replacement = false,
     review?: Review,
+    confirmed = false,
   ) {
     const payload = JSON.stringify(
       member
@@ -62,15 +117,10 @@ export default function Directory({
             ...(replacement ? { replacement: true } : {}),
           },
     );
-    if (
-      member &&
-      member.status !== 'Inactive' &&
-      !fields.has('enabled') &&
-      !window.confirm(
-        member.pendingReplacement ? `Cancel the replacement invitation for ${member.displayLabel}?` : `Deactivate venue access for ${member.displayLabel} (${member.role})?`,
-      )
-    )
+    if (member && member.status !== 'Inactive' && !fields.has('enabled') && !confirmed) {
+      setConfirmation({ fields, member, review });
       return;
+    }
     if (!member && retry.current.payload !== payload)
       retry.current = { payload, key: crypto.randomUUID() };
     setMessage('');
@@ -83,6 +133,7 @@ export default function Directory({
           : 'Invitation saved. Share the staff sign-in link with this person. They must sign in with the invited email.',
       );
       setChoice(null);
+      setConfirmation(undefined);
       retry.current = { payload: '', key: '' };
       setEditing(null);
       setInviting(false);
@@ -94,8 +145,11 @@ export default function Directory({
           candidates: candidates(result.returningMembers), review: result.review });
       } else if (result.status === 409) {
         setChoice(null);
+        setConfirmation(undefined);
         setEditing(null);
+        void refetch();
       }
+
     }
   }
   if (error) return <section role="alert">
@@ -104,84 +158,39 @@ export default function Directory({
   </section>;
   if (!members) return <p role="status">Loading staff directory…</p>;
   const options = roles.map((role) => <option key={role}>{role}</option>);
-  return (
-    <section className="directory">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          setChoice(null);
-          setInviting(!inviting);
-        }}
-      >
-        {inviting ? 'Close invitation' : 'Invite staff'}
-      </button>
-      {inviting && (
-        <form
-          onChange={() => setChoice(null)}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit(new FormData(e.currentTarget));
-          }}
-        >
-          <label>
-            Email <input type="email" name="email" disabled={busy} required maxLength={254} />
-          </label>
-          <label>
-            Venue role <select name="role" disabled={busy}>{options}</select>
-          </label>
-          <button type="submit" disabled={busy}>
-            Create invitation
-          </button>
-        </form>
-      )}
-      <p role="status">{message}</p>
-      {choice && (
-        <fieldset disabled={busy}>
-          <legend>Access for {choice.email}</legend>
-          {choice.candidates.map((member) => (
-            <button
-              type="button"
-              key={member.staffId}
-              onClick={() => {
-                const fields = new FormData();
-                fields.set('enabled', 'on');
-                fields.set('role', choice.role);
-                void submit(fields, member, false, choice.review);
-              }}
-            >
-              Reactivate {member.displayLabel} as {choice.role}
+  const matching = members.filter(row => [row.displayLabel, row.role, memberState(row)]
+    .some(text => text.toLowerCase().includes(search.trim().toLowerCase())));
+  const modal = inviting || Boolean(choice) || Boolean(confirmation);
+  return <section className="directory s03-directory" aria-label="Staff directory">
+    <div className="s03-toolbar">
+      <p>Choose a staff member to review their access for this venue.</p>
+      <button type="button" disabled={busy} onClick={() => { setChoice(null); setMessage(''); setInviting(true); }}>Invite staff</button>
+    </div>
+    {!modal && message && <p role="status">{message}</p>}
+    {!modal && message.startsWith('Invitation saved') && <a href="/staff">Staff sign-in link</a>}
+    <div className="s03-panes">
+      <section className="s03-pane" aria-labelledby="s03-list-title">
+        <h2 id="s03-list-title">People</h2>
+        <label>Search staff <input type="search" value={search} onChange={event => setSearch(event.target.value)}
+          placeholder="Name, role or status" /></label>
+        <p className="s03-count" aria-live="polite">{matching.length} {matching.length === 1 ? 'person' : 'people'}</p>
+        <ul className="s03-staff-list">
+          {matching.map(row => <li key={row.staffId}>
+            <button type="button" aria-pressed={row.staffId === member?.staffId} disabled={busy}
+              onClick={() => select(row.staffId)}>
+              <strong>{row.displayLabel}</strong>
+              <span>{row.role} · {memberState(row)}</span>
             </button>
-          ))}
-          {!choice.candidates.length && (
-            <p>A higher-level venue administrator must approve reactivation.</p>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const fields = new FormData();
-              fields.set('email', choice.email);
-              fields.set('role', choice.role);
-              void submit(fields, undefined, true, choice.review);
-            }}
-          >
-            Invite a replacement as {choice.role}
-          </button>
-          <button type="button" onClick={() => setChoice(null)}>
-            Cancel
-          </button>
-        </fieldset>
-      )}
-      {message.startsWith('Invitation saved') && (
-        <a href="/staff">Staff sign-in link</a>
-      )}
-      <ul>
-        {members.map((member) => (
-          <li key={member.staffId}>
-            <strong>{member.displayLabel}</strong>
-            <div>
-              {member.role} · {member.superseded ? 'Superseded invitation' : member.pendingReplacement ? 'Replacement invitation pending' : member.status}
-            </div>
+          </li>)}
+        </ul>
+        {!matching.length && <p>{members.length ? 'No staff match your search.' : 'No staff entries yet.'}</p>}
+      </section>
+      <section className="s03-pane" aria-labelledby="s03-person-title">
+        <p className="rs-eyebrow">Venue access</p>
+        <h2 id="s03-person-title" ref={details} tabIndex={-1}>{member?.displayLabel ?? 'Staff details'}</h2>
+        {member ? <div key={member.staffId}>
+          <dl className="s03-member-meta"><div><dt>Role</dt><dd>{member.role}</dd></div>
+            <div><dt>Status</dt><dd>{memberState(member)}</dd></div></dl>
             {member.needsReconciliation && <p>Former employee unknown. Confirm the former employee in Edit access before reopening or claiming this invitation.</p>}
             {member.pendingReplacement && roles.includes(member.role) && (
               <button type="button" disabled={busy} onClick={() => {
@@ -254,9 +263,80 @@ export default function Directory({
                   Edit access
                 </button>
               ))}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+        </div> : <p>Select a member to view their access.</p>}
+      </section>
+    </div>
+    {modal && <StaffDrawer title={confirmation ? 'Confirm access change' : inviting ? 'Invite staff' : 'Review invitation'}
+      busy={busy} onDismiss={closeDrawer}>
+      {message && <p role="status">{message}</p>}
+      {confirmation ? <>
+        <p>{confirmation.member.pendingReplacement ? 'Cancel the replacement invitation for ' : 'Deactivate venue access for '}
+          <strong>{confirmation.member.displayLabel}</strong>?</p>
+        <p>Their historical actions stay in the venue’s records.</p>
+        <div className="s03-toolbar">
+          <button className="s03-secondary" data-drawer-focus type="button" disabled={busy}
+            onClick={() => setConfirmation(undefined)}>Cancel</button>
+          <button type="button" disabled={busy} onClick={() => {
+            void submit(confirmation.fields, confirmation.member, false, confirmation.review, true);
+          }}>{confirmation.member.pendingReplacement ? 'Confirm cancellation' : 'Deactivate access'}</button>
+        </div>
+      </> : <>
+      {inviting && (
+        <form
+          onChange={() => setChoice(null)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(new FormData(e.currentTarget));
+          }}
+        >
+          <label>
+            Email <input type="email" name="email" data-drawer-focus disabled={busy} required maxLength={254} />
+          </label>
+          <label>
+            Venue role <select name="role" disabled={busy}>{options}</select>
+          </label>
+          <button type="submit" disabled={busy}>
+            Create invitation
+          </button>
+        </form>
+      )}
+      {choice && (
+        <fieldset disabled={busy}>
+          <legend>Access for {choice.email}</legend>
+          {choice.candidates.map((member) => (
+            <button
+              type="button"
+              key={member.staffId}
+              onClick={() => {
+                const fields = new FormData();
+                fields.set('enabled', 'on');
+                fields.set('role', choice.role);
+                void submit(fields, member, false, choice.review);
+              }}
+            >
+              Reactivate {member.displayLabel} as {choice.role}
+            </button>
+          ))}
+          {!choice.candidates.length && (
+            <p>A higher-level venue administrator must approve reactivation.</p>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const fields = new FormData();
+              fields.set('email', choice.email);
+              fields.set('role', choice.role);
+              void submit(fields, undefined, true, choice.review);
+            }}
+          >
+            Invite a replacement as {choice.role}
+          </button>
+          <button type="button" onClick={() => setChoice(null)}>
+            Cancel
+          </button>
+        </fieldset>
+      )}
+      </>}
+    </StaffDrawer>}
+  </section>;
 }
