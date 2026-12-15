@@ -84,9 +84,10 @@ describe('Manager publishes a menu', () => {
     render(<MenuEditor venue="bistro" initial={draft} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add category' }));
     const section = screen.getByRole('group', { name: 'Category 2' });
-    fireEvent.click(within(section).getByRole('button', { name: 'Add item' }));
-    expect(within(section).getAllByLabelText('Item name')).toHaveLength(2);
-    fireEvent.click(within(section).getAllByRole('button', { name: 'Remove item' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'New item' }));
+    expect(screen.getAllByRole('button', { name: /Untitled item/ })).toHaveLength(2);
+    expect(screen.getAllByLabelText('Item name')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove item' }));
     fireEvent.click(within(section).getByRole('button', { name: 'Add time window' }));
     fireEvent.click(within(section).getByRole('button', { name: 'Remove time window' }));
     fireEvent.click(within(section).getByRole('button', { name: 'Remove category' }));

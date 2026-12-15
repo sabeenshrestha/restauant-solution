@@ -88,15 +88,15 @@ function SettingsForm({
         <dt>Time zone</dt><dd>{published.timeZone}</dd>
         <dt>Feedback email</dt><dd>{published.feedbackRecipient || 'Not configured'}</dd>
       </dl>
-      <h2>Service hours</h2>
+      <h2 id="service-hours">Service hours</h2>
       {published.serviceHours.length ? <ul>{published.serviceHours.map(row => <li key={row.key}>
         {weekDays[row.day]}: {row.opensAt} to {row.closesAt}{row.closesAt < row.opensAt ? ' (next day)' : ''}
       </li>)}</ul> : <p>No service hours configured.</p>}
-      <h2>Floors and tables</h2>
+      <h2 id="floors-tables">Floors and tables</h2>
       {published.floors.length ? <ul>{published.floors.map(floor => <li key={floor.id}>
         {floor.name}: {published.tables.filter(row => row.floorId === floor.id).map(row => row.label).join(', ') || 'No tables'}
       </li>)}</ul> : <p>No floors configured.</p>}
-      <h2>Stations</h2>
+      <h2 id="stations">Stations</h2>
       {published.stations.length ? <ul>{published.stations.map(row => <li key={row.id}>
         {row.name} ({row.type})
       </li>)}</ul> : <p>No stations configured.</p>}
@@ -118,7 +118,7 @@ function SettingsForm({
             onChange={event => edit({ timeZone: event.target.value })} />
         </label>
       </fieldset>
-      <fieldset disabled={busy}>
+      <fieldset id="service-hours" disabled={busy}>
         <legend>Service hours</legend>
         <p>Use venue-local time. A closing time before the opening time means the next day.</p>
         {draft.serviceHours.map((row, i) => (
@@ -146,7 +146,7 @@ function SettingsForm({
             key: crypto.randomUUID(), day: 0, opensAt: '11:00', closesAt: '22:00',
           }] })}>Add service window</button>
       </fieldset>
-      <fieldset disabled={busy}>
+      <fieldset id="floors-tables" disabled={busy}>
         <legend>Floors</legend>
         {draft.floors.map((row, i) => (
           <div className="venue-settings-row" key={row.id}>
@@ -191,7 +191,7 @@ function SettingsForm({
             id: crypto.randomUUID(), floorId: draft.floors[0].id, label: '',
           }] })}>Add table</button>
       </fieldset>
-      <fieldset disabled={busy}>
+      <fieldset id="stations" disabled={busy}>
         <legend>Kitchen and bar stations</legend>
         {draft.stations.map((row, i) => (
           <div className="venue-settings-row" key={row.id}>

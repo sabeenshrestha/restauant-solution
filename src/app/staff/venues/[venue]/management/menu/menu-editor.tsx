@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
 import { staffApi } from '../../../../../../state/staff-api';
 
@@ -88,16 +88,52 @@ function ChoiceEditor({ groups, onChange }: { groups: ChoiceDraft[]; onChange: (
   </details>;
 }
 
-export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEditorData }) {
+const aud = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
+type EditorProps = { venue: string; initial: MenuEditorData; venueName?: string; roleLabel?: string };
+
+export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'Staff' }: EditorProps) {
   const [published, setPublished] = useState(initial);
   const [categories, setCategories] = useState(draftCategories(initial));
   const [items, setItems] = useState(draftItems(initial));
+  const [selectedId, setSelectedId] = useState(initial.items[0]?.id ?? '');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const itemHeading = useRef<HTMLHeadingElement>(null);
+  const categoryEditor = useRef<HTMLDetailsElement>(null);
+  const shouldFocus = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean }>();
   const [publish, publishing] = staffApi.usePublishMenuMutation();
   const [reload, reloading] = staffApi.useLazyMenuEditorQuery();
   const busy = publishing.isLoading || reloading.isFetching;
+  const management = `/staff/venues/${encodeURIComponent(venue)}/management`;
+  const categoryNames = new Map(categories.map(category => [category.id, category.name]));
+  const activeItem = items.find(item => item.id === selectedId) ?? items[0];
+  const query = search.trim().toLowerCase();
+  const listed = items.filter(item => (!categoryFilter || item.categoryId === categoryFilter) &&
+    (!query || [item.name, categoryNames.get(item.categoryId) ?? ''].some(text => text.toLowerCase().includes(query))));
+  const editableCategories = categoryFilter || activeItem?.categoryId || categories[0]?.id;
+  useEffect(() => {
+    if (!activeItem?.id || !shouldFocus.current) return;
+    shouldFocus.current = false;
+    itemHeading.current?.focus();
+  }, [activeItem?.id]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  function beforeNavigate(event: { preventDefault(): void }) {
+    if (busy || (dirty && !window.confirm('Leave without publishing your menu edits?'))) event.preventDefault();
+  }
+  function selectItem(id: string) {
+    if (id === activeItem?.id) { itemHeading.current?.focus(); return; }
+    shouldFocus.current = true;
+    setSelectedId(id);
+  }
 
   function changeCategory(id: string, update: Partial<CategoryDraft>) {
     setCategories(rows => rows.map(row => row.id === id ? { ...row, ...update } : row));
@@ -108,14 +144,25 @@ export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEdi
     setDirty(true);
   }
   function addItem(categoryId: string) {
-    setItems(rows => [...rows, { id: crypto.randomUUID(), categoryId, name: '', description: '',
+    const id = crypto.randomUUID();
+    setItems(rows => [...rows, { id, categoryId, name: '', description: '',
       price: '', photoUrl: '', dietary: '', allergens: '' }]);
+    setSearch('');
+    setCategoryFilter(categoryId);
+    selectItem(id);
     setDirty(true);
+  }
+  function addCategory() {
+    if (categoryEditor.current) categoryEditor.current.open = true;
+    const id = crypto.randomUUID();
+    setCategories(rows => [...rows, { id, name: '', windows: [] }]);
+    addItem(id);
   }
   function reset(next: MenuEditorData) {
     setPublished(next);
     setCategories(draftCategories(next));
     setItems(draftItems(next));
+    setCategoryFilter(value => next.categories.some(category => category.id === value) ? value : '');
     setDirty(false);
     setConflict(false);
   }
@@ -131,13 +178,24 @@ export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEdi
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!dirty || busy || conflict) return;
-    if (items.some(item => !pricePattern.test(item.price))) {
-      setFeedback({ text: 'Enter each price in AUD with zero to two decimal places, such as 18.50.', error: true });
+    const invalidCategory = categories.find(category => !category.name.trim() ||
+      !items.some(item => item.categoryId === category.id) ||
+      category.windows.some(window => !window.days.length || !window.start || !window.end || window.start === window.end));
+    if (!categories.length || invalidCategory) {
+      if (categoryEditor.current) categoryEditor.current.open = true;
+      setFeedback({ text: 'Check categories: give each a name and at least one item. Timed windows need days and different start and end times.', error: true });
+      return;
+    }
+    const incomplete = items.find(item => !item.name.trim() || !pricePattern.test(item.price));
+    if (incomplete) {
+      selectItem(incomplete.id);
+      setFeedback({ text: incomplete.name.trim() ? 'Enter each price in AUD with zero to two decimal places, such as 18.50.' : 'Enter a name for each dish before publishing.', error: true });
       return;
     }
     const invalid = items.find(item => item.choices?.some(group => !group.name.trim() ||
       group.options.some(option => !option.name.trim() || !pricePattern.test(option.price))));
     if (invalid) {
+      selectItem(invalid.id);
       setFeedback({ text: `Check dish choices for ${invalid.name}: name each group and option, and enter a valid extra cost.`, error: true });
       return;
     }
@@ -159,93 +217,143 @@ export function MenuEditor({ venue, initial }: { venue: string; initial: MenuEdi
     }
   }
 
-  return <form className="menu-editor venue-settings" onSubmit={submit}>
-    <p>{published.revision ? `Published revision ${published.revision}` : 'No menu published yet'}.
-      Edits aren’t saved until you publish. Availability times use {published.timeZone}.</p>
-    <Link prefetch={false} href={`/staff/venues/${encodeURIComponent(venue)}/menu`}>Browse published menu</Link>
-    <div className="menu-editor-columns">
-      {categories.length > 0 && <nav className="rs-category-links" aria-label="Jump to menu category">
-        {categories.map((category, index) => <a key={category.id} href={`#edit-${category.id}`}>
-          {category.name || `Category ${index + 1}`}
-        </a>)}
-      </nav>}
-      <div className="menu-editor-categories">
-    {categories.map((category, categoryIndex) => <fieldset key={category.id} id={`edit-${category.id}`} disabled={busy}>
-      <legend>{category.name || `Category ${categoryIndex + 1}`}</legend>
-      <label>Category name
-        <input required maxLength={80} value={category.name} onChange={event => changeCategory(category.id, { name: event.target.value })} />
-      </label>
-      <button type="button" onClick={() => {
-        if (items.some(row => row.categoryId === category.id) && !window.confirm('Remove this category and all its items?')) return;
-        setCategories(rows => rows.filter(row => row.id !== category.id));
-        setItems(rows => rows.filter(row => row.categoryId !== category.id));
-        setDirty(true);
-      }}>Remove category</button>
-      <h2>Availability</h2>
-      <p>{category.windows.length ? 'Times are local to the venue. End times earlier than start times roll into the next day.'
-        : 'Always visible. Add a time window to show this category only on selected days and times.'}</p>
-      {category.windows.map((window, index) => {
-        const update = (changes: Partial<typeof window>) => changeCategory(category.id, {
-          windows: category.windows.map((entry, i) => i === index ? { ...entry, ...changes } : entry),
-        });
-        return <fieldset key={window.key}>
-          <legend>Time window {index + 1}</legend>
-          <div className="menu-editor-days">
-            {menuDays.map(day => <label key={day}>
-              <input type="checkbox" checked={window.days.includes(day)} onChange={event =>
-                update({ days: event.target.checked ? [...window.days, day] : window.days.filter(d => d !== day) })} /> {day}
-            </label>)}
-          </div>
-          <div className="venue-settings-row">
-            <label>Start <input required type="time" value={window.start} onChange={event => update({ start: event.target.value })} /></label>
-            <label>End <input required type="time" value={window.end} onChange={event => update({ end: event.target.value })} /></label>
-          </div>
-          <button type="button" onClick={() => changeCategory(category.id, { windows: category.windows.filter((_, i) => i !== index) })}>
-            Remove time window
-          </button>
-        </fieldset>;
-      })}
-      <button type="button" disabled={category.windows.length >= 14} onClick={() => changeCategory(category.id,
-        { windows: [...category.windows, { key: crypto.randomUUID(), days: [...menuDays], start: '11:00', end: '15:00' }] })}>Add time window</button>
-      <h2>Items</h2>
-      {items.filter(item => item.categoryId === category.id).map((item, itemIndex) => <fieldset key={item.id}>
-        <legend>{item.name || `Item ${itemIndex + 1}`}</legend>
-        <div className="venue-settings-row">
-          <label>Item name <input required maxLength={100} value={item.name}
-            onChange={event => changeItem(item.id, { name: event.target.value })} /></label>
-          <label>Price (AUD) <input required inputMode="decimal" placeholder="18.50" value={item.price}
-            onChange={event => changeItem(item.id, { price: event.target.value })} /></label>
+  const item = activeItem;
+  const links = [
+    ['Venue configuration', `${management}/settings`],
+    ['Service hours', `${management}/settings#service-hours`],
+    ['Floors & tables', `${management}/settings#floors-tables`],
+    ['Stations', `${management}/settings#stations`],
+    ['Feedback & alerts', `${management}/feedback`],
+    ['Back to management', management],
+  ];
+  return <div className="s08-layout">
+    <aside className="s08-sidebar">
+      <div className="s08-role"><strong>{venueName}</strong><span>{roleLabel}</span></div>
+      <nav aria-label="Venue navigation">
+        {links.map(([label, href]) => <Link key={href} href={href} prefetch={false} onNavigate={beforeNavigate}>{label}</Link>)}
+        <span className="s08-current" aria-current="page">Publish menu</span>
+      </nav>
+    </aside>
+    <form className="menu-editor venue-settings s08-editor" onSubmit={submit}>
+      <header className="s08-toolbar">
+        <div>
+          <h2>Item, modifiers &amp; deal editor</h2>
+          <p>{published.revision ? `Published revision ${published.revision}` : 'No menu published yet'} · {dirty ? 'Unpublished edits' : 'No unpublished edits'}</p>
         </div>
-        <label>Description <textarea maxLength={500} value={item.description}
-          onChange={event => changeItem(item.id, { description: event.target.value })} /></label>
-        <div className="menu-editor-photo-field">
-          <label>Public HTTPS photo URL (optional) <input type="url" maxLength={1024} value={item.photoUrl}
-            onChange={event => changeItem(item.id, { photoUrl: event.target.value })} /></label>
-          <MenuPhotoPreview value={item.photoUrl} name={item.name} />
+        <div className="menu-editor-actions">
+          <button type="button" disabled={busy || items.length >= 150}
+            onClick={() => editableCategories ? addItem(editableCategories) : addCategory()}>New item</button>
+          <button type="submit" disabled={busy || !dirty || conflict}>{publishing.isLoading ? 'Publishing…' : 'Publish menu'}</button>
         </div>
-        <label>Dietary labels (comma separated) <input value={item.dietary}
-          onChange={event => changeItem(item.id, { dietary: event.target.value })} /></label>
-        <label>Allergen labels (comma separated) <input value={item.allergens}
-          onChange={event => changeItem(item.id, { allergens: event.target.value })} /></label>
-        <ChoiceEditor groups={item.choices ?? []} onChange={choices => changeItem(item.id, { choices })} />
-        <button type="button" onClick={() => {
-          setItems(rows => rows.filter(row => row.id !== item.id)); setDirty(true);
-        }}>Remove item</button>
-      </fieldset>)}
-      <button type="button" disabled={items.length >= 150} onClick={() => addItem(category.id)}>Add item</button>
-    </fieldset>)}
+      </header>
+      {feedback && <p className="s08-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+      <div className="s08-panes">
+        <section className="s08-catalogue" aria-labelledby="s08-catalogue-title">
+          <h3 id="s08-catalogue-title">Menu items</h3>
+          <label>Search items
+            <input type="search" placeholder="Search items or categories" value={search} onChange={event => setSearch(event.target.value)} />
+          </label>
+          <label>Filter by category
+            <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
+              <option value="">All items ({items.length})</option>
+              {categories.map((category, i) => <option key={category.id} value={category.id}>
+                {category.name || `Category ${i + 1}`}
+              </option>)}
+            </select>
+          </label>
+          <p className="s08-count" aria-live="polite">{listed.length} {listed.length === 1 ? 'item' : 'items'}</p>
+          <ul className="s08-item-list">
+            {listed.map(entry => <li key={entry.id}>
+              <button type="button" aria-pressed={entry.id === item?.id} disabled={busy} onClick={() => selectItem(entry.id)}>
+                <span className="s08-item-top"><strong>{entry.name || 'Untitled item'}</strong>
+                  <span>{pricePattern.test(entry.price) ? aud.format(audCents(entry.price) / 100) : 'No price'}</span></span>
+                <span className="s08-item-category">{categoryNames.get(entry.categoryId) || 'Untitled category'}</span>
+              </button>
+            </li>)}
+          </ul>
+          {!listed.length && <p>{items.length ? 'No items match. Clear your search or choose another category.' : 'Add your first menu item to get started.'}</p>}
+        </section>
+        <div className="s08-details">
+          {item ? <section className="s08-detail-card" aria-labelledby="s08-item-title">
+            <h3 id="s08-item-title" ref={itemHeading} tabIndex={-1}>{item.name || 'New item'}</h3>
+            <fieldset key={item.id} disabled={busy}>
+              <legend>Item details</legend>
+              <MenuPhotoPreview value={item.photoUrl} name={item.name} />
+              <div className="venue-settings-row">
+                <label>Category <select value={item.categoryId} onChange={event => changeItem(item.id, { categoryId: event.target.value })}>
+                  {categories.map(entry => <option key={entry.id} value={entry.id}>{entry.name || 'Untitled category'}</option>)}
+                </select></label>
+                <label>Item name <input required maxLength={100} value={item.name}
+                  onChange={event => changeItem(item.id, { name: event.target.value })} /></label>
+                <label>Price (AUD) <input required inputMode="decimal" placeholder="18.50" value={item.price}
+                  onChange={event => changeItem(item.id, { price: event.target.value })} /></label>
+              </div>
+              <label>Description <textarea maxLength={500} value={item.description}
+                onChange={event => changeItem(item.id, { description: event.target.value })} /></label>
+              <div className="menu-editor-photo-field">
+                <label>Public HTTPS photo URL (optional) <input type="url" maxLength={1024} value={item.photoUrl}
+                  onChange={event => changeItem(item.id, { photoUrl: event.target.value })} /></label>
+              </div>
+              <label>Dietary labels (comma separated) <input value={item.dietary}
+                onChange={event => changeItem(item.id, { dietary: event.target.value })} /></label>
+              <label>Allergen labels (comma separated) <input value={item.allergens}
+                onChange={event => changeItem(item.id, { allergens: event.target.value })} /></label>
+              <ChoiceEditor groups={item.choices ?? []} onChange={choices => changeItem(item.id, { choices })} />
+              <button className="s08-secondary" type="button" onClick={() => {
+                setItems(rows => rows.filter(row => row.id !== item.id)); setDirty(true);
+              }}>Remove item</button>
+            </fieldset>
+          </section> : <section className="s08-detail-card"><h3>No item selected</h3><p>Use New item to start editing.</p></section>}
+          <details ref={categoryEditor} className="s08-detail-card s08-categories">
+            <summary>Categories &amp; timed availability</summary>
+            <p>Availability times use {published.timeZone}.</p>
+            {categories.map((category, i) => <fieldset key={category.id} disabled={busy}>
+              <legend>{category.name || `Category ${i + 1}`}</legend>
+              <label>Category name
+                <input maxLength={80} value={category.name} onChange={event => changeCategory(category.id, { name: event.target.value })} />
+              </label>
+              <button type="button" onClick={() => {
+                if (items.some(row => row.categoryId === category.id) && !window.confirm('Remove this category and all its items?')) return;
+                setCategories(rows => rows.filter(row => row.id !== category.id));
+                setItems(rows => rows.filter(row => row.categoryId !== category.id));
+                setCategoryFilter(value => value === category.id ? '' : value);
+                setDirty(true);
+              }}>Remove category</button>
+              <h4>Availability</h4>
+              <p>{category.windows.length ? 'Times are local to the venue. End times earlier than start times roll into the next day.'
+                : 'Always visible. Add a time window to show this category only on selected days and times.'}</p>
+              {category.windows.map((window, index) => {
+                const update = (changes: Partial<typeof window>) => changeCategory(category.id, {
+                  windows: category.windows.map((entry, i) => i === index ? { ...entry, ...changes } : entry),
+                });
+                return <fieldset key={window.key}>
+                  <legend>Time window {index + 1}</legend>
+                  <div className="menu-editor-days">
+                    {menuDays.map(day => <label key={day}>
+                      <input type="checkbox" checked={window.days.includes(day)} onChange={event =>
+                        update({ days: event.target.checked ? [...window.days, day] : window.days.filter(d => d !== day) })} /> {day}
+                    </label>)}
+                  </div>
+                  <div className="venue-settings-row">
+                    <label>Start <input type="time" value={window.start} onChange={event => update({ start: event.target.value })} /></label>
+                    <label>End <input type="time" value={window.end} onChange={event => update({ end: event.target.value })} /></label>
+                  </div>
+                  <button type="button" onClick={() => changeCategory(category.id, { windows: category.windows.filter((_, i) => i !== index) })}>
+                    Remove time window
+                  </button>
+                </fieldset>;
+              })}
+              <button type="button" disabled={category.windows.length >= 14} onClick={() => changeCategory(category.id,
+                { windows: [...category.windows, { key: crypto.randomUUID(), days: [...menuDays], start: '11:00', end: '15:00' }] })}>Add time window</button>
+            </fieldset>)}
+            <button type="button" disabled={busy || categories.length >= 24 || items.length >= 150} onClick={addCategory}>Add category</button>
+          </details>
+        </div>
       </div>
-    </div>
-    <div className="menu-editor-actions">
-      <button type="button" disabled={busy || categories.length >= 24 || items.length >= 150} onClick={() => {
-        const id = crypto.randomUUID();
-        setCategories(rows => [...rows, { id, name: '', windows: [] }]);
-        addItem(id);
-        setDirty(true);
-      }}>Add category</button>
-      <button type="submit" disabled={busy || !dirty || conflict}>{publishing.isLoading ? 'Publishing…' : 'Publish menu'}</button>
-      <button type="button" disabled={busy} onClick={reloadPublished}>Reload published menu</button>
-    </div>
-    {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
-  </form>;
+      <footer className="menu-editor-actions s08-footer">
+        <Link prefetch={false} href={`/staff/venues/${encodeURIComponent(venue)}/menu`} onNavigate={beforeNavigate}>Browse published menu</Link>
+        <button className="s08-secondary" type="button" disabled={busy} onClick={reloadPublished}>Reload published menu</button>
+      </footer>
+    </form>
+  </div>;
 }
