@@ -82,10 +82,28 @@ function describeTicket(ticket, row, venue, access, assigned, now) {
   };
 }
 
-export async function readServiceQueue(db, identity, publicId, now = new Date()) {
+// Seek by the full sort key so a ticket leaving page one cannot shift page two.
+function afterTicket(cursor, cook) {
+  if (cursor == null) return [];
+  const match = /^([01]):(-?\d{1,16}):([a-f0-9]{24})$/.exec(cursor);
+  const paidAt = new Date(Number(match?.[2]));
+  if (!match || !validDate(paidAt) || (!cook && match[1] === '1'))
+    throw new ServiceQueueError(400, 'Invalid service queue cursor.');
+  const later = { $or: [
+    { 'order.paidAt': { $gt: paidAt } },
+    { 'order.paidAt': paidAt, _id: { $gt: new ObjectId(match[3]) } },
+  ] };
+  if (!cook) return [{ $match: later }];
+  // Cooks receive active work before recently completed tickets.
+  return [{ $match: match[1] === '1' ? { $or: [{ working: false }, later] } : { working: false, ...later } }];
+}
+
+/** @param {string | null} [cursor] */
+export async function readServiceQueue(db, identity, publicId, now = new Date(), cursor = null) {
   return run(db, async session => {
     const { venue, access } = await grant(db, identity, publicId, session);
     const role = access.role;
+    const seek = afterTicket(cursor, role === 'cook');
     const selectedStages = role === 'cook' ? ['sent', 'preparing', 'ready', 'cancelled'] : outstanding;
     const rows = await db.collection('tickets').aggregate([
       { $match: { venueId: venue._id, $or: selectedStages.map(stage => ({ [`stages.${stage}`]: { $gt: 0 } })) } },
@@ -96,8 +114,9 @@ export async function readServiceQueue(db, identity, publicId, now = new Date())
       ...(role === 'cook' ? [
         { $set: { working: { $or: [{ $gt: ['$stages.sent', 0] }, { $gt: ['$stages.preparing', 0] }] } } },
         { $match: { $or: [{ working: true }, { 'order.paidAt': { $gte: new Date(now.getTime() - 43200000) } }] } },
+        ...seek,
         { $sort: { working: -1, 'order.paidAt': 1, _id: 1 } },
-      ] : [{ $sort: { 'order.paidAt': 1, _id: 1 } }]),
+      ] : [...seek, { $sort: { 'order.paidAt': 1, _id: 1 } }]),
       { $limit: cap + 1 },
       { $lookup: { from: 'diningTables', localField: 'order.tableId', foreignField: '_id', as: 'table',
         pipeline: [{ $match: { venueId: venue._id } }, { $project: { venueId: 1, publicId: 1, floorId: 1, label: 1, active: 1, assignmentVersion: 1,
@@ -113,7 +132,9 @@ export async function readServiceQueue(db, identity, publicId, now = new Date())
       const row = describeTicket(ticket, ticket.order, venue, access, owners.get(key), now);
       if (row) result.push(row);
     }
-    return { role, asOf: now.toISOString(), truncated: rows.length > cap,
+    const last = rows.length > cap ? rows[cap - 1] : null;
+    return { role, asOf: now.toISOString(), truncated: Boolean(last),
+      ...(last && { nextCursor: `${last.working ? 1 : 0}:${last.order.paidAt.getTime()}:${hex(last._id)}` }),
       stations: (venue.stations ?? []).map(({ id, name }) => ({ id, name })), rows: result };
   });
 }

@@ -128,7 +128,19 @@ body:has(.staff-shell) {
 .s08-role { display: grid; gap: .15rem; padding: .65rem; border: 1px solid var(--rs-line); background: var(--rs-surface); border-radius: .5rem; overflow-wrap: anywhere; }
 .s08-role span, .s08-count, .s08-item-category { color: var(--rs-subtle, #50605b); font-size: .875rem; }
 .s08-sidebar nav { display: flex; flex-wrap: wrap; gap: .25rem; margin-block-start: .6rem; }
-.staff-card .s08-sidebar :is(a, .s08-current) {
+.staff-card nav button.queue-nav-action {
+  background: transparent;
+  color: var(--rs-teal);
+  border: 0;
+  padding: 0;
+  text-align: start;
+  font: inherit;
+}
+.staff-card nav button.queue-nav-action:is(:hover:not(:disabled), [aria-pressed="true"]) {
+  background: var(--rs-teal-soft);
+  color: var(--rs-teal-dark);
+}
+.staff-card .s08-sidebar :is(a, .s08-current, .queue-nav-action) {
   display: flex;
   align-items: center;
   min-height: 44px;
@@ -237,7 +249,7 @@ body:has(.staff-shell) {
     border-block-start: 1px solid var(--rs-line);
     padding: .3rem .4rem max(.3rem, env(safe-area-inset-bottom));
   }
-  .staff-card .rs-runner-nav a {
+  .staff-card .rs-runner-nav :is(a, button.queue-nav-action) {
     display: grid;
     place-items: center;
     min-height: 44px;

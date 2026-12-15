@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useServiceFilters } from './service-filters';
 import { staffApi } from '../../../../state/staff-api';
 import '../../service-board.css';
-import type { ServiceAction, ServiceRow, ServiceStage } from '../../../../state/service-queue-types';
+import { queueLifetime, type ServiceAction, type ServiceRow, type ServiceStage } from '../../../../state/service-queue-types';
 
 const interval = 10_000;
-const staleAfter = 30_000;
 const names: Record<ServiceStage, string> = {
   awaitingDispatch: 'Yet to be sent', sent: 'Sent to kitchen', preparing: 'In preparation',
   ready: 'Ready at pass', served: 'Served', cancelled: 'Cancelled',
@@ -31,10 +31,10 @@ function errorMessage(value: unknown) {
 export function useLiveServiceQueue(venue: string) {
   const online = useSyncExternalStore(subscribe, () => navigator.onLine, () => true);
   const query = staffApi.useServiceQueueQuery(venue, { pollingInterval: online ? interval : 0, skipPollingIfUnfocused: true });
-  const [now, setNow] = useState(() => Date.now());
+  const [, tickClock] = useState(0);
   const { refetch } = query;
   useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 5000);
+    const tick = window.setInterval(() => tickClock(n => n + 1), 5000);
     const onVisible = () => { if (navigator.onLine && document.visibilityState === 'visible') void refetch(); };
     window.addEventListener('focus', onVisible);
     window.addEventListener('online', onVisible);
@@ -48,11 +48,14 @@ export function useLiveServiceQueue(venue: string) {
   }, [refetch]);
   const blocked = query.error && 'status' in query.error && [401, 403, 409].includes(Number(query.error.status));
   const snapshot = blocked ? undefined : query.currentData;
-  const stale = !online || query.isError || !snapshot || now - Date.parse(snapshot.asOf) > staleAfter;
+  // Use server time for ticket ages, monotonic client time for snapshot freshness.
+  const elapsed = snapshot ? performance.now() - snapshot.startedAt : Infinity;
+  const now = snapshot ? Date.parse(snapshot.asOf) + elapsed : 0;
+  const stale = !online || query.isError || !snapshot || !Number.isFinite(now) || elapsed < 0 || elapsed >= queueLifetime;
   return { query, snapshot, stale, online, now };
 }
 
-function TicketActions({ venue, row, mode, stale }: { venue: string; row: ServiceRow; mode: Mode; stale: boolean }) {
+function TicketActions({ venue, row, mode, stale, startedAt }: { venue: string; row: ServiceRow; mode: Mode; stale: boolean; startedAt: number }) {
   const [save, request] = staffApi.useSubmitServiceActionMutation();
   const [quantity, select] = useState(1);
   const [problem, setProblem] = useState<string>();
@@ -62,7 +65,7 @@ function TicketActions({ venue, row, mode, stale }: { venue: string; row: Servic
   const waiting = stale || request.isLoading || (savedVersion !== undefined && row.version < savedVersion);
   const ready = row.quantities.ready;
   async function submit(kind: ServiceAction['kind'], size: number) {
-    if (waiting || busy.current || (kind === 'serve' && (!row.destination || row.assignment === 'assigned'))) return;
+    if (waiting || busy.current || performance.now() - startedAt >= queueLifetime || (kind === 'serve' && (!row.destination || row.assignment === 'assigned'))) return;
     const target = kind === 'serve' && row.destination
       ? { kind, tableId: row.destination.id, assignmentVersion: row.destination.assignmentVersion } as const
       : kind !== 'serve' ? { kind } : null;
@@ -115,16 +118,21 @@ function orderGroups(rows: ServiceRow[]) {
 
 export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
   const { query, snapshot, stale, online, now } = useLiveServiceQueue(venue);
-  const [station, setStation] = useState('');
-  const [floor, setFloor] = useState('');
-  const [completed, setCompleted] = useState(false);
+  const { floor, setFloor, station, setStation, completed, setCompleted } = useServiceFilters();
   const [filter, setFilter] = useState<ServiceStage | 'all'>('all');
   const title = mode === 'kitchen' ? 'Station board' : mode === 'runner' ? 'Runner deliveries' : 'Live kitchen queue';
   const rows = snapshot?.rows ?? [];
   const floors = [...new Set(rows.flatMap(row => row.destination ? [row.destination.floor] : []))].sort();
+  const selectedFloor = floors.includes(floor) ? floor : '';
+  const selectedStation = snapshot?.stations.some(s => s.id === station) ? station : '';
+  useEffect(() => {
+    if (!snapshot) return;
+    if (floor && !selectedFloor) setFloor('');
+    if (station && !selectedStation) setStation('');
+  }, [snapshot, floor, selectedFloor, station, selectedStation, setFloor, setStation]);
   const filtered = rows.filter(row => mode === 'kitchen'
-    ? (!station || station === row.stationId) && (completed ? row.quantities.ready + row.quantities.cancelled > 0 : row.quantities.sent + row.quantities.preparing > 0)
-    : mode === 'runner' ? (!floor || row.destination?.floor === floor) : filter === 'all' || row.quantities[filter] > 0);
+    ? (!selectedStation || selectedStation === row.stationId) && (completed ? row.quantities.ready + row.quantities.cancelled > 0 : row.quantities.sent + row.quantities.preparing > 0)
+    : mode === 'runner' ? (!selectedFloor || row.destination?.floor === selectedFloor) : filter === 'all' || row.quantities[filter] > 0);
   const groups = orderGroups(filtered);
   const waiting = rows.filter(row => row.overdue);
   return <section className="service-board" aria-label={title}>
@@ -136,13 +144,12 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
     {query.isLoading && <p role="status">Loading paid work…</p>}
     {!online && <p className="service-warning">Offline. The last loaded view is read-only; actions aren’t queued on this device.</p>}
     {query.isError && <p className="service-warning" role="alert">{snapshot ? 'The queue couldn’t refresh. Check the connection before acting.' : 'The service queue is unavailable.'}</p>}
-    {snapshot?.truncated && <p className="service-warning">Only the first 240 components are shown. Totals below reflect the displayed records.</p>}
-    {mode === 'runner' && <div className="service-controls" id="runner-floor-filter"><label>Filter by floor<select disabled={!snapshot} value={floor} onChange={event => setFloor(event.target.value)}>
+    {mode === 'runner' && <div className="service-controls" id="runner-floor-filter"><label>Filter by floor<select disabled={!snapshot} value={selectedFloor} onChange={event => setFloor(event.target.value)}>
         <option value="">All floors</option>{floors.map(f => <option key={f}>{f}</option>)}
       </select></label></div>}
     {snapshot && <>
       {mode === 'kitchen' && <div className="service-controls">
-        <label id="station-filter">Preparation station<select value={station} onChange={event => setStation(event.target.value)}>
+        <label id="station-filter">Preparation station<select value={selectedStation} onChange={event => setStation(event.target.value)}>
           <option value="">All stations</option>{snapshot.stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select></label>
         <button type="button" id="station-completed-filter" aria-pressed={completed} onClick={() => setCompleted(!completed)}>{completed ? 'Showing ready and cancelled' : 'Show ready and cancelled'}</button>
@@ -177,7 +184,7 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
                 .map(([stage, n]) => `${n} ${names[stage as ServiceStage]}`).join(' · ')}</p>
               {mode === 'kitchen' && <p className="service-summary">{row.acknowledged ? 'Acknowledged' : 'Not acknowledged'}{row.overdue ? ' · Waiting over 2 minutes' : ''}</p>}
               {row.modifiers.length > 0 && <p>{row.modifiers.join(' · ')}</p>}{row.note && <p>Dish note: {row.note}</p>}
-              <TicketActions venue={venue} mode={mode} row={row} stale={stale} />
+              <TicketActions venue={venue} mode={mode} row={row} stale={stale} startedAt={snapshot.startedAt} />
             </li>)}</ul>
           </article>;
         })}

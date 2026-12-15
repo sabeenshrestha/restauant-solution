@@ -106,6 +106,33 @@ test('paid venue tickets advance partial quantities once and follow the current 
     assert.equal(row.quantities.served, 1);
     assert.equal(row.quantities.preparing, 2);
     assert.equal(await db.collection('serviceActions').countDocuments(), 4);
+
+    // Exactly 240 active tickets share a timestamp. The only ready dish is next.
+    const batch = Array.from({ length: 240 }, (_, i) => ({ ...ticket, _id: new ObjectId(),
+      orderId: order, stages: i === 239 ? { ready: 3 } : { sent: 3 } }));
+    await db.collection('tickets').insertMany(batch);
+    const pages = [];
+    for (const actor of [runner, manager, cook]) {
+      const page = await read(actor);
+      assert.equal(page.rows.length, 240);
+      assert.equal(page.truncated, true);
+      assert.ok(page.nextCursor);
+      assert.ok(page.rows.every(item => !item.quantities.ready));
+      pages.push([actor, page.nextCursor]);
+    }
+    // Removing an earlier row must not shift the ready ticket past the cursor.
+    await db.collection('tickets').deleteOne({ _id: batch[0]._id });
+    for (const [actor, cursor] of pages) {
+      const page = await readServiceQueue(db, actor, 'bistro', now, cursor);
+      assert.equal(page.truncated, false);
+      assert.equal(page.nextCursor, undefined);
+      assert.equal(page.rows.length, 1);
+      assert.equal(page.rows[0].ticketId, batch[239]._id.toHexString());
+      assert.equal(page.rows[0].quantities.ready, 3);
+    }
+    await assert.rejects(readServiceQueue(db, foreign, 'bistro', now, pages[0][1]), { status: 403 });
+    await assert.rejects(readServiceQueue(db, runner, 'bistro', now, 'invalid'), { status: 400 });
+    assert.equal((await read(runner)).truncated, false);
     await db.collection('venues').updateOne({ _id: venue }, { $set: { active: false } });
     await assert.rejects(read(cook), { status: 403 });
     await assert.rejects(write(cook, payload(t, 'ready', 4, 1)), { status: 403 });

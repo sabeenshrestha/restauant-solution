@@ -1,3 +1,4 @@
+export const queueLifetime = 30_000;
 export type ServiceStage = 'awaitingDispatch' | 'sent' | 'preparing' | 'ready' | 'served' | 'cancelled';
 export type ServiceRow = {
   ticketId: string; version: number; orderId: string; reference: string;
@@ -8,7 +9,7 @@ export type ServiceRow = {
 };
 export type ServiceQueue = {
   role: 'cook' | 'runner' | 'manager' | 'super_admin';
-  asOf: string; truncated: boolean; stations: { id: string; name: string }[]; rows: ServiceRow[];
+  asOf: string; nextCursor?: string; truncated: boolean; stations: { id: string; name: string }[]; rows: ServiceRow[];
 };
 export type ServiceAction = {
   actionId: string; ticketId: string; expectedVersion: number; quantity: number;

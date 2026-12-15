@@ -1,5 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
-import type { ServiceAction, ServiceQueue } from './service-queue-types';
+import { queueLifetime, type ServiceAction, type ServiceQueue } from './service-queue-types.ts';
 import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { OrderingControl } from './ordering-control-types';
 import type { FeedbackCaseUpdate, FeedbackInbox, FeedbackStateFilter } from './feedback-types';
@@ -52,8 +52,32 @@ export const staffApi = createApi({
   refetchOnFocus: true,
   tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl', 'RunnerAssignments', 'ServiceQueue'],
   endpoints: build => ({
-    serviceQueue: build.query<ServiceQueue, string>({
-      query: venue => `venues/${encodeURIComponent(venue)}/service/queue`,
+    serviceQueue: build.query<ServiceQueue & { startedAt: number }, string>({
+      async queryFn(venue, api, _options, fetchPage) {
+        // Measure elapsed time on this device, including all pages and network delay.
+        const startedAt = performance.now();
+        const url = `venues/${encodeURIComponent(venue)}/service/queue`;
+        const first = await fetchPage(url);
+        if (first.error) return { error: first.error };
+        const snapshot = first.data as ServiceQueue;
+        let page = snapshot;
+        const seen = new Set<string>();
+        const rows = new Map(snapshot.rows.map(row => [row.ticketId, row]));
+        while (page.truncated) {
+          const cursor = page.nextCursor;
+          if (!cursor || seen.has(cursor) || api.signal.aborted || performance.now() - startedAt >= queueLifetime)
+            return { error: { status: 'CUSTOM_ERROR', error: 'Incomplete service queue' } };
+          seen.add(cursor);
+          const next = await fetchPage({ url, params: { cursor } });
+          if (next.error) return { error: next.error };
+          page = next.data as ServiceQueue;
+          if (page.role !== snapshot.role)
+            return { error: { status: 409, data: { message: 'Service role changed' } } };
+          // A cook ticket can move from active to completed between requests.
+          for (const row of page.rows) rows.set(row.ticketId, row);
+        }
+        return { data: { ...snapshot, startedAt, rows: [...rows.values()], truncated: false, nextCursor: undefined } };
+      },
       providesTags: (_result, _error, venue) => [{ type: 'ServiceQueue', id: venue }],
       keepUnusedDataFor: 0,
     }),

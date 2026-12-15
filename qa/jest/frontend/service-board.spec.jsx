@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueueViewButton, ServiceFilters } from '../../../src/app/staff/venues/[venue]/service-filters';
 import { ServiceBoard } from '../../../src/app/staff/venues/[venue]/service-board';
 import { RunnerHandoverPanel } from '../../../src/app/staff/venues/[venue]/runner-assignment-panel';
 import { staffApi } from '../../../src/state/staff-api';
@@ -18,7 +19,7 @@ const dish = { ticketId: 'ticket-1', version: 4, orderId: 'o12', reference: 'ORD
   quantities, paidAt: '2026-12-15T00:00:00.000Z', acknowledged: true, overdue: false,
   note: 'Less chilli', modifiers: ['Extra dip'] };
 const set = (rows, meta = {}) => staffApi.useServiceQueueQuery.mockReturnValue({
-  refetch, currentData: { asOf: new Date().toISOString(), rows, stations: [{ id: 'kitchen', name: 'Kitchen' }] }, ...meta,
+  refetch, currentData: { startedAt: performance.now(), asOf: new Date().toISOString(), rows, stations: [{ id: 'kitchen', name: 'Kitchen' }] }, ...meta,
 });
 
 beforeEach(() => {
@@ -95,4 +96,70 @@ test('handover shows outstanding work and changes ownership only after explicit 
   fireEvent.click(screen.getByRole('button', { name: 'Confirm handover' }));
   expect(await screen.findByText('Assignment saved.')).toBeVisible();
   expect(assign).toHaveBeenCalledWith({ venue: 'bistro', table: 't12', version: 5, body: { runnerId: 'two', runnerVersion: 2 } });
+});
+
+test('when the last upstairs ticket leaves, All floors shows remaining work and stays selected', () => {
+  const ground = { ...dish, ticketId: 'ticket-2', orderId: 'o13', reference: 'ORD-13',
+    destination: { ...dish.destination, id: 't13', floor: 'Ground' } };
+  set([dish, ground]);
+  const board = <ServiceBoard venue="bistro" mode="runner" />;
+  const { rerender } = render(board);
+  const select = screen.getByRole('combobox');
+  fireEvent.change(select, { target: { value: 'Upstairs' } });
+  expect(screen.queryByText(/ORD-13/)).not.toBeInTheDocument();
+  set([ground]);
+  rerender(<ServiceBoard venue="bistro" mode="runner" />);
+  expect(select).toHaveDisplayValue('All floors');
+  expect(screen.getByText(/ORD-13/)).toBeVisible();
+  set([dish, ground]);
+  rerender(<ServiceBoard venue="bistro" mode="runner" />);
+  expect(select).toHaveValue('');
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+});
+
+test('navigation sets kitchen views explicitly and resets the station even on repeated clicks', () => {
+  set([{ ...dish, quantities: { ...quantities, ready: 0, preparing: 3 } }]);
+  render(<ServiceFilters>
+    <QueueViewButton view="active">Station board</QueueViewButton>
+    <QueueViewButton view="completed">Completed view</QueueViewButton>
+    <QueueViewButton view="stations">All stations</QueueViewButton>
+    <ServiceBoard venue="bistro" mode="kitchen" />
+  </ServiceFilters>);
+  const select = screen.getByRole('combobox');
+  for (let i = 0; i < 2; i++) {
+    fireEvent.change(select, { target: { value: 'kitchen' } });
+    fireEvent.click(screen.getByRole('button', { name: 'All stations' }));
+    expect(select).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Completed view' }));
+    expect(screen.getByText(/No ready or cancelled/)).toBeVisible();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Station board' }));
+  expect(screen.getByText('3 × Momo')).toBeVisible();
+});
+
+test('All queues clears the runner floor filter', () => {
+  render(<ServiceFilters><QueueViewButton view="deliveries">All queues</QueueViewButton>
+    <ServiceBoard venue="bistro" mode="runner" /></ServiceFilters>);
+  const select = screen.getByRole('combobox');
+  fireEvent.change(select, { target: { value: 'Upstairs' } });
+  fireEvent.click(screen.getByRole('button', { name: 'All queues' }));
+  expect(select).toHaveValue('');
+});
+
+test.each([-45000, 45000])('tablet clock skew of %i ms does not change freshness or elapsed waits', skew => {
+  const serverTime = Date.now() - skew;
+  const clock = jest.spyOn(performance, 'now').mockReturnValue(100);
+  const snapshot = { asOf: new Date(serverTime).toISOString(), startedAt: 100, stations: [],
+    rows: [{ ...dish, paidAt: new Date(serverTime - 120000).toISOString() }] };
+  set([], { currentData: snapshot });
+  const { rerender } = render(<ServiceBoard venue="bistro" mode="kitchen" />);
+  const button = screen.getByRole('button', { name: 'Mark 1 ready' });
+  expect(button).toBeEnabled();
+  expect(screen.getByText(/waiting 2 min/)).toBeVisible();
+  clock.mockReturnValue(30100);
+  rerender(<ServiceBoard venue="bistro" mode="kitchen" />);
+  expect(button).toBeDisabled();
+  set([], { currentData: { ...snapshot, startedAt: 30100 } });
+  rerender(<ServiceBoard venue="bistro" mode="kitchen" />);
+  expect(button).toBeEnabled();
 });

@@ -94,3 +94,42 @@ test('venue settings send the current version, isolate the venue cache, and do n
   await settle();
   assert.equal(reads('pilot'), 2);
 });
+
+test('service polling assembles complete scoped pages and never replaces the queue with a partial refresh', async t => {
+  const store = makeStaffStore('queue-scope');
+  const NativeRequest = globalThis.Request;
+  globalThis.Request = class extends NativeRequest {
+    constructor(input, init) {
+      super(typeof input === 'string' ? new URL(input, 'https://venue.test') : input, init);
+    }
+  };
+  t.after(() => {
+    globalThis.Request = NativeRequest;
+    store.dispatch(staffApi.util.resetApiState());
+  });
+  const requests = [];
+  let failure = '';
+  t.mock.method(globalThis, 'fetch', async req => {
+    const cursor = new URL(req.url).searchParams.get('cursor');
+    requests.push([cursor, req.headers.get('X-Staff-Scope')]);
+    const base = { role: 'cook', asOf: new Date().toISOString(), stations: [] };
+    if (!cursor) return Response.json({ ...base, rows: [{ ticketId: 'first', version: 1 }],
+      truncated: true, nextCursor: '1:123:abc' });
+    if (failure === 'network') return Response.json({}, { status: 503 });
+    return Response.json({ ...base, role: failure === 'role' ? 'runner' : 'cook',
+      rows: [{ ticketId: 'first', version: 2 }, { ticketId: 'ready', version: 1 }],
+      truncated: failure === 'repeat', nextCursor: '1:123:abc' });
+  });
+  const endpoint = staffApi.endpoints.serviceQueue;
+  const load = () => store.dispatch(endpoint.initiate('bistro', { forceRefetch: true })).unwrap();
+  const complete = await load();
+  assert.deepEqual(requests, [[null, 'queue-scope'], ['1:123:abc', 'queue-scope']]);
+  assert.deepEqual(complete.rows, [{ ticketId: 'first', version: 2 }, { ticketId: 'ready', version: 1 }]);
+  assert.equal(complete.truncated, false);
+  assert.ok(Number.isFinite(complete.startedAt));
+  for (const [reason, status] of [['network', 503], ['repeat', 'CUSTOM_ERROR'], ['role', 409]]) {
+    failure = reason;
+    await assert.rejects(load(), { status });
+    assert.deepEqual(endpoint.select('bistro')(store.getState()).data, complete);
+  }
+});

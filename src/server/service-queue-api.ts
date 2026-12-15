@@ -41,7 +41,10 @@ export async function serviceQueueRequest(req: Request, venue: string, write = f
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }
-    if (!write) return Response.json(await readServiceQueue(await staffDatabase(), identity, venue), { headers });
+    if (!write) {
+      const cursor = new URL(req.url).searchParams.get('cursor');
+      return Response.json(await readServiceQueue(await staffDatabase(), identity, venue, new Date(), cursor), { headers });
+    }
     if (req.headers.get('origin') !== config.origin) throw new ServiceQueueError(403, 'A same-origin request is required.');
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new ServiceQueueError(400, 'Send a JSON service action.');
