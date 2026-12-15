@@ -20,6 +20,30 @@ test('header links to real venue feedback attention and has no save action on a 
   expect(screen.queryByRole('button',{name:'Save changes'})).not.toBeInTheDocument();
 });
 
+test('only one header panel opens; Escape and outside interaction dismiss it', () => {
+  render(<StaffHeader profile={profile} venues={[]}><p>Workspace content</p></StaffHeader>);
+  const bell = screen.getByRole('button', {name:'Notifications'});
+  const help = screen.getByRole('button', {name:'Help'});
+  const avatar = screen.getByRole('button', {name:'Profile menu'});
+  fireEvent.click(bell);
+  expect(bell).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(help);
+  expect(bell).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByText('Need help?')).toBeVisible();
+  fireEvent.click(avatar);
+  expect(help).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByText('Need help?')).not.toBeVisible();
+  expect(screen.getByRole('button', {name:'Sign out'})).toHaveClass('rs-staff-sign-out');
+  const edit = screen.getByRole('link', {name:'Edit profile'});
+  edit.focus();
+  fireEvent.keyDown(edit, {key:'Escape'});
+  expect(avatar).toHaveFocus();
+  expect(screen.queryByRole('button', {name:'Sign out'})).not.toBeInTheDocument();
+  fireEvent.click(bell);
+  fireEvent.pointerDown(screen.getByText('Workspace content'));
+  expect(bell).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('shared Save submits only the owning form', () => {
   const save=jest.fn(event=>event.preventDefault());
   function Page() {
