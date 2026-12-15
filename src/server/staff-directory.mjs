@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { activeVenue } from './staff-access.mjs';
+import { invitationEmailPayload, invitationEmailPlan } from './staff-invitation-email.mjs';
 
 export class DirectoryError extends Error {
   constructor(status, message) {
@@ -247,7 +248,8 @@ export async function reviewInvitation(db, identity, venue, review) {
     returningMembers: previous.filter(member => assignableRoles(actor.role).includes(member.role)).map(entry) };
 }
 
-export async function inviteMember(db, identity, venue, body, key) {
+/** @param {import('./staff-invitation-email.mjs').StaffInviteMail | null} [emailConfig] */
+export async function inviteMember(db, identity, venue, body, key, emailConfig = null) {
   validate(body, ['email', 'role', 'replacement', 'review']);
   if (body.review !== undefined) validateReview(body.review);
   if (body.replacement !== undefined && body.replacement !== true) fail(400, 'Invalid replacement choice.');
@@ -320,11 +322,15 @@ export async function inviteMember(db, identity, venue, body, key) {
       };
       if (body.replacement) row.replacementForStaffIds = previous.map(member => member.staffId);
       delete row.returningStaffId;
+      const emailPlan = invitationEmailPlan(emailConfig, email, row.version);
+      if (emailPlan) row.invitationEmail = emailPlan;
+      else delete row.invitationEmail;
       try {
         if (pending) {
           await members.updateOne({ _id: pending._id }, {
-            $set: { replacement: true, role: row.role, version: row.version, replacementForStaffIds: row.replacementForStaffIds },
-            $unset: { returningStaffId: '' },
+            $set: { replacement: true, role: row.role, version: row.version, replacementForStaffIds: row.replacementForStaffIds,
+              ...(emailPlan ? { invitationEmail: emailPlan } : {}) },
+            $unset: { returningStaffId: '', ...(!emailPlan ? { invitationEmail: '' } : {}) },
           }, { session });
         } else await members.insertOne(row, { session });
       } catch (error) {
@@ -351,6 +357,48 @@ export async function inviteMember(db, identity, venue, body, key) {
   );
   if (result instanceof DirectoryError) throw result;
   return result;
+}
+
+/**
+ * Claim only the just-saved, still-pending invitation revision. The claim is
+ * durable before contacting Resend. Never automatically repeat an ambiguous
+ * attempt; existing invite replays can send only while the plan is unclaimed.
+ * @param {import('./staff-invitation-email.mjs').StaffInviteMail} config
+ * @returns {Promise<'accepted' | 'not_sent' | 'unconfirmed'>}
+ */
+export async function deliverStaffInvitation(db, identity, venue, invitation, config, now = new Date()) {
+  if (!/^[a-f0-9]{24}$/i.test(invitation.venueStaffRef ?? '')) return 'not_sent';
+  const id = new ObjectId(invitation.venueStaffRef);
+  const memberships = db.collection('memberships');
+  const delivery = await db.client.withSession(session => session.withTransaction(async () => {
+    const actor = await authority(db, identity, venue, session);
+    const scope = { _id: id, venueId: actor.venueId, pending: true, active: false,
+      version: invitation.version, supersededBy: { $exists: false }, 'invitationEmail.version': invitation.version };
+    const row = await memberships.findOne(scope, { session });
+    if (!row) return { status: 'not_sent' };
+    checkRole(actor, row.role);
+    const plan = row.invitationEmail;
+    if (plan.state === 'accepted') return { status: 'accepted' };
+    if (plan.state === 'rejected') return { status: 'not_sent' };
+    if (plan.state !== 'queued') return { status: 'unconfirmed' };
+    if (plan.origin !== config.origin || plan.from !== config.from ||
+      (config.allowedRecipient && config.allowedRecipient !== row.inviteEmail)) return { status: 'not_sent' };
+    const claimed = await memberships.updateOne({ ...scope, 'invitationEmail.state': 'queued' },
+      { $set: { 'invitationEmail.state': 'sending', 'invitationEmail.attemptedAt': now } }, { session });
+    return claimed.modifiedCount ? { id: row._id, recipient: row.inviteEmail } : { status: 'unconfirmed' };
+  }));
+  if ('status' in delivery) return delivery.status;
+  let result;
+  try {
+    result = await config.send(invitationEmailPayload(config, delivery.recipient),
+      `staff-invite:${delivery.id.toHexString()}:${invitation.version}`);
+  } catch {
+    result = { uncertain: true };
+  }
+  const state = result?.ok ? 'accepted' : result?.uncertain === false ? 'rejected' : 'unconfirmed';
+  await memberships.updateOne({ _id: delivery.id, 'invitationEmail.version': invitation.version,
+    'invitationEmail.state': 'sending' }, { $set: { 'invitationEmail.state': state } });
+  return state === 'rejected' ? 'not_sent' : state;
 }
 
 export async function changeMember(

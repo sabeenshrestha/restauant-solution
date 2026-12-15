@@ -159,13 +159,17 @@ export default function Directory({
       retry.current = { payload, key: crypto.randomUUID() };
     setMessage('');
     try {
-      if (member) await changeMember({ venue, staffId: member.staffId, version: member.version, payload }).unwrap();
-      else await inviteMember({ venue, payload, key: retry.current.key }).unwrap();
-      setMessage(
-        member
-          ? 'Venue access updated.'
-          : 'Invitation saved. Share the staff sign-in link with this person. They must sign in with the invited email.',
-      );
+      if (member) {
+        await changeMember({ venue, staffId: member.staffId, version: member.version, payload }).unwrap();
+        setMessage('Venue access updated.');
+      } else {
+        const { emailDelivery } = await inviteMember({ venue, payload, key: retry.current.key }).unwrap();
+        setMessage(emailDelivery === 'accepted'
+          ? 'Invitation saved. The email provider accepted the invitation email for delivery.'
+          : emailDelivery === 'unconfirmed'
+            ? 'Invitation saved. Email delivery wasn’t confirmed. You can share the staff sign-in link if needed.'
+            : 'Invitation saved. No email was sent. Share the staff sign-in link with this person. They must sign in with the invited email.');
+      }
       setChoice(null);
       setConfirmation(undefined);
       retry.current = { payload: '', key: '' };

@@ -16,6 +16,8 @@ Updated 15 December 2026. The planning baseline is main at eb66486. That revisio
 | VEN-06 · Pause and resume orders | In progress | Venue-scoped Manager and Super Admin control and local service-hours evaluation are implemented; no writes to existing paid work. | Connect both checkout paths and confirm paid receipt and service during a pause. |
 | RUN-01 · Assign or hand over a table | In progress | Managers assign, reassign or clear tables. Runner views show current ownership. | Verify outstanding dishes and enforce assignment on the live delivery write. |
 
+**S03 invitation delivery.** New invites can automatically email the staff sign-in link after the pending membership is saved. Delivery is disabled until configured separately in each deployment; Preview is restricted to a nominated test inbox. No password or access token is emailed. Existing invitations are not mailed retroactively, and failed delivery does not grant or remove access.
+
 ## Runner assignment verification
 
 **Management → Table assignments** supports venue-scoped assignments with stale-edit checks and audit records. The Deliveries workspace shows the runner their tables, tables assigned to another runner, and unassigned tables. A retired table or an invalidated runner membership does not silently recover an obsolete assignment.
