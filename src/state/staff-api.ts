@@ -177,7 +177,7 @@ export const staffApi = createApi({
       }),
       keepUnusedDataFor: 0,
     }),
-    inviteMember: build.mutation<unknown, SaveRequest & { key: string }>({
+    inviteMember: build.mutation<{ emailDelivery?: 'accepted' | 'not_sent' | 'unconfirmed' }, SaveRequest & { key: string }>({
       query: ({ venue, key, payload }) => ({
         url: membersPath(venue), method: 'POST', body: payload,
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },

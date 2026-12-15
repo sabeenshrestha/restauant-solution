@@ -21,6 +21,8 @@ Updated 15 December 2026. The planning baseline is main at eb66486. That revisio
 | KIT-02 · Progress by dish quantity | In progress | S19 online paid station board supports acknowledgement, partial starting and partial ready quantities. S26 shows stage counts and overdue acknowledgement. | Payment-triggered dispatch, heartbeat and offline action replay remain separate. |
 | RUN-02 · Deliver partial quantities | In progress | S21 serves a partial ready quantity while preparing work stays visible. | Pilot QA after paid dispatch is wired; cancellation writes are separate. |
 
+**S03 invitation delivery.** New invites can automatically email the staff sign-in link after the pending membership is saved. Delivery is disabled until configured separately in each deployment; Preview is restricted to a nominated test inbox. No password or access token is emailed. Existing invitations are not mailed retroactively, and failed delivery does not grant or remove access.
+
 ## Runner assignment verification
 
 **Management → Table assignments** supports venue-scoped assignments with stale-edit checks and audit records. The Deliveries workspace shows the runner their tables, tables assigned to another runner, and unassigned tables. A retired table or an invalidated runner membership does not silently recover an obsolete assignment.

@@ -52,6 +52,18 @@ For assignments lost to unchanged Runner saves before PR #27, run `node --env-fi
 
 Run the staff index script after upgrading and before inviting a replacement at a reused email address. It installs the pending-only unique index before retiring the old reservation index. Older unnamed accounts show a stable venue staff reference matching the membership record ID. Use the identity command above to backfill their names. Membership writes and audit events use transactions and require a MongoDB replica set or Atlas. To run the database integration test, set `STAFF_TEST_MONGO_URI` to a disposable replica set before running `npm test`. The test creates and removes its own randomly named database.
 
+### Automatic staff invitation email (S03)
+
+Creating or explicitly confirming a replacement invitation saves pending venue access before attempting email. No email is sent for existing invitations when the setting is turned on, and accepting or reactivating access does not send one. The message contains the generic staff sign-in link, not a password, token or permission-granting link. Staff still need to sign in using their invited, verified email with the configured identity provider.
+
+Delivery is **off by default**. In a protected Vercel Preview, set these values for **Preview only**, then redeploy:
+- `STAFF_INVITATION_EMAIL_ENABLED=true`
+- `STAFF_INVITATION_EMAIL_FROM`: a bare address on a Resend-verified sending domain
+- `STAFF_INVITATION_PREVIEW_RECIPIENT`: the one approved test inbox (the invitation address must match)
+- Preview's own sending-only `RESEND_API_KEY` and reachable HTTPS `STAFF_APP_URL`
+
+Use an isolated test venue and confirm one arrival without copying Preview values to Production. No cron or standalone worker is needed for the initial send. The app attempts a given invitation revision at most once after reserving delivery. Provider acceptance is not proof of inbox delivery. If the send fails or cannot be confirmed, the invitation remains pending and the drawer offers the sign-in link for manual sharing; the app will not silently resend. The branch does not change any deployment settings.
+
 ## Table ordering QR codes (VEN-03)
 
 Before first use in a test or pilot database, run `node scripts/table-qr-indexes.mjs` with that database’s already-configured MongoDB environment. The command adds the partial unique digest index. Set the application origin to its reachable HTTPS URL for physical scans; a code generated with a localhost origin does not work from a phone. Use **Management → Table ordering QR codes** as Super Admin and keep the downloaded PNG.
