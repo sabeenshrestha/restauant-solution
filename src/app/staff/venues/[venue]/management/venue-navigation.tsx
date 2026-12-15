@@ -28,6 +28,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Table assignments', 'table-assignments', 'assignments'],
     ['Ordering controls', 'ordering', 'ordering'],
     ['Publish menu', 'menu', 'menu'],
+    ...(admin ? [['QR card library', 'qr-library', 'cardLibrary'] as const] : []),
     ...(admin ? [['Table ordering QR codes', 'table-qr', 'qr'] as const] : []),
     ...(admin && feedbackQr ? [['Feedback QR code', 'feedback-qr', 'feedbackQr'] as const] : []),
     ['Feedback inbox', 'feedback', 'feedback'],

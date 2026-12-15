@@ -13,6 +13,7 @@ const outline = {
   ordering: 'M8 4h8l1 2h3v15H4V6h3zm2 6v7m4-7v7',
   menu: 'M5 3h14v18H5zM9 7h6m-6 5h6m-6 5h6',
   qr: 'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0v3h3v4m4-7v3h-3m3 4h.01M6 6h1m10 0h1M6 17h1',
+  cardLibrary: 'M4 3h12v14H4zM8 21h12V7M7 6h2v2H7zm4 0h2v2h-2zm-4 4h2v2H7zm4 0v3h2',
   feedbackQr: 'M3 4h18v12H10l-5 4v-4H3zM8 8h.01M12 8h.01M16 8h.01m-8 4h8',
   feedback: 'M18 8a6 6 0 1 0-12 0v5l-2 3h16l-2-3zm-8 11a2 2 0 0 0 4 0',
   audit: 'M5 3v18h14V7l-4-4zM14 3v5h5M8 12h8m-8 3h8m-8 3h5',
