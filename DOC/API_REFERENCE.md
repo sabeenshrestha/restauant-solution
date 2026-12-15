@@ -209,6 +209,12 @@ GET /venues/{venueId}/tables/assignments returns active tables and their assignm
 
 PUT /venues/{venueId}/tables/{tableId}/assignment takes a same-origin Manager or Super Admin session and a quoted assignment revision in If-Match. Submit runnerId and runnerVersion from the current roster to assign or hand over, or send both as null to clear. Stale table edits and stale runner membership selections return 409. This updates table ownership only; it does not transfer orders or mark dishes served. S22 previews outstanding work from the latest paid queue; S21 delivery checks the effective owner again when it commits.
 
+### Table water requests (RUN-04 first slice)
+
+POST /tables/{tableToken}/requests requires a current table QR, same-origin JSON, and a UUID v4 Idempotency-Key. Send only `{"kind":"water"}`. It works without an order or payment, including while ordering is paused. A successful response is `201 {"received":true}`; retry an uncertain submission with the same key. Only one open or claimed water request is allowed per table. A different key while one is outstanding returns 409; starting again immediately after completion returns 429. Retired and inactive tables are rejected. No token, order or claimant data is returned.
+
+GET /venues/{venueId}/requests requires an active, claimed staff membership for that venue. It returns open/claimed counts and up to 300 oldest outstanding rows. PATCH /venues/{venueId}/requests/{requestId} takes same-origin JSON `{"action":"claim"}` or `{"action":"complete"}`. Claim is atomic; another staff member gets 409. The claimant or an active venue Manager or Super Admin can complete a claimed request. No action changes a runner's table assignment. This release does not send push alerts, support other request types, or replay offline writes.
+
 ### Feedback
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |

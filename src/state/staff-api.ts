@@ -1,4 +1,5 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import type { FloorRequests } from './floor-request-types';
 import { queueLifetime, type ServiceAction, type ServiceQueue } from './service-queue-types.ts';
 import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { OrderingControl } from './ordering-control-types';
@@ -52,6 +53,14 @@ export const staffApi = createApi({
   refetchOnFocus: true,
   tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl', 'RunnerAssignments', 'ServiceQueue'],
   endpoints: build => ({
+    floorRequests: build.query<FloorRequests, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/requests`,
+      keepUnusedDataFor: 0,
+    }),
+    advanceFloorRequest: build.mutation<{ state: 'claimed' | 'completed' }, { venue: string; id: string; action: 'claim' | 'complete' }>({
+      query: ({ venue, id, action }) => ({ url: `venues/${encodeURIComponent(venue)}/requests/${encodeURIComponent(id)}`,
+        method: 'PATCH', body: { action } }),
+    }),
     serviceQueue: build.query<ServiceQueue & { startedAt: number }, string>({
       async queryFn(venue, api, _options, fetchPage) {
         // Measure elapsed time on this device, including all pages and network delay.

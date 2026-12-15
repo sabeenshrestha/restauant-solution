@@ -416,3 +416,14 @@ body:has(.staff-shell) {
 .staff-card .s08-deal-editor { margin-block: 1rem; }
 .staff-card .s08-deal-editor .s08-deal-ok { color: var(--rs-teal-dark); font-weight: 700; }
 .staff-card .s08-deal-editor .s08-deal-warning { color: var(--rs-danger, #8a2827); font-weight: 700; }
+
+.rs-floor-requests { margin-block: 1rem; }
+.rs-floor-request-header, .rs-floor-request-filters, .rs-floor-request-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+}
+.rs-floor-request-filters { justify-content: flex-start; border: 0; padding: 0; margin: .75rem 0; min-inline-size: 0; }
+.rs-floor-requests button { min-height: 44px; }
+.rs-floor-requests .rs-floor-request-filters button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }
+.rs-floor-request-list { list-style: none; padding: 0; }
+.rs-floor-request-list li { border-block-end: 1px solid #d5e3e2; padding: .75rem 0; }
+.rs-floor-request-list :is(h3, p) { margin: .25rem 0; }
