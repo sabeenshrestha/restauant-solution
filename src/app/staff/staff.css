@@ -194,6 +194,8 @@ body:has(.staff-shell) {
   background: var(--rs-paper);
 }
 .staff-card > .s08-layout { margin-top: 1.25rem; }
+.staff-shell .staff-card:has(> .s04-workspace) { padding: 0; background: transparent; border: 0; }
+.staff-card > .s04-workspace { margin-top: 0; }
 .management-content {
   min-width: 0;
   background: var(--rs-surface);
@@ -260,8 +262,8 @@ body:has(.staff-shell) {
 .staff-card .s03-directory { display: grid; gap: .75rem; min-width: 0; }
 .s03-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem; }
 .staff-card .s03-toolbar p, .staff-card .s03-pane .s03-count { margin: .25rem 0; }
-.s03-panes, .s04-workspace, .s04-details { display: grid; align-items: start; gap: .7rem; min-width: 0; }
-.s03-pane, .s04-panel, .s04-section-nav {
+.s03-panes, .s04-details { display: grid; align-items: start; gap: .7rem; min-width: 0; }
+.s03-pane, .s04-panel {
   min-width: 0; padding: .75rem; border: 1px solid var(--rs-line); border-radius: var(--rs-radius); background: var(--rs-surface);
 }
 .staff-card .s03-directory .s03-pane h2, .staff-card .s04-details .s04-panel h2 { margin: 0 0 .65rem; font-size: 1.18rem; }
@@ -285,24 +287,16 @@ body:has(.staff-shell) {
 .s03-drawer fieldset button { margin: .25rem; }
 .staff-card .s03-secondary { color: var(--rs-teal-dark); background: var(--rs-paper); border: 1px solid var(--rs-line); }
 .staff-card .s03-secondary:hover:not(:disabled) { color: var(--rs-teal-dark); background: var(--rs-teal-soft); }
-.s04-section-nav { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .55rem; background: var(--rs-muted); }
-.staff-card .s04-section-nav p { margin: 0; }
-.staff-card .s04-section-nav a { padding: .4rem .5rem; border-radius: .35rem; }
-.staff-card .s04-section-nav a:hover { background: var(--rs-teal-soft); }
 .staff-card .s04-details .s04-mode { border: 1px solid var(--rs-line); border-radius: .5rem; margin: 0; padding: .6rem .75rem; background: var(--rs-muted); }
 .s04-details :is(fieldset, section, h2)[id] { scroll-margin-top: 1rem; }
 .s04-panel dl { display: grid; grid-template-columns: minmax(6rem, auto) minmax(0, 1fr); }
 @media screen and (min-width: 49rem) {
   .s03-panes { grid-template-columns: minmax(12rem, .85fr) minmax(0, 1.25fr); }
 }
-@media screen and (min-width: 75rem) {
-  .s04-workspace { grid-template-columns: minmax(9rem, .47fr) minmax(0, 1.6fr); }
-  .s04-section-nav { display: grid; position: sticky; top: .65rem; }
-}
 @media screen and (min-width: 48rem) and (max-width: 68rem) {
-  .s08-layout:has(.s03-directory, .s04-workspace) { grid-template-columns: minmax(0, 1fr); }
-  .s08-layout:has(.s03-directory, .s04-workspace) > .s08-sidebar { position: static; max-height: none; }
-  .s08-layout:has(.s03-directory, .s04-workspace) > .s08-sidebar nav { display: flex; }
+  .s08-layout:is(.s04-workspace, :has(.s03-directory)) { grid-template-columns: minmax(0, 1fr); }
+  .s08-layout:is(.s04-workspace, :has(.s03-directory)) > .s08-sidebar { position: static; max-height: none; }
+  .s08-layout:is(.s04-workspace, :has(.s03-directory)) > .s08-sidebar nav { display: flex; }
 }
 
 /* Venue glyphs are decorative and retain the same label and focus target. */

@@ -1,6 +1,7 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { render, screen, within } from '@testing-library/react';
 import { cookies, headers } from 'next/headers';
+import { useSelectedLayoutSegment } from 'next/navigation';
 import { proxy } from '../../../src/proxy';
 import { readIdentity, beginLogin, finishLogin, rotateStaffRevision } from '../../../src/server/staff-session.mjs';
 import { availableVenues, workspaceVenue } from '../../../src/server/staff-access.mjs';
@@ -13,7 +14,7 @@ import { acceptInvitations } from '../../../src/server/staff-directory.mjs';
 import { requireIdentity } from '../../../src/app/staff/access';
 import { signIn, signOut } from '../../../src/app/staff/actions';
 import { GET as finish } from '../../../src/app/staff/auth/callback/route';
-import { VenueNavigation } from '../../../src/app/staff/venues/[venue]/management/venue-navigation';
+import { VenueNavigation, ManagementFrame } from '../../../src/app/staff/venues/[venue]/management/venue-navigation';
 import StaffSignIn from '../../../src/app/staff/page';
 import StaffLayout from '../../../src/app/staff/layout';
 import RootLayout from '../../../src/app/layout';
@@ -43,6 +44,7 @@ jest.mock('next/server', () => ({ NextResponse: { next: ({ request }) => request
 jest.mock('next/navigation', () => ({
   redirect: url => { throw Error('redirect:'+url); },
   notFound: () => { throw Error('not-found'); },
+  useSelectedLayoutSegment: jest.fn(),
 }));
 jest.mock('next/link', () => ({ __esModule: true, default: ({href,children,'aria-label':label}) => <a href={href} aria-label={label}>{children}</a> }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
@@ -300,9 +302,9 @@ test('the assignment editor only renders for venue managers with management acce
 
 
 test.each([
-  ['Manager', true, 12],
-  ['Super Admin', false, 15],
-  ['Super Admin', true, 16],
+  ['Manager', true, 13],
+  ['Super Admin', false, 16],
+  ['Super Admin', true, 17],
 ])('venue navigation renders one SVG per label for %s with feedback QR %s', (roleLabel, feedbackQr, count) => {
   render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel={roleLabel} feedbackQr={feedbackQr} current="settings" />);
   const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
@@ -317,6 +319,7 @@ test.each([
   }
   expect(nav.querySelector('[aria-current=page] svg')).toHaveAttribute('data-venue-icon', 'venue');
   expect(within(nav).getByRole('link', { name: 'Floors & tables' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#floors-tables');
+  expect(within(nav).getByRole('link', { name: 'Feedback email' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#feedback-settings');
   expect(within(nav).queryByRole('link', { name: 'Add venue' }) !== null).toBe(roleLabel === 'Super Admin');
   expect(within(nav).queryByRole('link', { name: 'Feedback QR code' }) !== null).toBe(roleLabel === 'Super Admin' && feedbackQr);
 });
@@ -336,4 +339,17 @@ test('QR card library guards the venue before reading either QR and retains the 
   readFeedbackQr.mockResolvedValueOnce({ name: 'Bistro', version: 1 });
   page.rerender(await QrCardLibraryPage(ctx()));
   expect(readFeedbackQr).toHaveBeenCalledWith({}, identity, 'bistro');
+});
+
+
+test('the flat workspace and sidebar feedback-settings shortcut are limited to Venue settings', () => {
+  useSelectedLayoutSegment.mockReturnValueOnce('settings').mockReturnValueOnce('staff');
+  const props = { venue: 'bistro', venueName: 'Bistro', roleLabel: 'Manager', feedbackQr: false };
+  const { container, rerender } = render(<ManagementFrame {...props}><h1>Venue settings</h1></ManagementFrame>);
+  expect(container.querySelector('.s04-workspace')).toBeVisible();
+  expect(screen.getAllByRole('navigation')).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Feedback email' })).toBeVisible();
+  rerender(<ManagementFrame {...props}><h1>Staff directory</h1></ManagementFrame>);
+  expect(container.querySelector('.s04-workspace')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Feedback email' })).not.toBeInTheDocument();
 });

@@ -24,6 +24,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Service hours', 'settings#service-hours', 'hours'],
     ['Floors & tables', 'settings#floors-tables', 'tables'],
     ['Stations', 'settings#stations', 'stations'],
+    ...(current === 'settings' ? [['Feedback email', 'settings#feedback-settings', 'mail'] as const] : []),
     ['Staff directory', 'staff', 'staff'],
     ['Table assignments', 'table-assignments', 'assignments'],
     ['Ordering controls', 'ordering', 'ordering'],
@@ -49,7 +50,7 @@ export function ManagementFrame({ children, ...props }: Omit<NavigationProps, 'c
   const page = useSelectedLayoutSegment();
   // The menu editor supplies the same navigation with its unsaved-draft guard.
   if (page === 'menu') return children;
-  return <div className="s08-layout">
+  return <div className={page === 'settings' ? 's08-layout s04-workspace' : 's08-layout'}>
     <VenueNavigation {...props} current={page ?? ''} />
     <div className="management-content">{children}</div>
   </div>;
