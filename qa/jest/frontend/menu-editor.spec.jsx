@@ -104,3 +104,44 @@ test('searches and filters the catalogue, focuses a single item, and preserves e
   expect(screen.getByRole('button', { name: 'Publish menu' })).toBeEnabled();
   expect(publish).not.toHaveBeenCalled();
 });
+
+test('warns when filters hide the edited item and reveals it without losing or publishing the draft', () => {
+  const row = (id, categoryId, name) => ({ id, categoryId, name, description: '', priceCents: 1200,
+    dietary: [], allergens: [], photoUrl: '' });
+  render(<MenuEditor venue="bistro" initial={{
+    revision: 4, timeZone: 'Australia/Sydney',
+    categories: [{ id: 'mains', name: 'Mains', windows: [] }, { id: 'drinks', name: 'Drinks', windows: [] }],
+    items: [row('momo', 'mains', 'Momo'), row('lassi', 'drinks', 'Lassi')],
+  }} />);
+  const search = screen.getByRole('searchbox', { name: 'Search items' });
+  const filter = screen.getByLabelText('Filter by category');
+  const reveal = () => screen.getByRole('button', { name: 'Show edited item' });
+  expect(screen.queryByRole('button', { name: 'Show edited item' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Price (AUD)'), { target: { value: '13.25' } });
+  fireEvent.change(filter, { target: { value: 'drinks' } });
+  expect(screen.getByText(/still editing.*Momo/)).toBeVisible();
+  fireEvent.change(search, { target: { value: 'no matches at all' } });
+  expect(screen.getByText(/No items match/)).toBeVisible();
+  expect(screen.getByLabelText('Price (AUD)')).toHaveValue('13.25');
+  fireEvent.click(reveal());
+  expect(search).toHaveValue('');
+  expect(filter).toHaveValue('');
+  expect(screen.getByRole('button', { name: /Momo/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('heading', { name: 'Menu items' })).toHaveFocus();
+  expect(screen.getByLabelText('Price (AUD)')).toHaveValue('13.25');
+  expect(screen.getByRole('button', { name: 'Publish menu' })).toBeEnabled();
+  expect(publish).not.toHaveBeenCalled();
+});
+
+test('switching to a visible result removes the hidden-item warning', () => {
+  const row = (id, name) => ({ id, categoryId: 'mains', name, description: '', priceCents: 1200,
+    dietary: [], allergens: [], photoUrl: '' });
+  render(<MenuEditor venue="bistro" initial={{ revision: 4, timeZone: 'Australia/Sydney',
+    categories: [{ id: 'mains', name: 'Mains', windows: [] }],
+    items: [row('momo', 'Momo'), row('lassi', 'Lassi')],
+  }} />);
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search items' }), { target: { value: 'lassi' } });
+  expect(screen.getByRole('button', { name: 'Show edited item' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Lassi/ }));
+  expect(screen.queryByRole('button', { name: 'Show edited item' })).not.toBeInTheDocument();
+});

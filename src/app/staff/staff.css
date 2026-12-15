@@ -173,6 +173,12 @@ body:has(.staff-shell) {
 .staff-card .s08-editor .s08-secondary { color: var(--rs-teal-dark); background: var(--rs-surface); border: 1px solid var(--rs-line); }
 .staff-card .s08-editor .s08-secondary:hover:not(:disabled) { background: var(--rs-teal-soft); }
 .s08-footer { justify-content: space-between; }
+.s08-filter-warning {
+  display: flex; flex-wrap: wrap; gap: .55rem .9rem; align-items: center; justify-content: space-between;
+  padding: .65rem .8rem; border: 1px solid var(--rs-line); border-inline-start: .25rem solid var(--rs-teal);
+  border-radius: .55rem; background: var(--rs-muted);
+}
+.staff-card .s08-editor .s08-filter-warning p { margin: 0; flex: 1 1 16rem; min-width: 0; }
 @media (min-width: 48rem) {
   .s08-panes { grid-template-columns: minmax(12rem, .85fr) minmax(0, 1.7fr); }
   .s08-editor .s08-item-list { max-height: 32rem; overflow: auto; padding: .25rem; }
