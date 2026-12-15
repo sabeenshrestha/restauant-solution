@@ -24,7 +24,7 @@
 .feedback .feedback-types input { margin: 0; flex: none; accent-color: var(--rs-teal-dark); }
 .feedback-types svg { width: 1.2rem; height: 1.2rem; flex: none; color: var(--rs-teal-dark); }
 .feedback .feedback-help { margin-block-start: .65rem; }
-.feedback .feedback-help p { margin-block: .2rem .7rem; }
+:where(.feedback) .feedback-help p { margin-block: .2rem .7rem; }
 .feedback-error { background: #f8e8df; border: 1px solid #dfb7a5; border-radius: .5rem; padding: .75rem; margin-block: .85rem; }
 .feedback-error p, .feedback-field-error { margin-block: .3rem; }
 .feedback-field-error { color: var(--rs-danger); font-weight: 650; }
