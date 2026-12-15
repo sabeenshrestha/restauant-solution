@@ -37,7 +37,14 @@
 
 .cart-review-panel { margin-top: .85rem; }
 .cart-review-panel h3 { margin: .25rem 0; }
-.cart-review-panel ul { padding-inline-start: 1.25rem; }
+.cart-review-lines { list-style: none; padding: 0; display: grid; gap: .65rem; }
+.cart-review-lines li { border: 1px solid var(--rs-line); border-radius: .6rem; padding: .75rem; }
+.cart-review-lines p { margin: .3rem 0; }
+.cart-review-prices { display: grid; justify-items: end; flex-shrink: 0; }
+.cart-review-consent { display: flex; align-items: center; gap: .65rem; min-height: 44px; padding: .6rem; border: 1px solid var(--rs-line); border-radius: .5rem; }
+.cart-review-consent:focus-within { outline: 2px solid var(--rs-teal-dark); outline-offset: 2px; }
+.cart-review-consent input { accent-color: var(--rs-teal-dark); inline-size: 1.15rem; block-size: 1.15rem; flex-shrink: 0; }
+.cart-review-actions { display: grid; gap: .55rem; }
 .cart-review-totals div { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; padding-block: .3rem; }
 .cart-review-totals dd { margin: 0; font-weight: 700; white-space: nowrap; }
 
