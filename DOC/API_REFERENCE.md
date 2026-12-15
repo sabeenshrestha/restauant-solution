@@ -232,6 +232,12 @@ An active Manager or Super Admin can GET /venues/{venueId}/feedback for the late
 
 POST /venues/{venueId}/feedback/{reference}/notification-retries takes a same-origin staff session and UUID v4 Idempotency-Key. It returns 202 when recorded. Repeating a key for the same case does not queue another retry; using it for another case returns 409. A failed notification stays on the same case. If the provider’s deduplication window expired after an uncertain delivery, or the recipient changed, the case needs manual review. The email contains the reference and protected inbox link only. Successful sign-in resumes the linked case for staff with management access to its venue; other accounts must switch accounts or choose an authorised workspace. Sent means accepted by the provider, not delivered to the mailbox. See the [internal queue monitoring runbook](../README.md#automatic-stalled-queue-alert) for the authenticated, read-only health check.
 
+### Feedback case ownership and reviewed closure (S33/S34)
+
+The latest inbox supports `state=new|assigned|resolved` before applying its 50-case limit. Exact-reference and notification-attention views are separate. Exact lookups include a case revision and an eligible Manager/Super Admin roster for the same venue. Cases with interrupted privacy closure expose metadata only until completion. No guest contact or provider attempt payload is exposed.
+
+PATCH /venues/{venueId}/feedback/{reference} requires the current staff scope, same-origin JSON and a quoted revision in If-Match. Send `{kind:"assign",assigneeId,assigneeVersion}` using the current roster, or two nulls to clear assignment. For an assigned case, `{kind:"close",summary,confirmed:true}` requires explicit review of anonymised text. A pending closure can be recovered with `{kind:"resume"}` and its current revision. Closure is unavailable until the independent ledger is provisioned and verified. No notification is initiated by these operations. A successful closure retains only the reviewed summary and safe metadata; it does not prove backup restoration is privacy-safe.
+
 ### Published menu (MEN-01)
 
 - **GET /venues/{venueId}/menu** loads the editor for an active Manager or Super Admin of that venue. It returns {revision, timeZone, categories, items, stations}; revision 0 indicates no published menu.
