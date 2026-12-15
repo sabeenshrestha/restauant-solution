@@ -5,7 +5,7 @@ import { cartLineKey, choiceId, dealKeyPattern, validChoiceIds } from './menu-ch
 export const maxCartQuantity = 99;
 export const maxCartLines = 150;
 export const maxCartNote = 160;
-export type CartLine = { id: string; quantity: number; note?: string; optionIds?: string[]; dealKey?: string };
+export type CartLine = { id: string; quantity: number; note?: string; optionIds?: string[]; dealKey?: string; quotedUnitCents?: number; quotedRevision?: number };
 type CartState = { lines: CartLine[]; ready: boolean };
 
 export function readCart(value: string | null): CartLine[] {
@@ -27,7 +27,12 @@ export function readCart(value: string | null): CartLine[] {
       if (seen.has(key)) return [];
       seen.add(key);
       const note = 'note' in row && typeof row.note === 'string' ? row.note.slice(0, maxCartNote) : '';
-      return [{ id, quantity, ...(note && { note }), ...(dealKey ? { dealKey } : {}), ...(selected.length ? { optionIds: selected } : {}) }];
+      const unit = 'quotedUnitCents' in row ? row.quotedUnitCents : undefined;
+      const revision = 'quotedRevision' in row ? row.quotedRevision : undefined;
+      const quote = typeof unit === 'number' && Number.isSafeInteger(unit) && unit >= 0 && unit <= 99_999_999 &&
+        typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
+        ? { quotedUnitCents: unit, quotedRevision: revision } : {};
+      return [{ id, quantity, ...quote, ...(note && { note }), ...(dealKey ? { dealKey } : {}), ...(selected.length ? { optionIds: selected } : {}) }];
     });
   } catch {
     return [];
@@ -45,10 +50,14 @@ const cart = createSlice({
       state.lines = action.payload;
       state.ready = true;
     },
+    addPlainItem(state, action: PayloadAction<{ id: string; quotedUnitCents: number; quotedRevision: number }>) {
+      const line = state.lines.find(row => keyOfLine(row) === action.payload.id);
+      if (line) line.quantity = Math.min(maxCartQuantity, line.quantity + 1);
+      else if (state.lines.length < maxCartLines) state.lines.push({ ...action.payload, quantity: 1 });
+    },
     increment(state, action: PayloadAction<string>) {
       const line = state.lines.find(row => keyOfLine(row) === action.payload);
       if (line) line.quantity = Math.min(maxCartQuantity, line.quantity + 1);
-      else if (!action.payload.includes(':') && state.lines.length < maxCartLines) state.lines.push({ id: action.payload, quantity: 1 });
     },
     saveChoices(state, action: PayloadAction<{ previous?: string; line: CartLine }>) {
       const { previous, line } = action.payload;
@@ -78,10 +87,6 @@ const cart = createSlice({
       const note = action.payload.note.slice(0, maxCartNote);
       if (note) line.note = note;
       else delete line.note;
-    },
-    removeUnavailable(state, action: PayloadAction<string[]>) {
-      const ids = new Set(action.payload);
-      state.lines = state.lines.filter(row => !ids.has(keyOfLine(row)));
     },
     remove(state, action: PayloadAction<string>) {
       state.lines = state.lines.filter(row => keyOfLine(row) !== action.payload);

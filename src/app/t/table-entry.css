@@ -59,3 +59,11 @@
 .s09-menu-filters legend { font-weight: 700; margin-block-end: .4rem; }
 .s09-menu-filters button { min-height: 44px; border-radius: 999px; border: 1px solid var(--rs-line); padding: .5rem 1rem; }
 .s09-menu-filters button[aria-pressed="true"] { color: var(--rs-teal-dark); background: var(--rs-muted); font-weight: 700; }
+
+.cart-item-heading { display: flex; align-items: center; gap: .7rem; }
+.cart-item-heading img { width: 3rem; height: 3rem; object-fit: cover; border-radius: .5rem; flex-shrink: 0; }
+.cart-item-heading > div { min-width: 0; flex: 1; }
+.cart-modifiers { padding: 0; margin: .5rem 0; display: flex; flex-wrap: wrap; gap: .3rem; list-style-type: none; }
+.cart-modifiers li { font-size: .875rem; padding: .2rem .55rem; border-radius: 1rem; background: var(--rs-muted); }
+.guest-cart .cart-remove { margin-top: .4rem; }
+.cart-draft-status { margin-block: 1rem; }
