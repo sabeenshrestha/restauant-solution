@@ -51,7 +51,7 @@ export default async function Workspace({
             : <p>No tables configured.</p>}
         </section>
       )}
-      <FloorRequestsPanel venue={venue} />
+      {workspace !== 'management' && <FloorRequestsPanel venue={venue} />}
       <StaffSignOutFallback action={signOut} />
     </div>
   );

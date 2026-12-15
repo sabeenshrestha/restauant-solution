@@ -49,7 +49,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Overview', '', 'overview'],
     ...(admin ? [['Add venue', 'add-venue', 'addVenue'] as const] : []),
     ['Staff directory', 'staff', 'staff'],
-    ['Floor requests', '#floor-requests', 'feedback'],
+    ['Floor requests', 'floor-requests', 'feedback'],
     ['Table assignments', 'table-assignments', 'assignments'],
     ['Ordering controls', 'ordering', 'ordering'],
     ['Publish menu', 'menu', 'menu'],
@@ -74,7 +74,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
         }
         return current === path
           ? <span key={path} className={path ? 's08-current' : 's08-current rs-workspace-more'} aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
-          : <Link key={path} href={path === 'browse' ? `/staff/venues/${encodeURIComponent(venue)}/menu` : path.startsWith('#') ? `${base}${path}` : path ? `${base}/${path}` : base} className={path ? undefined : 'rs-workspace-more'} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>;
+          : <Link key={path} href={path === 'browse' ? `/staff/venues/${encodeURIComponent(venue)}/menu` : path ? `${base}/${path}` : base} className={path ? undefined : 'rs-workspace-more'} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>;
       })}
       <Link href="/staff/venues" prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon="access">Venue access</VenueLabel></Link>
     </nav>

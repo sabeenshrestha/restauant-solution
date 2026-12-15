@@ -6,13 +6,14 @@ import { staffApi } from '../../../../state/staff-api';
 const filters = [['all', 'All open'], ['open', 'Unclaimed'], ['mine', 'Claimed by me']] as const;
 const date = new Intl.DateTimeFormat('en-AU', { timeStyle: 'short', dateStyle: 'short' });
 
-export function FloorRequestsPanel({ venue }: { venue: string }) {
+export function FloorRequestsPanel({ venue, pageHeading = false }: { venue: string; pageHeading?: boolean }) {
   const query = staffApi.useFloorRequestsQuery(venue, { pollingInterval: 10_000, skipPollingIfUnfocused: true });
   const [advance] = staffApi.useAdvanceFloorRequestMutation();
   const [filter, select] = useState<(typeof filters)[number][0]>('all');
   const [busy, setBusy] = useState('');
   const lock = useRef(false);
   const [notice, setNotice] = useState('');
+  const Heading = pageHeading ? 'h1' : 'h2';
   const data = query.currentData;
   const visible = data?.rows.filter(row => filter === 'all' || (filter === 'open' ? row.state === 'open' : row.mine)) ?? [];
 
@@ -37,7 +38,7 @@ export function FloorRequestsPanel({ venue }: { venue: string }) {
 
   return <section id="floor-requests" className="rs-floor-requests" aria-labelledby="floor-requests-title">
     <div className="rs-floor-request-header">
-      <div><h2 id="floor-requests-title">Floor requests</h2>
+      <div><Heading id="floor-requests-title">Floor requests</Heading>
         {data && <p>{data.open + data.claimed} outstanding · {data.open} unclaimed · {data.claimed} in progress</p>}</div>
       <button type="button" disabled={query.isFetching || !!busy} onClick={() => query.refetch()}>Refresh queue</button>
     </div>
