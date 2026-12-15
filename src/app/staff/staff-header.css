@@ -19,3 +19,5 @@
 .rs-profile-preview, .rs-profile-placeholder { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; background: var(--rs-teal-soft); }
 .rs-profile-placeholder { display: grid; place-items: center; text-align: center; font-size: .8rem; padding: .3rem; }
 @media (max-width: 37rem) { .rs-staff-tools details:not(:last-child) { position: static; } .rs-staff-header { position: relative; } .rs-staff-tools details:not(:last-child) .rs-staff-popover { inset-inline-end: .7rem; top: 100%; } }
+
+.staff-card:has(.rs-profile-form) { box-sizing: border-box; width: min(42rem, 100%); min-width: 0; }
