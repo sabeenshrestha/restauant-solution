@@ -180,3 +180,54 @@ test('requires a size, prices extras, edits choices, and restores variants on re
   expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$47.50');
   expect(cart().getByText('Size: Large')).toBeVisible();
 });
+
+test('shows a fixed deal in its own category, adds it by quantity, and checks the exact contents', async () => {
+  const dealKey = 'a'.repeat(64);
+  const deal = { id: 'bundle', categoryId: 'nepali', name: 'Momo and Samosa', description: '', photoUrl: '',
+    dietary: [], allergens: ['Wheat'], priceCents: 2500, dealKey,
+    deal: { components: [{ name: 'Vegetable Momo', quantity: 2 }, { name: 'Samosa', quantity: 1 }] } };
+  globalThis.fetch = jest.fn().mockResolvedValueOnce({ ok: true, status: 200,
+    json: async () => ({ kind: 'ready', totalCents: 5000 }) });
+  viewCart({ menu: { ...menu, items: [...items, deal], categories: [...menu.categories, { id: 'nepali', name: 'Nepali Mains' }] },
+    reviewUrl: '/cart-review' });
+  const category = screen.getByRole('heading', { name: 'Nepali Mains' }).closest('section');
+  fireEvent.click(within(category).getByRole('button', { name: 'View deal Momo and Samosa' }));
+  expect(screen.getByRole('heading', { name: 'Deal components' })).toBeVisible();
+  expect(screen.getByText('2 × Vegetable Momo · Included')).toBeVisible();
+  expect(screen.getByText('1 × Samosa · Included')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Increase custom dish quantity' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add to cart', exact: true }));
+  show('#order');
+  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$50.00');
+  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'bundle', quantity: 2, dealKey }]);
+  fireEvent.click(cart().getByRole('button', { name: 'Check cart' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('No order was placed');
+  expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).lines[0]).toMatchObject({ id: 'bundle', dealKey });
+});
+
+test('a changed saved deal is unpriced until a guest reviews its new contents and saves', () => {
+  const dealKey = 'b'.repeat(64);
+  const deal = { ...items[0], id: 'bundle', dealKey, name: 'Combo', priceCents: 2500,
+    deal: { components: [{ name: 'Samosa', quantity: 2 }] } };
+  localStorage.setItem(key, JSON.stringify([{ id: 'bundle', quantity: 1, dealKey: 'a'.repeat(64) }]));
+  show('#order');
+  viewCart({ menu: { ...menu, items: [...items, deal] } });
+  expect(cart().getByText(/This deal has changed/)).toBeVisible();
+  fireEvent.click(cart().getByRole('button', { name: 'Review deal' }));
+  expect(screen.getByText('2 × Samosa · Included')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
+  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$25.00');
+  expect(JSON.parse(localStorage.getItem(key))[0].dealKey).toBe(dealKey);
+});
+
+test('sold-out extras remain visible but cannot be selected', () => {
+  const choices = [{ id: 'extra', name: 'Extras', kind: 'extras', options: [
+    { id: 'sauce', name: 'Sauce', priceCents: 150, soldOut: true },
+    { id: 'dip', name: 'Dip', priceCents: 100 },
+  ] }];
+  viewCart({ menu: { ...menu, items: [{ ...items[0], choices }] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Customise Vegetable Momo' }));
+  expect(screen.getByRole('checkbox', { name: /Sauce.*Sold out/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Dip/ }));
+  expect(screen.getByText('Total (AUD): $15.50')).toBeVisible();
+});

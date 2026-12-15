@@ -57,7 +57,7 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
   const count = lines.reduce((n, line) => n + line.quantity, 0);
   const pricedLines = new Map(lines.map(line => {
     const item = visibleItems.get(line.id);
-    return [keyOfLine(line), item ? priceChoices(item, line.optionIds) : null];
+    return [keyOfLine(line), item && item.dealKey === line.dealKey ? priceChoices(item, line.optionIds) : null];
   }));
   const cents = lines.reduce((n, line) => n + (pricedLines.get(keyOfLine(line))?.unitPriceCents ?? 0) * line.quantity, 0);
   const unavailable = lines.some(line => !pricedLines.get(keyOfLine(line)));
@@ -65,7 +65,7 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
   const readOnly = service !== 'open';
   const request = { revision: menu.revision, totalCents: cents, lines: lines.map(line => ({
     id: line.id, quantity: line.quantity, unitPriceCents: pricedLines.get(keyOfLine(line))?.unitPriceCents ?? 0,
-    ...(line.optionIds?.length ? { optionIds: line.optionIds } : {}),
+    ...(line.optionIds?.length ? { optionIds: line.optionIds } : {}), ...(line.dealKey ? { dealKey: line.dealKey } : {}),
   })) };
   const reviewKey = JSON.stringify(request);
   const result = review?.key === reviewKey ? review.response : undefined;
@@ -108,6 +108,7 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
     const previous = customising?.line ? keyOfLine(customising.line) : undefined;
     const next = keyOfLine(line);
     const same = lines.find(entry => keyOfLine(entry) === next && next !== previous);
+    if (same && same.dealKey !== line.dealKey) return 'This deal changed. Open your cart and review the saved deal before adding another.';
     if (same && (same.note ?? '') !== (line.note ?? '')) return 'This choice is already in your cart with a different note. Change that line’s note or select different options.';
     if (same && same.quantity + line.quantity > maxCartQuantity) return 'This choice would exceed 99 items. Reduce the quantity.';
     if (!same && !previous && lines.length >= maxCartLines) return 'Your cart is full. Remove a line before adding another dish.';
@@ -117,7 +118,8 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
     return undefined;
   }
   const add = ready && !readOnly ? (id: string) => {
-    if (visibleItems.get(id)?.choices?.length) openChoices(id);
+    const item = visibleItems.get(id);
+    if (item?.deal || item?.choices?.length) openChoices(id);
     else dispatch(actions.increment(id));
   } : undefined;
   const selectedItem = customising && visibleItems.get(customising.itemId);
@@ -159,15 +161,17 @@ function Cart({ menu: initialMenu, table, ordering, reviewUrl, canSave }: Omit<P
             </li>;
             if (!priced) return <li className="rs-guest-card" key={key}>
               <strong>{item.name} · Qty {line.quantity}</strong>
-              <p className="cart-notice">These choices need updating.</p>
-              {!readOnly && <><button type="button" onClick={() => openChoices(item.id, line)}>Edit choices</button>{' '}
+              <p className="cart-notice">{item.dealKey !== line.dealKey ? 'This deal has changed. Review the latest details before saving it again.' : 'These choices need updating.'}</p>
+              {!readOnly && <><button type="button" onClick={() => openChoices(item.id, line)}>{item.deal ? 'Review deal' : 'Edit choices'}</button>{' '}
                 <button type="button" onClick={() => dispatch(actions.remove(key))}>Remove line</button></>}
             </li>;
             return <li className="rs-guest-card" key={key}>
               <div className="cart-section-heading"><strong>{item.name}</strong><strong>{money.format(priced.unitPriceCents * line.quantity / 100)}</strong></div>
               <p className="cart-secondary">{money.format(priced.unitPriceCents / 100)} each</p>
+              {item.deal && <p className="cart-secondary">{item.deal.components.map(component =>
+                `${component.quantity} × ${component.name}`).join(' · ')}</p>}
               {priced.labels.length > 0 && <p className="cart-secondary">{priced.labels.join(' · ')}</p>}
-              {!readOnly && item.choices?.length ? <button type="button" onClick={() => openChoices(item.id, line)}>Edit choices</button> : null}
+              {!readOnly && (item.deal || item.choices?.length) ? <button type="button" onClick={() => openChoices(item.id, line)}>{item.deal ? 'View deal details' : 'Edit choices'}</button> : null}
               {readOnly ? <>
                 {line.note && <p className="cart-line-note">Note: {line.note}</p>}
                 <p>Qty {line.quantity}</p>

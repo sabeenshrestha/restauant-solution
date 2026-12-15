@@ -240,8 +240,8 @@ test('a deal cannot publish until component quantities and unit shares add up ex
   ]);
   fireEvent.click(screen.getByRole('button', { name: 'Guest preview' }));
   const preview = within(screen.getByRole('region', { name: 'Guest preview' }));
-  expect(preview.getByText(/Deals are staff-only/)).toBeVisible();
-  expect(preview.queryByRole('heading', { name: /Momo and lassi/ })).not.toBeInTheDocument();
+  expect(preview.getByRole('heading', { name: /Momo and lassi/ })).toBeVisible();
+  expect(preview.getByText(/2 × Momo.*1 × Lassi/)).toBeVisible();
 });
 
 test('sold-out dish and modifier edits send only when staff publish', async () => {

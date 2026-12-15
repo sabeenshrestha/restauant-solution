@@ -21,6 +21,8 @@ export function MenuDisplay({ menu, addItem, preview = false }: { menu: PublicMe
         )}
         <div>
           <h4>{item.name} <span>{dollars.format(item.priceCents / 100)}</span></h4>
+          {item.deal && <p><strong>Bundle deal</strong> · {item.deal.components.map(component =>
+            `${component.quantity} × ${component.name}`).join(' · ')}</p>}
           {item.description && <p>{item.description}</p>}
           {item.dietary.length > 0 && <p>Dietary: {item.dietary.join(', ')}</p>}
           {item.allergens.length > 0 && <p>Allergens: {item.allergens.join(', ')}</p>}
@@ -28,10 +30,12 @@ export function MenuDisplay({ menu, addItem, preview = false }: { menu: PublicMe
           {preview && item.choices?.map(group => <details key={group.id}>
             <summary>{group.name} {group.kind === 'required' ? '(choose one)' : '(optional)'}</summary>
             <ul>{group.options.map(option => <li key={option.id}>
-              {option.name}{option.priceCents > 0 ? ` +${dollars.format(option.priceCents / 100)}` : ''}
+              {option.name}{option.soldOut ? ' (sold out)' : ''}{option.priceCents > 0 ? ` +${dollars.format(option.priceCents / 100)}` : ''}
             </li>)}</ul>
           </details>)}
-          {addItem && <button type="button" aria-label={item.choices?.length ? `Customise ${item.name}` : `Add ${item.name} to cart`} onClick={() => addItem(item.id)}>{item.choices?.length ? 'Customise' : 'Add to cart'}</button>}
+          {addItem && <button type="button"
+            aria-label={item.deal ? `View deal ${item.name}` : item.choices?.length ? `Customise ${item.name}` : `Add ${item.name} to cart`}
+            onClick={() => addItem(item.id)}>{item.deal ? 'View deal' : item.choices?.length ? 'Customise' : 'Add to cart'}</button>}
         </div>
       </li>)}</ul>
     </section>)}

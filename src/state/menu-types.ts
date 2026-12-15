@@ -23,9 +23,13 @@ export type MenuItem = {
 };
 export type MenuInput = { categories: MenuCategory[]; items: MenuItem[] };
 export type MenuEditorData = MenuInput & { revision: number; timeZone: string; stations?: VenueStation[] };
+export type PublicMenuItem = Omit<MenuItem, 'stationId' | 'dealComponents' | 'soldOut'> & {
+  deal?: { components: { name: string; quantity: number }[] };
+  dealKey?: string;
+};
 export type PublicMenu = {
   revision: number;
   currency: string;
   categories: Pick<MenuCategory, 'id' | 'name'>[];
-  items: Omit<MenuItem, 'stationId' | 'dealComponents' | 'soldOut'>[];
+  items: PublicMenuItem[];
 };

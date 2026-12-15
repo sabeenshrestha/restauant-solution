@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { orderableItems, visibleMenu } from '../state/menu-availability.mjs';
 import { orderingAvailability } from './ordering-control.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
@@ -164,8 +165,16 @@ const publicView = (menu, timeZone, now) => {
   const result = visibleMenu(menu, timeZone, now);
   const orderable = orderableItems(result.items);
   const visible = new Set(orderable.map(item => item.categoryId));
-  return { ...result, categories: result.categories.filter(category => visible.has(category.id)), items: orderable.map(({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, choices }) =>
-    ({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, ...(choices ? { choices } : {}) })) };
+  const raw = new Map(result.items.map(item => [item.id, item]));
+  return { ...result, categories: result.categories.filter(category => visible.has(category.id)),
+    items: orderable.map(({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, choices, deal }) => {
+      const dealKey = deal && createHash('sha256').update(JSON.stringify([
+        name, description, dietary, allergens, deal.components,
+        raw.get(id).dealComponents.map(component => component.itemId),
+      ])).digest('hex');
+      return { id, categoryId, name, description, photoUrl, priceCents, dietary, allergens,
+        ...(choices ? { choices } : {}), ...(deal ? { deal, dealKey } : {}) };
+    }) };
 };
 
 export async function readMenuEditor(db, identity, venuePublicId) {
