@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { StaffSaveContext, type HeaderSave } from './staff-header-save';
 import { type NavigationGuard, StaffNavigationGuardContext } from './staff-navigation-guard';
 type HeaderMenu = 'notifications' | 'help' | 'profile';
@@ -16,6 +16,14 @@ const icons = {
 
 function Icon({ name }: { name: keyof typeof icons }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
+}
+
+const HeaderSignOutContext = createContext(false);
+
+export function StaffSignOutFallback({ action }: { action: () => Promise<void> }) {
+  const headerCanSignOut = useContext(HeaderSignOutContext);
+  if (headerCanSignOut) return null;
+  return <form action={action}><button type="submit">Sign out</button></form>;
 }
 
 export function StaffHeader({ profile, venues, children, signOutAction }: { profile: { name: string; hasPhoto: boolean; version: number };
@@ -101,7 +109,7 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
         </div>
       </div>
     </header>
-    {children}
+    <HeaderSignOutContext.Provider value={Boolean(signOutAction)}>{children}</HeaderSignOutContext.Provider>
     </StaffSaveContext.Provider>
   </StaffNavigationGuardContext.Provider>;
 }

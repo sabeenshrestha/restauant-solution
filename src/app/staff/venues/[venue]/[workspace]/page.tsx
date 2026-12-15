@@ -7,6 +7,7 @@ import { readWorkspaceDestinations } from '../../../../../server/venue-settings.
 import { staffDatabase } from '../../../../../server/staff-db.mjs';
 import { requireIdentity, workspaceLabels } from '../../../access';
 import { signOut } from '../../../actions';
+import { StaffSignOutFallback } from '../../../staff-header';
 import { QueueViewButton, ServiceFilters } from '../service-filters';
 import { ServiceBoard } from '../service-board';
 import { RunnerAssignmentPanel } from '../runner-assignment-panel';
@@ -51,9 +52,7 @@ export default async function Workspace({
             : <p>No tables configured.</p>}
         </section>
       )}
-      <form action={signOut}>
-        <button type="submit">Sign out</button>
-      </form>
+      <StaffSignOutFallback action={signOut} />
     </div>
   );
   if (workspace === 'kitchen') return <ServiceFilters><StaffWorkspaceFrame navigation={
