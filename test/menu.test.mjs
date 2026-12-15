@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { publishMenu, readAssistedMenu, readGuestMenu, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
+import { publishMenu, readAssistedMenu, readGuestMenu, readGuestService, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
 import { saveVenueSettings } from '../src/server/venue-settings.mjs';
 import { orderableItems } from '../src/state/menu-availability.mjs';
@@ -92,9 +92,11 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
     assert.equal((await readGuestMenu(db, token, instant)).menu.revision, 0);
     assert.equal(Object.hasOwn(await readGuestMenu(db, token, instant), 'ordering'), false);
     assert.equal((await readGuestMenu(db, token, instant, true)).ordering, 'hours_unavailable');
+    assert.deepEqual(await readGuestService(db, token, instant), { ordering: 'hours_unavailable' });
     await db.collection('venues').updateOne({ _id: venue }, { $set: { orderingPaused: true } });
     const pausedMenu = await readGuestMenu(db, token, instant, true);
     assert.equal(pausedMenu.ordering, 'paused');
+    assert.deepEqual(await readGuestService(db, token, instant), { ordering: 'paused' });
     assert.equal(Object.hasOwn(pausedMenu, 'serviceHours'), false);
     await db.collection('venues').updateOne({ _id: venue }, { $unset: { orderingPaused: '' } });
     assert.equal((await readMenuEditor(db, manager, 'pilot')).revision, 0);
@@ -167,6 +169,7 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
 
     const nextToken = tokenFrom((await issueTableQr(db, admin, 'pilot', 't12', 1, origin)).url);
     assert.equal(await readGuestMenu(db, token, instant), null);
+    assert.equal(await readGuestService(db, token, instant), null);
     assert.equal((await readGuestMenu(db, nextToken, instant)).menu.revision, 2);
     await db.collection('diningTables').updateOne({ _id: table }, { $set: { active: false } });
     assert.equal(await readGuestMenu(db, nextToken, instant), null);
@@ -255,6 +258,8 @@ test('deal routing remains private and publication applies sell-outs to menu and
     const guest = (await readGuestMenu(db, token, now)).menu;
     assert.deepEqual(guest, (await readAssistedMenu(db, user, 'pilot', now)).menu);
     assert.deepEqual(guest.items.map(row => row.id), ['one']);
+    assert.deepEqual(guest.unavailableItems.map(row => row.id), ['two']);
+    assert.equal(guest.unavailableItems[0].choices, undefined);
     assert.deepEqual(guest.items[0].choices[0].options, [regular, { ...large, soldOut: true }]);
     const cart = { revision: 1, totalCents: 2045, lines: [{ id: 'one', quantity: 1, optionIds: ['large'], unitPriceCents: 2045 }] };
     assert.deepEqual(reviewGuestCart(cart, guest).changes.map(change => change.kind), ['choices']);
@@ -302,7 +307,11 @@ test('deal routing remains private and publication applies sell-outs to menu and
     assert.deepEqual(reviewGuestCart(selected, revised).changes, [{ id: 'bundle', kind: 'deal', name: deal.name }]);
     input.items[1].soldOut = true;
     await publishMenu(db, user, 'pilot', input, 6);
-    assert.equal((await readGuestMenu(db, token, now)).menu.items.some(row => row.id === 'bundle'), false);
+    const soldOut = (await readGuestMenu(db, token, now)).menu;
+    assert.equal(soldOut.items.some(row => row.id === 'bundle'), false);
+    const unavailable = soldOut.unavailableItems.find(row => row.id === 'bundle');
+    assert.equal(unavailable.dealKey, undefined);
+    assert.doesNotMatch(JSON.stringify(unavailable), /stationId|shareCents|itemId|dealComponents/);
   } finally {
     await db.dropDatabase();
     await client.close();

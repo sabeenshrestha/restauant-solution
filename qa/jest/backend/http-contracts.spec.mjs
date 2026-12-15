@@ -46,7 +46,7 @@ jest.mock('../../../src/server/venue-settings.mjs', () => ({
 }));
 jest.mock('../../../src/server/menu.mjs', () => ({
   MenuError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
-  readMenuEditor: jest.fn(), publishMenu: jest.fn(), readGuestMenu: jest.fn(),
+  readMenuEditor: jest.fn(), publishMenu: jest.fn(), readGuestMenu: jest.fn(), readGuestService: jest.fn(),
 }));
 jest.mock('../../../src/server/table-qr.mjs', () => ({
   TableQrError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
@@ -201,6 +201,18 @@ test('table QR reprint is private and restoration checks scope, origin and bound
   await response(restoreTableQr, request('PATCH', {}, token), 200);
   expect(qr.issueTableQr).toHaveBeenCalledTimes(1);
   expect(qr.issueTableQr).toHaveBeenCalledWith(db, identity, 'bistro', 'table-12', 2, origin, undefined, token);
+});
+
+test('guest service polling returns only service state on an active table code', async () => {
+  qr.isTableQrToken.mockReturnValue(true);
+  menu.readGuestService.mockResolvedValueOnce({ ordering: 'paused' }).mockResolvedValueOnce(null);
+  const req = new Request('https://preview.example.test/api/v1/tables/example/menu?view=status');
+  const first = await response(guestMenu, req, 200);
+  expect(await first.json()).toEqual({ ordering: 'paused' });
+  expect(first.headers.get('cache-control')).toBe('private, no-store');
+  expect(menu.readGuestMenu).not.toHaveBeenCalled();
+  const retired = await response(guestMenu, req, 404);
+  expect(await retired.json()).toMatchObject({ code: 'table_unavailable' });
 });
 
 test.each([[guestTable, qr.resolveTableQr, { tableLabel: 'Table 12' }], [guestMenu, menu.readGuestMenu, { menu: { revision: 2 } }]])(

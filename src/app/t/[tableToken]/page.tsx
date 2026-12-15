@@ -25,9 +25,10 @@ export default async function TableEntry({ params }: { params: Promise<{ tableTo
       <p>Try opening this link again, or ask a staff member for help.</p></main>;
   }
   if (!result) notFound();
-  const { table, menu, ordering = 'hours_unavailable' } = result;
+  const { table, menu, nextService, ordering = 'hours_unavailable' } = result;
   const scope = createHash('sha256').update(`guest-cart-v1:${tableToken}`).digest('hex');
+  const root = `/api/v1/tables/${encodeURIComponent(tableToken)}`;
   return <main className="table-entry">
-    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} reviewUrl={`/api/v1/tables/${encodeURIComponent(tableToken)}/cart-review`} />
+    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} nextService={nextService} statusUrl={`${root}/menu?view=status`} reviewUrl={`${root}/cart-review`} />
   </main>;
 }

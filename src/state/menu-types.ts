@@ -32,4 +32,8 @@ export type PublicMenu = {
   currency: string;
   categories: Pick<MenuCategory, 'id' | 'name'>[];
   items: PublicMenuItem[];
+  unavailableItems?: PublicMenuItem[];
 };
+
+export type GuestService = 'open' | 'paused' | 'outside_hours' | 'hours_unavailable';
+export type NextService = { day: MenuDay; opensAt: string; closesAt: string; timeZone: string };

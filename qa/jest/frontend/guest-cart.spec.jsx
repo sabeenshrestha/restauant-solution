@@ -231,3 +231,52 @@ test('sold-out extras remain visible but cannot be selected', () => {
   fireEvent.click(screen.getByRole('checkbox', { name: /Dip/ }));
   expect(screen.getByText('Total (AUD): $15.50')).toBeVisible();
 });
+
+test('shows sold-out cards and a deals filter without letting guests add a sold-out bundle', () => {
+  const sold = { ...items[0], id: 'combo', name: 'Momo and Samosa', priceCents: 2500,
+    deal: { components: [{ name: 'Samosa', quantity: 1 }] } };
+  viewCart({ menu: { ...menu, unavailableItems: [sold] } });
+  const display = within(screen.getByRole('region', { name: 'Venue menu' }));
+  expect(display.getByText('Sold out')).toBeVisible();
+  expect(display.queryByRole('button', { name: /View deal/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Deals' }));
+  expect(display.getByRole('heading', { name: /Momo and Samosa/ })).toBeVisible();
+  expect(display.queryByRole('heading', { name: /Vegetable Momo/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  expect(display.getByRole('heading', { name: /Vegetable Momo/ })).toBeVisible();
+  expect(screen.getByText(/Ask a staff member in person and mention Upstairs · Ama Dablam/)).toBeInTheDocument();
+});
+
+test('refreshes service state on focus, freezes the draft while paused, and restores it on reopen', async () => {
+  jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  globalThis.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ordering: 'paused' }) })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ordering: 'outside_hours',
+      nextService: { day: 'Mon', opensAt: '20:00', closesAt: '01:00', timeZone: 'Australia/Sydney' } }) })
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ordering: 'open' }) });
+  viewCart({ reviewUrl: '/cart-review', statusUrl: '/menu?view=status' });
+  add();
+  show('#order');
+  fireEvent(window, new Event('focus'));
+  expect(await screen.findByRole('heading', { name: 'Preserved cart' })).toBeVisible();
+  expect(cart().getByRole('button', { name: 'Check cart' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh service status' }));
+  expect(await screen.findByText(/Next scheduled service: Mon 20:00–01:00/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh service status' }));
+  expect(await screen.findByRole('heading', { name: 'Your order' })).toBeVisible();
+  expect(cart().getByText('Qty 1')).toBeVisible();
+  expect(cart().getByRole('button', { name: 'Check cart' })).toBeEnabled();
+});
+
+test('a QR retired while the menu is open hides browsing and preserves the local cart', async () => {
+  jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  globalThis.fetch = jest.fn().mockResolvedValueOnce({
+    ok: false, status: 404, json: async () => ({ code: 'table_unavailable' }),
+  });
+  viewCart({ statusUrl: '/menu?view=status' });
+  add();
+  fireEvent(window, new Event('focus'));
+  expect(await screen.findByText(/Scan the current QR code/)).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Venue menu' })).not.toBeInTheDocument();
+  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1 }]);
+});
