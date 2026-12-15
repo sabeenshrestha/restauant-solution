@@ -1,5 +1,8 @@
+export type FloorRequestKind = 'water' | 'clearing';
+
 export type FloorRequest = {
   id: string;
+  kind: FloorRequestKind;
   tableLabel: string;
   floorName: string;
   createdAt: string;

@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { advanceFloorRequest, FloorRequestError, readFloorRequests, requestWater } from './floor-requests.mjs';
+import { advanceFloorRequest, FloorRequestError, readFloorRequests, requestTableHelp } from './floor-requests.mjs';
 import { staffDatabase } from './staff-db.mjs';
 import { staffScope } from './staff-scope.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
@@ -39,12 +39,12 @@ async function readBody(req: Request, origin: string | undefined) {
   } finally { reader.releaseLock(); }
 }
 
-export async function guestWaterRequest(req: Request, token: string) {
+export async function guestTableHelpRequest(req: Request, token: string) {
   try {
     if (!isTableQrToken(token))
       return json({ code: 'table_unavailable', message: 'Scan the current table code or ask a staff member in person.' }, 404);
     const body = await readBody(req, process.env.STAFF_APP_URL);
-    return json(await requestWater(await staffDatabase(), token, body, req.headers.get('Idempotency-Key')), 201);
+    return json(await requestTableHelp(await staffDatabase(), token, body, req.headers.get('Idempotency-Key')), 201);
   } catch (error) { return errorReply(error); }
 }
 

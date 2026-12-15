@@ -2,18 +2,19 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { advanceFloorRequest, parseWaterRequest, readFloorRequests, requestWater } from '../src/server/floor-requests.mjs';
+import { advanceFloorRequest, parseTableHelpRequest, readFloorRequests, requestTableHelp } from '../src/server/floor-requests.mjs';
 
-test('water requests accept only water and a UUID v4 retry key', () => {
+test('table help accepts water or clearing and a UUID v4 retry key', () => {
   const key = randomUUID();
-  assert.equal(parseWaterRequest({ kind: 'water' }, key.toUpperCase()), key);
-  for (const body of [null, {}, { kind: 'clearing' }, { kind: 'water', name: 'guest' }])
-    assert.throws(() => parseWaterRequest(body, key), { status: 400 });
+  assert.deepEqual(parseTableHelpRequest({ kind: 'water' }, key.toUpperCase()), { kind: 'water', key });
+  assert.deepEqual(parseTableHelpRequest({ kind: 'clearing' }, key), { kind: 'clearing', key });
+  for (const body of [null, {}, { kind: 'other_help' }, { kind: 'water', name: 'guest' }])
+    assert.throws(() => parseTableHelpRequest(body, key), { status: 400 });
   for (const bad of [null, '', 'not-a-key'])
-    assert.throws(() => parseWaterRequest({ kind: 'water' }, bad), { status: 400 });
+    assert.throws(() => parseTableHelpRequest({ kind: 'water' }, bad), { status: 400 });
 });
 
-test('water requests are deduplicated and only one staff member claims them', {
+test('water and clearing coexist, deduplicate separately and have one claimant each', {
   skip: !process.env.STAFF_TEST_MONGO_URI,
 }, async () => {
   const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
@@ -43,7 +44,7 @@ test('water requests are deduplicated and only one staff member claims them', {
     await db.collection('diningTables').insertOne({ _id: table, venueId: venue, floorId: 'up',
       label: 'Ama Dablam', orderingTokenDigest: hash(t), assignedRunnerId: assigned.staffId, assignedRunnerMembershipId: assigned.memberId });
     const key = randomUUID();
-    const send = (requestKey = key, token = t, time = now) => requestWater(db, token, { kind: 'water' }, requestKey, time);
+    const send = (requestKey = key, token = t, time = now) => requestTableHelp(db, token, { kind: 'water' }, requestKey, time);
     const read = actor => readFloorRequests(db, actor.identity, 'bistro');
     const write = (actor, id, action, time = now) => advanceFloorRequest(db, actor.identity, 'bistro', id, { action }, time);
 
@@ -54,12 +55,22 @@ test('water requests are deduplicated and only one staff member claims them', {
     const queue = await read(manager);
     assert.deepEqual([queue.open, queue.claimed, queue.canManage], [1, 0, true]);
     const row = queue.rows[0];
-    assert.deepEqual({ ...row, id: '' }, { id: '', tableLabel: 'Ama Dablam', floorName: 'Upstairs',
+    assert.deepEqual({ ...row, id: '' }, { id: '', kind: 'water', tableLabel: 'Ama Dablam', floorName: 'Upstairs',
       createdAt: now.toISOString(), state: 'open', mine: false });
     await assert.rejects(read(foreign), { status: 403 });
     await assert.rejects(read(pending), { status: 403 });
     await assert.rejects(advanceFloorRequest(db, foreign.identity, 'other', row.id, { action: 'claim' }), { status: 404 });
     await assert.rejects(write(runner, row.id, 'complete'), { status: 409 });
+
+    const clear = (requestKey, time = now) => requestTableHelp(db, t, { kind: 'clearing' }, requestKey, time);
+    await assert.rejects(clear(key), { code: 'request_key_conflict' });
+    const clearKey = randomUUID();
+    const clearRace = await Promise.allSettled([clear(clearKey), clear(randomUUID())]);
+    assert.equal(clearRace.filter(x => x.status === 'fulfilled').length, 1);
+    assert.equal(clearRace.find(x => x.status === 'rejected').reason.code, 'already_requested');
+    const clearing = (await read(manager)).rows.find(item => item.kind === 'clearing');
+    assert.equal((await read(manager)).open, 2);
+    assert.notEqual(clearing.id, row.id);
 
     const actors = [runner, cook];
     const claims = await Promise.allSettled(actors.map(actor => write(actor, row.id, 'claim')));
@@ -69,17 +80,26 @@ test('water requests are deduplicated and only one staff member claims them', {
     assert.equal(claims[loser].status, 'rejected');
     assert.equal(claims[loser].reason.status, 409);
     assert.deepEqual(await write(actors[winner], row.id, 'claim'), { state: 'claimed' });
-    assert.equal((await read(actors[winner])).rows[0].mine, true);
-    assert.equal((await read(actors[loser])).rows[0].mine, false);
+    assert.equal((await read(actors[winner])).rows.find(item => item.id === row.id).mine, true);
+    assert.equal((await read(actors[loser])).rows.find(item => item.id === row.id).mine, false);
     await assert.rejects(write(actors[loser], row.id, 'complete'), { status: 409 });
     assert.deepEqual(await write(actors[winner], row.id, 'complete'), { state: 'completed' });
     assert.deepEqual(await write(actors[winner], row.id, 'complete'), { state: 'completed' });
+    assert.deepEqual((await read(manager)).rows, [clearing]);
+    assert.deepEqual(await write(runner, clearing.id, 'claim'), { state: 'claimed' });
+    assert.deepEqual(await write(runner, clearing.id, 'complete'), { state: 'completed' });
     assert.equal((await read(manager)).rows.length, 0);
     assert.deepEqual(await send(), { received: true });
-    assert.equal(await requests.countDocuments(), 1);
+    assert.equal(await requests.countDocuments(), 2);
+    await assert.rejects(clear(randomUUID()), { status: 429 });
     await assert.rejects(send(randomUUID()), { status: 429 });
 
     const later = new Date(now.getTime() + 31_000);
+    // A recent completion of one kind does not throttle the other kind.
+    await clear(randomUUID(), later);
+    const nextClear = (await read(manager)).rows[0].id;
+    await write(cook, nextClear, 'claim', later);
+    await write(cook, nextClear, 'complete', later);
     await send(randomUUID(), t, later);
     const next = (await read(manager)).rows[0].id;
     await write(runner, next, 'claim', later);
@@ -92,7 +112,7 @@ test('water requests are deduplicated and only one staff member claims them', {
     await db.collection('venues').updateOne({ _id: venue }, { $set: { active: false } });
     await assert.rejects(send(randomUUID(), newToken), { status: 404 });
     await assert.rejects(read(manager), { status: 403 });
-    assert.equal(await requests.countDocuments(), 2);
+    assert.equal(await requests.countDocuments(), 4);
   } finally {
     await db.dropDatabase();
     await client.close();

@@ -7,7 +7,7 @@ jest.mock('../../../src/state/staff-api', () => ({
   staffApi: { useFloorRequestsQuery: (...args) => mockQuery(...args), useAdvanceFloorRequestMutation: () => [mockAdvance] },
 }));
 
-const row = { id: 'a', tableLabel: 'Table 12', floorName: 'Upstairs', createdAt: '2026-12-15T01:00:00Z', state: 'open', mine: false };
+const row = { id: 'a', kind: 'water', tableLabel: 'Table 12', floorName: 'Upstairs', createdAt: '2026-12-15T01:00:00Z', state: 'open', mine: false };
 const refetch = jest.fn().mockResolvedValue({});
 function queue(canManage = false, rows = [row]) {
   mockQuery.mockReturnValue({ currentData: { open: 1, claimed: 0, canManage, rows }, refetch });
@@ -36,4 +36,15 @@ test('only a manager can complete a row already claimed by another staff member'
   fireEvent.click(screen.getByRole('button', { name: /complete water for upstairs/i }));
   expect(await screen.findByText('Water request completed.')).toBeInTheDocument();
   expect(mockAdvance).toHaveBeenCalledWith({ venue: 'bistro', id: 'a', action: 'complete' });
+});
+
+test('routes the clearing action to its row when the same table also has a water request', async () => {
+  queue(false, [row, { ...row, id: 'b', kind: 'clearing' }]);
+  mockAdvance.mockReturnValueOnce({ unwrap: () => Promise.resolve({ state: 'claimed' }) });
+  render(<FloorRequestsPanel venue="bistro" />);
+  expect(screen.getByRole('button', { name: /claim water for upstairs/i })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /claim clearing for upstairs/i }));
+  expect(await screen.findByText('Clearing request claimed.')).toBeInTheDocument();
+  expect(mockAdvance).toHaveBeenCalledTimes(1);
+  expect(mockAdvance).toHaveBeenCalledWith({ venue: 'bistro', id: 'b', action: 'claim' });
 });
