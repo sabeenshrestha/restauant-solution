@@ -46,7 +46,7 @@ jest.mock('next/navigation', () => ({
   notFound: () => { throw Error('not-found'); },
   useSelectedLayoutSegment: jest.fn(),
 }));
-jest.mock('next/link', () => ({ __esModule: true, default: ({href,children,'aria-label':label}) => <a href={href} aria-label={label}>{children}</a> }));
+jest.mock('next/link', () => ({ __esModule: true, default: ({href,children,'aria-label':label,'aria-current':current}) => <a href={href} aria-label={label} aria-current={current}>{children}</a> }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
   readIdentity: jest.fn(), beginLogin: jest.fn(), finishLogin: jest.fn(), rotateStaffRevision: jest.fn(),
   settings: () => ({ secure: true }), sessionCookie: 'test-session', flowCookie: 'test-flow',
@@ -268,7 +268,7 @@ test('public table and feedback pages render valid entries, not-found and retry 
   const v = render(await TableEntry(table));
   expect(screen.getByRole('heading',{name:/lookup temporarily unavailable/})).toBeVisible();
   v.rerender(await TableEntry(table));
-  expect(screen.getByRole('heading',{name:'Table 12'})).toBeVisible();
+  expect(screen.getByRole('heading',{name:/Bistro.*Table 12/})).toBeVisible();
   expect(screen.getByText('Upstairs')).toBeVisible();
   feedbackEnabled.mockReturnValueOnce(false);
   await expect(FeedbackPage(feedback)).rejects.toThrow('not-found');

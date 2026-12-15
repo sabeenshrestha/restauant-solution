@@ -1,6 +1,6 @@
 # Pull request fix history
 
-Backfilled 11 December 2026. This ledger covers PRs #1–#43 and #46 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
+Backfilled 11 December 2026. This ledger covers PRs #1–#43, #46 and #75 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
 | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#43 and #46 merged into
 | [#42](https://github.com/sabeenshrestha/restauant-solution/pull/42) | `a781c98` | Increased the bounded feedback batch to 20 and added pacing, a stop on provider rate limiting, and a separate health signal for stalled work. Reviewed `c2bcaa7`; synthetic burst, monitor, and production smoke checks passed. No live monitoring or email enabled. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49068044049) |
 | [#43](https://github.com/sabeenshrestha/restauant-solution/pull/43) | `cd8cb33` | CR-14 adds a venue-scoped paginated view for older notification failures and delivery reviews. CR-15 makes missing or unusable scheduler configuration unhealthy. Reviewed `61c6cc4`; disposable MongoDB and inbox regressions passed after merge. No deployment. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49069202432) |
 | [#46](https://github.com/sabeenshrestha/restauant-solution/pull/46) | `47965e2` | The Publish menu editor showed only the photo URL. Added browser-loaded thumbnails for saved and draft HTTPS URLs, with useful invalid or broken URL states. Seven targeted Jest cases and local Manager browser QA passed; hosted Preview rendered the thumbnails. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49203290650) |
+| [#75](https://github.com/sabeenshrestha/restauant-solution/pull/75) | `e588a5e` | CR-20 protects unpublished menu edits on header navigation. CR-21 / UI-08 follows the chosen Settings section and browser history. CR-22 hides shared staff chrome when printing QR cards. Reviewed `ea27c9a`; Chrome verified draft cancel and confirm, section selection and both QR print previews using synthetic data. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49526680150) |
 
 ## Other delivery records
 
