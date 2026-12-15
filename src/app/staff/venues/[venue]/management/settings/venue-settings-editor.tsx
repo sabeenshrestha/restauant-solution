@@ -25,6 +25,17 @@ function editorState(settings: VenueSettings) {
   };
 }
 
+function SettingsSections({ editable }: { editable: boolean }) {
+  return <nav className="s04-section-nav" aria-label="Settings sections">
+    <p className="rs-eyebrow">{editable ? 'Configuration' : 'View only'}</p>
+    <a href="#venue-identity">Venue identity</a>
+    <a href="#service-hours">Service hours</a>
+    <a href="#floors-tables">Floors &amp; tables</a>
+    <a href="#stations">Stations</a>
+    <a href="#feedback-settings">Feedback email</a>
+  </nav>;
+}
+
 function SettingsForm({
   initial, editable, venue, reload,
 }: {
@@ -92,33 +103,48 @@ function SettingsForm({
   // Read-only views have no draft to preserve when the settings query refetches.
   const published = editable ? draft : editorState(initial);
   if (!editable) return (
-    <div className="venue-settings">
-      <p>View only. A super admin can change these settings.</p>
+    <div className="s04-workspace">
+      <SettingsSections editable={false} />
+      <div className="venue-settings s04-details">
+      <p className="s04-mode">View only. A super admin can change these settings.</p>
+      <section id="venue-identity" className="s04-panel" aria-labelledby="identity-heading">
+      <h2 id="identity-heading">Venue identity and time zone</h2>
       <dl>
         <dt>Venue name</dt><dd>{published.name || 'Not configured'}</dd>
         <dt>Time zone</dt><dd>{published.timeZone}</dd>
-        <dt>Feedback email</dt><dd>{published.feedbackRecipient || 'Not configured'}</dd>
-      </dl>
+      </dl></section>
+      <section className="s04-panel" aria-labelledby="service-hours">
       <h2 id="service-hours">Service hours</h2>
       {published.serviceHours.length ? <ul>{published.serviceHours.map(row => <li key={row.key}>
         {weekDays[row.day]}: {row.opensAt} to {row.closesAt}{row.closesAt < row.opensAt ? ' (next day)' : ''}
       </li>)}</ul> : <p>No service hours configured.</p>}
+      </section><section className="s04-panel" aria-labelledby="floors-tables">
       <h2 id="floors-tables">Floors and tables</h2>
       {published.floors.length ? <ul>{published.floors.map(floor => <li key={floor.id}>
         {floor.name}: {published.tables.filter(row => row.floorId === floor.id).map(row => row.label).join(', ') || 'No tables'}
       </li>)}</ul> : <p>No floors configured.</p>}
+      </section><section className="s04-panel" aria-labelledby="stations">
       <h2 id="stations">Stations</h2>
       {published.stations.length ? <ul>{published.stations.map(row => <li key={row.id}>
         {row.name} ({row.type})
       </li>)}</ul> : <p>No stations configured.</p>}
-      {status && <p role={status.kind === 'error' ? 'alert' : 'status'}>{status.text}</p>}
+      </section>
+      <section className="s04-panel" aria-labelledby="feedback-settings">
+        <h2 id="feedback-settings">Feedback email</h2>
+        <p>{published.feedbackRecipient || 'Not configured'}</p>
+      </section>
+      {status && <p className="s04-mode" role={status.kind === 'error' ? 'alert' : 'status'}>{status.text}</p>}
       <button type="button" disabled={busy} onClick={loadLatest}>Refresh settings</button>
+      </div>
     </div>
   );
 
   return (
-    <form className="venue-settings" onSubmit={submit}>
-      <fieldset disabled={busy}>
+    <div className={creating ? undefined : 's04-workspace'}>
+      {!creating && <SettingsSections editable />}
+      <form className={creating ? 'venue-settings' : 'venue-settings s04-details'} onSubmit={submit}>
+      {!creating && <p className="s04-mode">Super Admin · Editable</p>}
+      <fieldset id="venue-identity" disabled={busy}>
         <legend>Venue identity and time zone</legend>
         <label>Venue name
           <input value={draft.name} maxLength={100} required
@@ -178,7 +204,7 @@ function SettingsForm({
         <button type="button" disabled={draft.floors.length >= 30}
           onClick={() => edit({ floors: [...draft.floors, { id: crypto.randomUUID(), name: '' }] })}>Add floor</button>
       </fieldset>
-      <fieldset disabled={busy}>
+      <fieldset id="table-settings" disabled={busy}>
         <legend>Tables</legend>
         {draft.tables.map((row, i) => (
           <div className="venue-settings-row" key={row.id}>
@@ -226,18 +252,19 @@ function SettingsForm({
             id: crypto.randomUUID(), name: '', type: 'kitchen',
           }] })}>Add station</button>
       </fieldset>
-      <fieldset disabled={busy}>
+      <fieldset id="feedback-settings" disabled={busy}>
         <legend>Feedback notifications</legend>
         <label>Feedback email
           <input type="email" value={draft.feedbackRecipient} maxLength={254} required
             onChange={event => edit({ feedbackRecipient: event.target.value })} />
         </label>
       </fieldset>
-      {status && <p role={status.kind === 'error' ? 'alert' : 'status'}>{status.text}</p>}
+      {status && <p className="s04-mode" role={status.kind === 'error' ? 'alert' : 'status'}>{status.text}</p>}
       {conflict ? (
         <button type="button" disabled={busy} onClick={loadLatest}>Discard edits and reload settings</button>
       ) : <button type="submit" disabled={busy}>{busy ? 'Saving…' : creating ? 'Create venue' : 'Save venue settings'}</button>}
-    </form>
+      </form>
+    </div>
   );
 }
 
