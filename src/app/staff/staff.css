@@ -232,6 +232,12 @@ body:has(.staff-shell) {
     border-block-end: 1px solid var(--rs-line);
     border-radius: 0;
   }
+  .rs-workspace-sidebar > .s08-sidebar {
+    position: sticky;
+    top: var(--rs-staff-header-height, 0px);
+    align-self: start;
+    z-index: 8;
+  }
   .rs-workspace-bottom > .management-content {
     box-sizing: border-box;
     width: min(100%, 46rem);
@@ -264,6 +270,10 @@ body:has(.staff-shell) {
 @media screen and (min-width: 48rem) {
   .staff-card > .rs-workspace-sidebar { grid-template-columns: 16rem minmax(0, 1fr); }
   .rs-workspace-sidebar > .s08-sidebar {
+    max-block-size: calc(100dvh - var(--rs-staff-header-height, 0px));
+    overflow-y: auto;
+    scrollbar-width: thin;
+    min-block-size: min(22rem, calc(100dvh - var(--rs-staff-header-height, 0px)));
     border-block-end: 0;
     border-inline-end: 1px solid var(--rs-line);
   }
