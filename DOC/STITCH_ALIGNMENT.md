@@ -22,7 +22,7 @@ The venue navigation and management section titles share local SVG icons, with v
 | S21 Runner deliveries | Floor filtering, ready and outstanding quantities, and partial serving guarded by live assignment, destination and ticket revisions. | No offline replay or cancellation writer. |
 | S22 Runner handover | Floor filter and explicit handover confirmation with the latest outstanding work. | Does not move an order or mark a dish served. |
 | S26 Live kitchen queue | Distinct order counts, stage dish counts, elapsed waits, stale views and a two-minute unacknowledged warning. | No station heartbeat, push paging or manager acknowledgement override. |
-| S32 Audit history | Consistent event cards, filters and read-only styling | Separate detail/tablet layout and transfer, cancellation and refund events |
+| S32 Audit history | Desktop chronological list and read-only detail pane; tablet and phone stack the panes. The current page is visible beside Newer/Older, with event-type filters, a clearable empty state and venue-local times. | Stitch search, date range, export, and order transfer/cancellation/refund events are not wired in this pass. |
 | S33/S34 Feedback inbox and case detail | Metadata-only latest and attention lists; opening an authorised exact case reveals existing details. Search and retries retained | Assignment, follow-up and anonymised closure; this is not FB-04 sign-off |
 
 The design uses the Stitch palette and local system typography rather than depending on externally downloaded fonts. Protected Preview and Production are unchanged until this branch is integrated. For QA, use the disposable preview procedure in [QA_PREVIEW.md](QA_PREVIEW.md).

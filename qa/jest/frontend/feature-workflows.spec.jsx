@@ -137,23 +137,58 @@ test('audit pagination resets on filter changes and errors clear previously rend
       events: category === 'qr' ? [] : [event] },
   }));
   const view = render(<VenueAuditPanel venue="bistro" />);
+  const pagination = within(screen.getByRole('navigation', { name: 'Audit pages' }));
+  expect(pagination.getByText('1')).toBeVisible();
+  expect(pagination.getByRole('button', { name: 'Newer events' })).toBeDisabled();
   expect(screen.getByText('$18.50 → $20.00')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Older events' }));
-  expect(staffApi.useVenueAuditQuery).toHaveBeenLastCalledWith({ venue: 'bistro', category: '', cursor: 'older' });
+  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toEqual({ venue: 'bistro', category: '', cursor: 'older' });
+  expect(pagination.getByText('2')).toBeVisible();
+  expect(pagination.getByRole('button', { name: 'Older events' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Newer events' }));
+  expect(pagination.getByText('1')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh latest events' }));
   expect(refetch).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Older events' }));
   expect(screen.getByRole('option', { name: 'QR codes' })).toHaveValue('qr');
   fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'qr' } });
-  expect(staffApi.useVenueAuditQuery).toHaveBeenLastCalledWith({ venue: 'bistro', category: 'qr', cursor: '' });
+  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toEqual({ venue: 'bistro', category: 'qr', cursor: '' });
   expect(screen.getByText('No audit events match this filter.')).toBeVisible();
+  expect(pagination.getByText('1')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear event filter' }));
+  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toEqual({ venue: 'bistro', category: '', cursor: '' });
   expect(screen.getByRole('option', { name: 'Ordering controls' })).toHaveValue('ordering');
   fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'ordering' } });
-  expect(staffApi.useVenueAuditQuery).toHaveBeenLastCalledWith({ venue: 'bistro', category: 'ordering', cursor: '' });
+  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toEqual({ venue: 'bistro', category: 'ordering', cursor: '' });
   staffApi.useVenueAuditQuery.mockReturnValue({ isError: true, error: { data: { message: 'Access changed.' } },
     currentData: { events: [event] } });
   view.rerender(<VenueAuditPanel venue="bistro" />);
   expect(screen.getByRole('alert')).toHaveTextContent('Access changed.');
   expect(screen.queryByText('$18.50 → $20.00')).not.toBeInTheDocument();
+});
+
+test('changing the selected audit entry updates focus and later pages show only their own details', () => {
+  const refetch = jest.fn();
+  const price = { id: 'one', at: '2026-12-12T12:00:00Z', actor: 'Shift Lead', action: 'Menu published', role: 'Manager',
+    changes: [{ label: 'Momo', before: '$18.50', after: '$20.00' }] };
+  const pause = { ...price, id: 'two', action: 'Ordering paused', changes: [{ label: 'Ordering', after: 'Paused' }] };
+  const handover = { ...price, id: 'three', action: 'Runner assignment changed', changes: [] };
+  staffApi.useVenueAuditQuery.mockImplementation(({ cursor }) => ({
+    refetch, isFetching: false, isError: false,
+    currentData: { timeZone: 'Australia/Sydney', nextCursor: cursor ? null : 'older',
+      events: cursor ? [handover] : [price, pause] },
+  }));
+  render(<VenueAuditPanel venue="bistro" />);
+  expect(screen.getByRole('region', { name: 'Menu published' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Ordering paused/ }));
+  const details = within(screen.getByRole('region', { name: 'Ordering paused' }));
+  expect(details.getByRole('heading', { name: 'Ordering paused' })).toHaveFocus();
+  expect(details.getByText('Paused', { exact: true })).toBeVisible();
+  expect(screen.queryByText('$18.50 → $20.00')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Older events' }));
+  expect(screen.getByRole('region', { name: 'Runner assignment changed' })).toBeVisible();
+  expect(screen.queryByText('Paused', { exact: true })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh latest events' }));
+  expect(within(screen.getByRole('navigation', { name: 'Audit pages' })).getByText('1')).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Menu published' })).toBeVisible();
 });
