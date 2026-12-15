@@ -114,18 +114,6 @@ body:has(.staff-shell) {
 .staff-card .rs-qr-card img { display: block; width: min(100%, 16rem); height: auto; margin: .75rem auto 0; }
 .staff-card .rs-confirm-panel { margin-top: 1rem; padding: .9rem; border: 1px solid var(--rs-line); border-radius: var(--rs-radius); background: var(--rs-muted); }
 .staff-card .rs-confirm-panel h3 { margin: 0; }
-@media print {
-  body:has(.rs-qr-card) .staff-shell { min-height: 0; padding: 0; display: block; background: white; }
-  body:has(.rs-qr-card) .staff-card { width: auto; padding: 0; margin: 0; border: 0; }
-  body:has(.rs-qr-card) .staff-card > :not(.qr-flow, .s08-layout),
-  body:has(.rs-qr-card) .s08-sidebar,
-  body:has(.rs-qr-card) .management-content > :not(.qr-flow),
-  .qr-flow:has(.rs-qr-card) > :not(.rs-qr-result, .rs-qr-card),
-  .qr-flow .rs-qr-result > :not(.rs-qr-card),
-  .rs-qr-card :is(button, a) { display: none; }
-  .staff-card .rs-qr-card { margin: 0 auto; break-inside: avoid; }
-}
-
 /* S08: venue rail, catalogue and selected item editor. */
 .staff-card:has(.s08-workspace) {
   width: min(100%, 96rem);
@@ -190,9 +178,6 @@ body:has(.staff-shell) {
   .s08-editor .s08-item-list { max-height: 32rem; overflow: auto; padding: .25rem; }
 }
 @media (min-width: 70rem) {
-  .s08-layout { grid-template-columns: minmax(10.5rem, .56fr) minmax(0, 2.65fr); }
-  .s08-sidebar { position: sticky; top: 1rem; }
-  .s08-sidebar nav { display: grid; }
   .s08-panes { grid-template-columns: minmax(13rem, .88fr) minmax(0, 1.72fr); }
 }
 
@@ -230,4 +215,15 @@ body:has(.staff-shell) {
 @media print {
   .staff-card:has(.rs-qr-card) .s08-layout { display: block; }
   .staff-card:has(.rs-qr-card) .management-content { padding: 0; border: none; }
+}
+@media print {
+  body:has(.rs-qr-card) .staff-shell { min-height: 0; padding: 0; display: block; background: white; }
+  body:has(.rs-qr-card) .staff-card { width: auto; padding: 0; margin: 0; border: 0; }
+  body:has(.rs-qr-card) .staff-card > :not(.qr-flow, .s08-layout),
+  body:has(.rs-qr-card) .s08-sidebar,
+  body:has(.rs-qr-card) .management-content > :not(.qr-flow),
+  .qr-flow:has(.rs-qr-card) > :not(.rs-qr-result, .rs-qr-card),
+  .qr-flow .rs-qr-result > :not(.rs-qr-card),
+  .rs-qr-card :is(button, a) { display: none; }
+  .staff-card .rs-qr-card { margin: 0 auto; break-inside: avoid; }
 }

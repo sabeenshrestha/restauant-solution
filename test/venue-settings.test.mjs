@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import {
-  readVenueSettings, readWorkspaceDestinations, saveVenueSettings, validateVenueSettings,
+  createVenue, readVenueSettings, readWorkspaceDestinations, saveVenueSettings, validateVenueSettings,
 } from '../src/server/venue-settings.mjs';
 
 const draft = () => ({
@@ -159,6 +159,50 @@ test('venue settings persist atomically, preserve tables, and reject stale and c
     assert.equal((await readVenueSettings(db, otherAdmin, 'other')).version, 0);
     await venues.updateOne({ _id: pilot }, { $set: { active: true } });
     assert.equal((await readVenueSettings(db, manager, 'pilot')).version, 2);
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});
+
+test('venue creation is scoped, isolated, audited and safe to retry', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`venue_creation_${new ObjectId()}`);
+  try {
+    const venueId = new ObjectId();
+    const identity = { issuer: 'test', subject: 'creator' };
+    const staffId = new ObjectId();
+    await db.collection('venues').insertOne({ _id: venueId, publicId: 'source', name: 'Source' });
+    await db.collection('staffIdentities').insertOne({ _id: staffId, identityIssuer: 'test', identitySubject: 'creator' });
+    const members = db.collection('memberships');
+    await members.insertOne({ venueId, staffId, active: true, role: 'manager' });
+    const create = (body = draft(), key = 'request') => createVenue(db, identity, 'source', body, key);
+    for (const role of ['manager', 'cook', 'runner']) {
+      await members.updateOne({ staffId }, { $set: { role } });
+      await assert.rejects(create(), { status: 403 });
+    }
+    await members.updateOne({ staffId }, { $set: { role: 'super_admin' } });
+    await assert.rejects(create(draft(), ''), { status: 400 });
+    await assert.rejects(create({ ...draft(), tables: [] }), { status: 400 });
+    await assert.rejects(createVenue(db, identity, 'other', draft(), 'request'), { status: 403 });
+    const [first, repeated] = await Promise.all([create(), create()]);
+    assert.deepEqual(first, repeated);
+    await assert.rejects(create({ ...draft(), name: 'Different' }), { status: 409 });
+    assert.equal(await db.collection('venues').countDocuments(), 2);
+    const created = await db.collection('venues').findOne({ publicId: first.id });
+    assert.equal(created.orderingPaused, true);
+    assert.equal(await members.countDocuments({ venueId: created._id }), 1);
+    assert.equal(await members.countDocuments({ venueId: created._id, staffId, role: 'super_admin', active: true }), 1);
+    assert.equal(await db.collection('diningTables').countDocuments({ venueId: created._id }), 2);
+    assert.equal((await readVenueSettings(db, identity, first.id)).name, draft().name);
+    const events = await db.collection('auditEvents').find({ venueId: created._id }).toArray();
+    assert.equal(events.length, 1);
+    assert.equal(events[0].action, 'venue-created');
+    assert.ok(!JSON.stringify(events).includes(draft().feedbackRecipient));
+    await db.collection('venues').updateOne({ _id: venueId }, { $set: { active: false } });
+    await assert.rejects(create(), { status: 403 });
   } finally {
     await db.dropDatabase();
     await client.close();

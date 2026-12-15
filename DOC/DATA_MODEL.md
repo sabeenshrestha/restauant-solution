@@ -157,3 +157,7 @@ When resolving, require a manager-reviewed anonymised summary. In one write set 
 - Close a feedback case containing a phone number in free text. Inspect the case, email job and audit record; restore an isolated backup and verify erasure is reapplied.
 
 Capacity, hosting budget, technical alert recipient, data location, retention periods and recovery targets remain decisions for go-live planning. This design creates no Atlas resources.
+
+### Venue creation
+
+Provisioning checks and locks the active source venue and Super Admin membership. One transaction creates the venue, tables, creator membership, creation audit event and retry record. Staff, QR tokens, menu and invitations are scoped to their original venue. Ordering starts paused.

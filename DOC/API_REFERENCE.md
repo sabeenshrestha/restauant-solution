@@ -249,3 +249,7 @@ Error responses include `code`, `message` and `requestId`. Where applicable, `af
 | 409 | Stale version, changed cart, competing action or mismatched retry |
 | 422 | Invalid business input |
 | 503 | Temporarily unavailable; recover operation outcome before retrying |
+
+### Add venue
+
+POST `/api/v1/venues/{venueId}/provision` requires an active Super Admin at the source venue, a same-origin request, an Idempotency-Key and the complete venue settings JSON. Send the current X-Staff-Scope. Returns 201 with the new public `id`. Reusing the same key and settings returns that ID. Changed settings with that key return 409. The new venue starts with ordering paused.
