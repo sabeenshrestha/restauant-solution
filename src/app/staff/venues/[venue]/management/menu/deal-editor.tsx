@@ -34,7 +34,7 @@ export function DealEditor({ rows, price, dishes, stations, onChange, onRefresh 
   return <section className="s08-deal-editor" aria-label="Deal component allocations">
     <h4>Deal component allocations</h4>
     <p>Choose a dish and prep station for each component. Quantity × unit share must add up to the deal price.</p>
-    <p>This fixed deal stays in the staff editor until guest deal ordering is ready.</p>
+    <p>After publishing, the deal appears on the guest menu only when every component is available without a required choice.</p>
     <p className={valid ? 's08-deal-ok' : 's08-deal-warning'} aria-live="polite">
       {valid ? `Reconciled: ${money(total)} allocated.` : !Number.isFinite(remainder)
         ? 'Enter a valid deal price, quantity and unit share.'

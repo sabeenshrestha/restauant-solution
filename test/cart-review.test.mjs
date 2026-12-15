@@ -52,3 +52,13 @@ test('reviews configured variants separately, recomputes extras, and never subst
     assert.equal(review.changes[0].kind, 'choices');
   }
 });
+
+test('cart review accepts an exact deal fingerprint and rejects malformed or stale contents', () => {
+  const dealKey = 'a'.repeat(64);
+  const draft = { revision: 2, totalCents: 2500, lines: [{ id: 'deal', quantity: 1, unitPriceCents: 2500, dealKey }] };
+  assert.deepEqual(parseCartReview(draft), draft);
+  assert.equal(parseCartReview({ ...draft, lines: [{ ...draft.lines[0], dealKey: 'x'.repeat(64) }] }), null);
+  assert.equal(parseCartReview({ ...draft, lines: [{ ...draft.lines[0], optionIds: ['custom'] }] }), null);
+  const current = { revision: 2, items: [{ id: 'deal', name: 'Combo', priceCents: 2500, dealKey: 'b'.repeat(64) }] };
+  assert.deepEqual(reviewGuestCart(draft, current).changes, [{ id: 'deal', kind: 'deal', name: 'Combo' }]);
+});

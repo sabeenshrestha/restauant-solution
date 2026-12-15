@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { PublicMenu } from '../../../state/menu-types';
 
-type Change = { id: string; kind: 'unavailable' } | { id: string; kind: 'choices'; name: string } |
+type Change = { id: string; kind: 'unavailable' } | { id: string; kind: 'choices'; name: string } | { id: string; kind: 'deal'; name: string } |
   { id: string; kind: 'price'; name: string; beforeCents: number; afterCents: number };
 export type ServiceBlock = 'paused' | 'outside_hours' | 'hours_unavailable';
 export type ReviewResponse =
@@ -26,6 +26,7 @@ export function CartReviewPanel({ review, previous, nameById, accept, cancel }:
       {review.changes.map(change => <li key={change.id}>
         {change.kind === 'unavailable' ? <>{nameById(change.id)}: no longer available</> :
           change.kind === 'choices' ? <>{change.name}: choices changed. Edit them in your cart, or accept to remove this line.</> :
+          change.kind === 'deal' ? <>{change.name}: the deal contents changed. Accept to remove this line, then review the new deal on the menu.</> :
           <>{change.name}: {formatReviewTotal(change.beforeCents)} → {formatReviewTotal(change.afterCents)} each</>}
       </li>)}
     </ul> : <p>A newer menu was published. The selected options still fit and the total hasn’t changed.</p>}

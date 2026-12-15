@@ -69,25 +69,24 @@ function GuestPreview({ draft, base, incomplete, asOf }: {
   draft: MenuInput; base: MenuEditorData; incomplete: Set<string>; asOf?: Date;
 }) {
   const [scheduled, setScheduled] = useState(false);
-  const standalone = draft.items.filter(row => !row.dealComponents);
-  const complete = standalone.filter(row => !incomplete.has(row.id));
-  const orderable: PublicMenu['items'] = orderableItems(complete);
-  const standaloneCategories = new Set(orderable.map(row => row.categoryId));
-  const categories = draft.categories.filter(row => row.name && standaloneCategories.has(row.id));
-  const ids = new Set(categories.map(row => row.id));
-  const safe = { revision: base.revision, categories, items: orderable
-    .filter(row => ids.has(row.categoryId))
-    .map(row => {
+  const complete = draft.items.filter(row => !incomplete.has(row.id));
+  const named = draft.categories.filter(row => row.name);
+  const visible = scheduled && asOf ? visibleMenu({ revision: base.revision, categories: named, items: complete }, base.timeZone, asOf)
+    : { revision: base.revision, currency: 'AUD', categories: named, items: complete };
+  const ids = new Set(visible.categories.map((row: { id: string }) => row.id));
+  const selectable: PublicMenu['items'] = orderableItems(visible.items.filter((row: MenuInput['items'][number]) => ids.has(row.categoryId)));
+  const shown = new Set(selectable.map(row => row.categoryId));
+  const menu: PublicMenu = { revision: visible.revision, currency: 'AUD',
+    categories: visible.categories.filter((row: { id: string }) => shown.has(row.id)),
+    items: selectable.map(row => {
       const link = URL.canParse(row.photoUrl) ? new URL(row.photoUrl) : null;
       return { ...row, photoUrl: link?.protocol === 'https:' && !link.username && !link.password ? link.href : '' };
     }) };
-  const menu = scheduled && asOf ? visibleMenu(safe, base.timeZone, asOf) : { ...safe, currency: 'AUD' };
   return <>
     <p>Unpublished draft. Guests still see {base.revision ? `revision ${base.revision}` : 'no published menu'}.</p>
     <label><input type="checkbox" checked={scheduled} onChange={event => setScheduled(event.target.checked)} /> Show only categories available now ({base.timeZone})</label>
-    {draft.items.length !== standalone.length && <p>Deals are staff-only and are excluded from this guest preview.</p>}
-    {orderable.length !== complete.length && <p>Sold-out dishes and dishes without an available required choice are excluded.</p>}
-    {(safe.items.length !== orderable.length || complete.length !== standalone.length) &&
+    {menu.items.length < visible.items.length && <p>Unavailable dishes or deals are excluded from this preview.</p>}
+    {(complete.length !== draft.items.length || named.length !== draft.categories.length) &&
       <p role="status">Incomplete items or unnamed categories are hidden from this preview.</p>}
     <div className="s07-phone"><MenuDisplay menu={menu} preview /></div>
   </>;

@@ -1,4 +1,5 @@
 export const choiceId = /^[a-zA-Z0-9_-]{1,64}$/;
+export const dealKeyPattern = /^[a-f0-9]{64}$/;
 export const maxSelectedOptions = 7;
 export const cartLineKey = (id, selected = []) => selected.length ? [id, ...[...selected].sort()].join(':') : id;
 
@@ -16,6 +17,7 @@ export function priceChoices(item, selected = []) {
   let unitPriceCents = item.priceCents;
   for (const group of item.choices ?? []) {
     const options = group.options.filter(option => remaining.has(option.id));
+    if (options.some(option => option.soldOut)) return null;
     if (group.kind === 'required' && options.length !== 1) return null;
     for (const option of options) {
       remaining.delete(option.id);

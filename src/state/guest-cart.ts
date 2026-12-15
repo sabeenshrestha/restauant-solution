@@ -1,11 +1,11 @@
 import { configureStore, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
-import { cartLineKey, choiceId, validChoiceIds } from './menu-choices.mjs';
+import { cartLineKey, choiceId, dealKeyPattern, validChoiceIds } from './menu-choices.mjs';
 
 export const maxCartQuantity = 99;
 export const maxCartLines = 150;
 export const maxCartNote = 160;
-export type CartLine = { id: string; quantity: number; note?: string; optionIds?: string[] };
+export type CartLine = { id: string; quantity: number; note?: string; optionIds?: string[]; dealKey?: string };
 type CartState = { lines: CartLine[]; ready: boolean };
 
 export function readCart(value: string | null): CartLine[] {
@@ -21,11 +21,13 @@ export function readCart(value: string | null): CartLine[] {
         typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > maxCartQuantity) return [];
       const selected = 'optionIds' in row ? row.optionIds : [];
       if (!Array.isArray(selected) || !validChoiceIds(selected)) return [];
+      const dealKey = 'dealKey' in row ? row.dealKey : undefined;
+      if (dealKey !== undefined && (typeof dealKey !== 'string' || !dealKeyPattern.test(dealKey) || selected.length)) return [];
       const key = cartLineKey(id, selected);
       if (seen.has(key)) return [];
       seen.add(key);
       const note = 'note' in row && typeof row.note === 'string' ? row.note.slice(0, maxCartNote) : '';
-      return [{ id, quantity, ...(note && { note }), ...(selected.length ? { optionIds: selected } : {}) }];
+      return [{ id, quantity, ...(note && { note }), ...(dealKey ? { dealKey } : {}), ...(selected.length ? { optionIds: selected } : {}) }];
     });
   } catch {
     return [];
@@ -54,7 +56,7 @@ const cart = createSlice({
       const index = state.lines.findIndex(row => keyOfLine(row) === previous);
       const same = state.lines.find(row => keyOfLine(row) === target);
       if (same && target !== previous) {
-        if ((same.note ?? '') !== (line.note ?? '') || same.quantity + line.quantity > maxCartQuantity) return;
+        if (same.dealKey !== line.dealKey || (same.note ?? '') !== (line.note ?? '') || same.quantity + line.quantity > maxCartQuantity) return;
         same.quantity += line.quantity;
         if (index >= 0) state.lines.splice(index, 1);
       } else if (index >= 0) {

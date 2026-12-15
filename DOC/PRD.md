@@ -45,8 +45,8 @@ For each feature push, include the affected ID and update its row and the matchi
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
 | MEN-01 | Publish the menu | Guests and assisting staff can browse categories, photos, descriptions, prices, dietary and allergen information. A timed menu is offered during its configured availability window. | Done | [Hosted Preview sign-off](../PROJECT_PROGRESS.md#publish-menu-verification). |
-| MEN-02 | Configure choices and deals | A guest selects size, required choices, extras and quantities. Missing required choices prevent checkout. A deal displays its contents and price and retains each component’s preparation station. | In progress | Dish choices and extras in guest browse; staff-only fixed deals and station allocations implemented. Guest deal ordering and snapshots remain. |
-| MEN-03 | Change availability and price | Marking an item or modifier sold out updates both ordering paths. A changed price or sold-out choice in a cart is identified before payment. The rest of the cart is preserved and the guest confirms the revised total. | In progress | Publish-time sell-outs affect both browse paths and cart review; immediate controls and checkout remain. |
+| MEN-02 | Configure choices and deals | A guest selects size, required choices, extras and quantities. Missing required choices prevent checkout. A deal displays its contents and price and retains each component’s preparation station. | In progress | Guest cart supports fixed deals, dish choices and extras. Deal variants and purchase snapshots remain. |
+| MEN-03 | Change availability and price | Marking an item or modifier sold out updates both ordering paths. A changed price or sold-out choice in a cart is identified before payment. The rest of the cart is preserved and the guest confirms the revised total. | In progress | Publish-time sell-outs update browse and cart review; unavailable modifiers are disabled. Immediate controls and checkout remain. |
 
 ## 3. Guest ordering and checkout
 

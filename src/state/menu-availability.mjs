@@ -20,16 +20,29 @@ export function visibleMenu(menu, timeZone, now) {
 }
 
 
-// A guest or an assisted order sees only choices that can currently be selected.
+// Receives the items in currently visible categories, never another venue's menu.
 export function orderableItems(items) {
+  const byId = new Map(items.map(item => [item.id, item]));
   return items.flatMap(item => {
-    if (item.soldOut || item.dealComponents) return [];
-    const choices = (item.choices ?? []).map(({ options, ...group }) => ({
-      ...group, options: options.filter(option => !option.soldOut),
+    if (item.soldOut) return [];
+    const choices = (item.choices ?? []).map(({ id, name, kind, options }) => ({
+      id, name, kind, options: options.map(({ id, name, priceCents, soldOut }) =>
+        ({ id, name, priceCents, ...(soldOut ? { soldOut: true } : {}) })),
     }));
-    if (choices.some(group => group.kind === 'required' && !group.options.length)) return [];
-    const available = choices.filter(group => group.options.length);
-    const { stationId: _station, dealComponents: _deal, soldOut: _soldOut, choices: _choices, ...detail } = item;
-    return [{ ...detail, ...(available.length ? { choices: available } : {}) }];
+    if (choices.some(group => group.kind === 'required' && !group.options.some(option => !option.soldOut))) return [];
+    const { stationId: _station, dealComponents, soldOut: _soldOut, choices: _choices, ...detail } = item;
+    if (dealComponents) {
+      const components = [];
+      const allergens = new Set(item.allergens);
+      for (const component of dealComponents) {
+        const dish = byId.get(component.itemId);
+        // A fixed deal must never silently choose a constituent's required option.
+        if (!dish || dish.soldOut || dish.dealComponents || dish.choices?.some(group => group.kind === 'required')) return [];
+        for (const allergen of dish.allergens) allergens.add(allergen);
+        components.push({ name: dish.name, quantity: component.quantity });
+      }
+      return [{ ...detail, allergens: [...allergens], deal: { components } }];
+    }
+    return [{ ...detail, ...(choices.length ? { choices } : {}) }];
   });
 }

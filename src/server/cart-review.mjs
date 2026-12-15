@@ -1,4 +1,4 @@
-import { cartLineKey, choiceId, priceChoices, validChoiceIds } from '../state/menu-choices.mjs';
+import { cartLineKey, choiceId, dealKeyPattern, priceChoices, validChoiceIds } from '../state/menu-choices.mjs';
 const asCents = value => Number.isSafeInteger(value) && value >= 0;
 const shape = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -11,15 +11,18 @@ export function parseCartReview(value) {
   const lines = [];
   for (const line of value.lines) {
     const hasOptions = line && Object.hasOwn(line, 'optionIds');
-    if (!shape(line, hasOptions ? ['id', 'quantity', 'unitPriceCents', 'optionIds'] : ['id', 'quantity', 'unitPriceCents']) ||
+    const hasDeal = line && Object.hasOwn(line, 'dealKey');
+    const fields = ['id', 'quantity', 'unitPriceCents', ...(hasOptions ? ['optionIds'] : []), ...(hasDeal ? ['dealKey'] : [])];
+    if (!shape(line, fields) ||
       typeof line.id !== 'string' || !choiceId.test(line.id) || !Number.isInteger(line.quantity) || line.quantity < 1 ||
       line.quantity > 99 || !asCents(line.unitPriceCents) || line.unitPriceCents > 99_999_999) return null;
     if (hasOptions && !validChoiceIds(line.optionIds)) return null;
+    if (hasDeal && (hasOptions || typeof line.dealKey !== 'string' || !dealKeyPattern.test(line.dealKey))) return null;
     const key = cartLineKey(line.id, line.optionIds);
     if (ids.has(key)) return null;
     ids.add(key);
     sum += line.quantity * line.unitPriceCents;
-    lines.push({ id: line.id, quantity: line.quantity, unitPriceCents: line.unitPriceCents, ...(hasOptions ? { optionIds: line.optionIds } : {}) });
+    lines.push({ id: line.id, quantity: line.quantity, unitPriceCents: line.unitPriceCents, ...(hasOptions ? { optionIds: line.optionIds } : {}), ...(hasDeal ? { dealKey: line.dealKey } : {}) });
   }
   return sum === value.totalCents ? { revision: value.revision, lines, totalCents: sum } : null;
 }
@@ -33,6 +36,10 @@ export function reviewGuestCart(cart, menu) {
     const item = current.get(line.id);
     if (!item) {
       changes.push({ id, kind: 'unavailable' });
+      continue;
+    }
+    if (line.dealKey !== item.dealKey) {
+      changes.push({ id, kind: 'deal', name: item.name });
       continue;
     }
     const price = priceChoices(item, line.optionIds);

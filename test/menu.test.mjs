@@ -245,7 +245,7 @@ test('deal routing remains private and publication applies sell-outs to menu and
     const guest = (await readGuestMenu(db, token, now)).menu;
     assert.deepEqual(guest, (await readAssistedMenu(db, user, 'pilot', now)).menu);
     assert.deepEqual(guest.items.map(row => row.id), ['one']);
-    assert.deepEqual(guest.items[0].choices[0].options, [regular]);
+    assert.deepEqual(guest.items[0].choices[0].options, [regular, { ...large, soldOut: true }]);
     const cart = { revision: 1, totalCents: 2045, lines: [{ id: 'one', quantity: 1, optionIds: ['large'], unitPriceCents: 2045 }] };
     assert.deepEqual(reviewGuestCart(cart, guest).changes.map(change => change.kind), ['choices']);
     input.items[0].choices[0].options[0] = { ...regular, soldOut: true };
@@ -254,6 +254,32 @@ test('deal routing remains private and publication applies sell-outs to menu and
     input.items[0].choices[0].options[0] = regular;
     await publishMenu(db, user, 'pilot', input, 3);
     assert.deepEqual((await readGuestMenu(db, token, now)).menu.items.map(row => row.id), ['one']);
+
+    // Once the fixed components are available with no mandatory customisation, the deal appears under its own category.
+    delete input.items[0].choices;
+    delete input.items[1].soldOut;
+    await publishMenu(db, user, 'pilot', input, 4);
+    const released = (await readGuestMenu(db, token, now)).menu;
+    const bundle = released.items.find(row => row.id === 'bundle');
+    assert.equal(bundle.categoryId, 'main');
+    assert.deepEqual(bundle.deal.components, [{ name: 'Momo', quantity: 2 }, { name: 'Noodles', quantity: 1 }]);
+    assert.deepEqual(bundle.allergens, ['Wheat']);
+    assert.match(bundle.dealKey, /^[0-9a-f]{64}$/);
+    assert.doesNotMatch(JSON.stringify(bundle), /stationId|shareCents|itemId|dealComponents/);
+    assert.deepEqual(released, (await readAssistedMenu(db, user, 'pilot', now)).menu);
+    const selected = { revision: 5, totalCents: 2500, lines: [{ id: 'bundle', quantity: 1, unitPriceCents: 2500, dealKey: bundle.dealKey }] };
+    assert.equal(reviewGuestCart(selected, released).kind, 'ready');
+    assert.equal((await readGuestMenu(db, token, new Date('2026-12-14T05:00:00Z'))).menu.items.some(row => row.id === 'bundle'), false);
+
+    // No substitution if a component changes at the same price.
+    input.items[1] = { ...input.items[1], name: 'Different Noodles' };
+    await publishMenu(db, user, 'pilot', input, 5);
+    const revised = (await readGuestMenu(db, token, now)).menu;
+    assert.notEqual(revised.items.find(row => row.id === 'bundle').dealKey, bundle.dealKey);
+    assert.deepEqual(reviewGuestCart(selected, revised).changes, [{ id: 'bundle', kind: 'deal', name: deal.name }]);
+    input.items[1].soldOut = true;
+    await publishMenu(db, user, 'pilot', input, 6);
+    assert.equal((await readGuestMenu(db, token, now)).menu.items.some(row => row.id === 'bundle'), false);
   } finally {
     await db.dropDatabase();
     await client.close();
