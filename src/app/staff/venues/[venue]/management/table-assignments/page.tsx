@@ -1,3 +1,4 @@
+import { VenueLabel } from '../venue-icon';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
@@ -15,7 +16,7 @@ export default async function TableAssignmentsPage({ params }: { params: Promise
   if (!initial.canManage) notFound();
   return <>
     <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>Back to management</Link>
-    <h1>Table assignments</h1>
+    <h1><VenueLabel icon="assignments">Table assignments</VenueLabel></h1>
     <p>{initial.venueName}</p>
     <RunnerAssignmentPanel venue={venue} manage />
   </>;

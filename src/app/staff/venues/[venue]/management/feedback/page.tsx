@@ -1,3 +1,4 @@
+import { VenueLabel } from '../venue-icon';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
@@ -16,7 +17,7 @@ export default async function FeedbackInboxPage({ params, searchParams }: {
   });
   return <>
     <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>Back to management</Link>
-    <h1>Feedback inbox</h1>
+    <h1><VenueLabel icon="feedback">Feedback inbox</VenueLabel></h1>
     <p>{name}</p>
     <FeedbackInboxPanel venue={venue} initialReference={typeof query.reference === 'string' ? query.reference : ''} />
   </>;

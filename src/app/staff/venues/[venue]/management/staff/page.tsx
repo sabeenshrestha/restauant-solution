@@ -1,3 +1,4 @@
+import { VenueLabel } from '../venue-icon';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
@@ -23,7 +24,7 @@ export default async function StaffDirectory({
       <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>
         Back to venue queue
       </Link>
-      <h1>Staff directory</h1>
+      <h1><VenueLabel icon="staff">Staff directory</VenueLabel></h1>
       <p>{grant.name}</p>
       <Directory
         venue={venue}

@@ -1,3 +1,4 @@
+import { VenueLabel } from '../venue-icon';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
@@ -14,7 +15,7 @@ export default async function OrderingPage({ params }: { params: Promise<{ venue
   });
   return <>
     <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>Back to management</Link>
-    <h1>Ordering controls</h1>
+    <h1><VenueLabel icon="ordering">Ordering controls</VenueLabel></h1>
     <OrderingPanel venue={venue} initial={status} />
   </>;
 }
