@@ -49,6 +49,7 @@ jest.mock('../../../src/server/staff-session.mjs', () => ({
   readIdentity: jest.fn(), beginLogin: jest.fn(), finishLogin: jest.fn(), rotateStaffRevision: jest.fn(),
   settings: () => ({ secure: true }), sessionCookie: 'test-session', flowCookie: 'test-flow',
 }));
+jest.mock('../../../src/server/staff-profile.mjs', () => ({ readStaffProfile: jest.fn() }));
 jest.mock('../../../src/server/staff-db.mjs', () => ({ staffDatabase: async () => ({}) }));
 jest.mock('../../../src/server/staff-scope.mjs', () => ({ staffScope: (_identity, venue) => 'scope-'+venue }));
 jest.mock('../../../src/server/staff-access.mjs', () => ({ availableVenues: jest.fn(), workspaceVenue: jest.fn() }));
@@ -101,10 +102,10 @@ beforeEach(() => {
 });
 
 test('sign-in pages and session actions recover from expired and failed sign-ins', async () => {
-  const view = render(<StaffLayout>{await StaffSignIn({ searchParams: Promise.resolve({ state:'expired' }) })}</StaffLayout>);
+  const view = render(await StaffLayout({children:await StaffSignIn({ searchParams: Promise.resolve({ state:'expired' }) })}));
   expect(screen.getByRole('alert')).toHaveTextContent('session has expired');
   expect(screen.getByRole('button', { name: /sign in/i })).toBeVisible();
-  view.rerender(<StaffLayout>{await StaffSignIn({ searchParams: Promise.resolve({ state:'unknown' }) })}</StaffLayout>);
+  view.rerender(await StaffLayout({children:await StaffSignIn({ searchParams: Promise.resolve({ state:'unknown' }) })}));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   cookieJar.get.mockReturnValueOnce(undefined);
   await expect(requireIdentity()).rejects.toThrow('redirect:/staff');

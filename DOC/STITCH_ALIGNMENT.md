@@ -48,6 +48,10 @@ Tested [develop at 788c384](https://github.com/sabeenshrestha/restauant-solution
 
 The design uses the Stitch palette and local system typography rather than depending on externally downloaded fonts. For QA, use the disposable preview procedure in [QA_PREVIEW.md](QA_PREVIEW.md).
 
+## Shared signed-in staff header
+
+The shared header follows the Stitch reference: brand, notifications, help, contextual Save and account avatar. Notifications link authorised managers to actual feedback-attention results; there is no fabricated badge or personal alert feed. Help links back to venue access and points staff to their venue manager. Save uses the active profile, venue settings or menu form (shown as Publish menu where appropriate); read-only screens have no generic Save. Each staff member can update their own display name and private photo without changing Auth0 credentials, directory identity, roles or venue access.
+
 ## Design and navigation notes
 
 Reviewed 183 Phase 1 variants across S01–S34 and three standalone sign-in variants. The prior S08 editor had a venue menu. Other management pages used back links or overview cards. The shared menu covers management, staff, settings, QR tools, ordering, menu publishing, assignments, audit and feedback. It uses role-specific destinations, a desktop/tablet sidebar and a horizontally scrollable phone menu. Guest ordering, guest feedback, sign-in and venue selection have separate navigation. S04 supplies the controls for Add venue, a new workflow without a dedicated Stitch screen.

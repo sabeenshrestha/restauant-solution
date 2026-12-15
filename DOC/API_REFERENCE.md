@@ -264,3 +264,8 @@ Error responses include `code`, `message` and `requestId`. Where applicable, `af
 ### Add venue
 
 POST `/api/v1/venues/{venueId}/provision` requires an active Super Admin at the source venue, a same-origin request, an Idempotency-Key and the complete venue settings JSON. Send the current X-Staff-Scope. Returns 201 with the new public `id`. Reusing the same key and settings returns that ID. Changed settings with that key return 409. The new venue starts with ordering paused.
+
+
+### Signed-in personal staff profile
+
+`PATCH /api/v1/staff/profile` requires the current verified staff session, active venue access, the page’s staff scope, a same-origin request, and JSON with `name`, `version` and optional `photo`. Omit `photo` to preserve it; use null to remove it. The browser crops, resizes and re-encodes supported source images to a bounded JPEG; the server rejects invalid or oversized uploads. `GET /api/v1/staff/profile/photo` returns only the current viewer’s photo with private no-store headers. There is no public profile ID, credential edit or access/role change.

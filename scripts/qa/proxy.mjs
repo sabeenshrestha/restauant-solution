@@ -23,7 +23,7 @@ export function guestPolicy({ method, url, origin, publicOrigin, paths }) {
     paths.has(path.slice('/api/v1'.length, -'/cases'.length));
 }
 
-const previewVenuePaths = ['/staff/venues/qa-bistro', '/staff/venues/qa-other'];
+const previewVenuePaths = ['/staff/venues/qa-bistro', '/staff/venues/qa-other', '/staff/profile'];
 const revisions = (value, maxAge) => previewVenuePaths.map(path =>
   `restaurant_staff_revision=${value}; SameSite=Strict; Max-Age=${maxAge}; Path=${path}`);
 
@@ -84,7 +84,7 @@ export function staffServer({ port, localOrigin, secret, sessions, destinations,
     const cookie = req.headers.cookie?.split(';').map(x => x.trim()).find(x => x.startsWith(`${cookieName}=`));
     const value = cookie?.slice(cookieName.length + 1) ?? '';
     const role = value.startsWith(`${secret}.`) ? value.slice(secret.length + 1) : '';
-    const session = rolePaths.has(role) && (path === '/staff' || path.startsWith('/staff/') || path.startsWith('/api/v1/venues/'))
+    const session = rolePaths.has(role) && (path === '/staff' || path.startsWith('/staff/') || path.startsWith('/api/v1/venues/') || path === '/api/v1/staff/profile' || path === '/api/v1/staff/profile/photo')
       ? sessions[role] : undefined;
     send(req, res, port, localOrigin, { cookies: session ? `restaurant_staff=${session}; restaurant_staff_revision=${role}` : undefined, cookieName });
   });

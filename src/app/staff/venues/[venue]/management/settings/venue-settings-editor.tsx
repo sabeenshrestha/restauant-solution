@@ -1,6 +1,7 @@
 'use client';
 
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useStaffHeaderSave } from '../../../../staff-header-save';
 import { VenueLabel } from '../venue-icon';
 import { useRouter } from 'next/navigation';
 import { staffApi } from '../../../../../../state/staff-api';
@@ -102,6 +103,7 @@ function SettingsForm({
   }
 
   // Read-only views have no draft to preserve when the settings query refetches.
+  useStaffHeaderSave('venue-settings-header-form', busy ? 'Saving…' : 'Save changes', busy || conflict, editable && !creating);
   const published = editable ? draft : editorState(initial);
   if (!editable) return (
     <div className="s04-workspace">
@@ -143,7 +145,7 @@ function SettingsForm({
   return (
     <div className={creating ? undefined : 's04-workspace'}>
       {!creating && <SettingsSections editable />}
-      <form className={creating ? 'venue-settings' : 'venue-settings s04-details'} onSubmit={submit}>
+      <form id={creating ? undefined : 'venue-settings-header-form'} className={creating ? 'venue-settings' : 'venue-settings s04-details'} onSubmit={submit}>
       {!creating && <p className="s04-mode">Super Admin · Editable</p>}
       <fieldset id="venue-identity" disabled={busy}>
         <legend><VenueLabel icon="venue">Venue identity and time zone</VenueLabel></legend>

@@ -18,13 +18,13 @@ const caseStates: Record<string, string> = { new: 'New', assigned: 'Assigned', r
 const stateFilters = [['', 'All'], ['new', 'New'], ['assigned', 'Assigned'], ['resolved', 'Resolved']] as const;
 const open = (row: FeedbackCase) => row.state !== 'resolved' && row.state !== 'closing';
 
-export function FeedbackInboxPanel({ venue, initialReference }: { venue: string; initialReference: string }) {
+export function FeedbackInboxPanel({ venue, initialReference, initialAttention = false }: { venue: string; initialReference: string; initialAttention?: boolean }) {
   const [search, setSearch] = useState(initialReference);
   const [reference, setReference] = useState(initialReference);
   const [state, setState] = useState<FeedbackStateFilter | ''>('');
   const [copyStatus, setCopyStatus] = useState<{ ref: string; text: string }>();
   const caseHeading = useRef<HTMLHeadingElement>(null);
-  const [attention, setAttention] = useState(false);
+  const [attention, setAttention] = useState(initialAttention);
   const [cursor, setCursor] = useState('');
   const [status, setStatus] = useState<{ message: string; failed?: boolean; ref: string }>();
   const query = staffApi.useFeedbackInboxQuery({ venue, reference, ...(attention && { view: 'attention', cursor }),
