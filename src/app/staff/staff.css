@@ -125,8 +125,10 @@ body:has(.staff-shell) {
   padding: .8rem;
 }
 .s08-sidebar { background: var(--rs-muted); }
-.s08-role { display: grid; gap: .15rem; padding: .65rem; border: 1px solid var(--rs-line); background: var(--rs-surface); border-radius: .5rem; overflow-wrap: anywhere; }
-.s08-role span, .s08-count, .s08-item-category { color: var(--rs-subtle, #50605b); font-size: .875rem; }
+.s08-role { display: flex; align-items: center; gap: .65rem; padding: .3rem .4rem; overflow-wrap: anywhere; }
+.s08-role-badge { display: grid; place-items: center; flex: 0 0 2.35rem; min-height: 2.35rem; border-radius: .5rem; background: var(--rs-teal-soft); color: var(--rs-teal-dark); font-weight: 750; }
+.s08-role-text { display: grid; gap: .1rem; min-width: 0; }
+.s08-role-text > span, .s08-count, .s08-item-category { color: var(--rs-subtle, #50605b); font-size: .875rem; }
 .s08-sidebar nav { display: flex; flex-wrap: wrap; gap: .25rem; margin-block-start: .6rem; }
 .staff-card nav button.queue-nav-action {
   background: transparent;
@@ -283,6 +285,8 @@ body:has(.staff-shell) {
   .staff-card > .rs-workspace-sidebar { grid-template-columns: 5rem minmax(0, 1fr); }
   .rs-workspace-sidebar > .s08-sidebar { padding-inline: .5rem; }
   .staff-card .rs-workspace-sidebar .s08-sidebar nav > * { justify-content: center; padding-inline: .4rem; }
+  .rs-workspace-sidebar .s08-role { justify-content: center; }
+  .rs-workspace-sidebar .s08-role-text,
   .rs-workspace-sidebar .s08-sidebar nav .venue-label > span {
     /* Keep the name available to assistive technology in the icon rail. */
     position: absolute;
@@ -301,7 +305,6 @@ body:has(.staff-shell) {
 @media screen and (max-width: 47.99rem) {
   .staff-card .s08-sidebar nav { flex-wrap: nowrap; overflow-x: auto; padding: .3rem; }
   .staff-card .s08-sidebar nav > * { flex: none; white-space: nowrap; }
-  .s08-role { display: flex; justify-content: space-between; flex-wrap: wrap; }
 }
 @media print {
   .staff-card:has(.rs-qr-card) .s08-layout { display: block; }

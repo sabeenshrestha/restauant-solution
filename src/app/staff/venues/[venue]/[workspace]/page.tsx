@@ -1,5 +1,5 @@
 import { VenueLabel } from '../management/venue-icon';
-import { StaffWorkspaceFrame, VenueNavigation } from '../management/venue-navigation';
+import { StaffWorkspaceFrame, VenueNavigation, VenueRailIdentity } from '../management/venue-navigation';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { feedbackEnabled } from '../../../../../server/feedback.mjs';
@@ -58,7 +58,7 @@ export default async function Workspace({
   );
   if (workspace === 'kitchen') return <ServiceFilters><StaffWorkspaceFrame navigation={
     <aside className="s08-sidebar">
-      <div className="s08-role"><strong>{authorised.name}</strong><span>Cook</span></div>
+      <VenueRailIdentity venueName={authorised.name} roleLabel="Cook" />
       <nav aria-label="Station navigation">
         <QueueViewButton view="active"><VenueLabel icon="menu">Station board</VenueLabel></QueueViewButton>
         <QueueViewButton view="completed"><VenueLabel icon="assignments">Completed view</VenueLabel></QueueViewButton>

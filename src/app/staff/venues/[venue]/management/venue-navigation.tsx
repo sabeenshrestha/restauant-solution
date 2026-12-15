@@ -27,6 +27,14 @@ const settingsSections = ['#service-hours', '#floors-tables', '#stations', '#fee
 const readHash = () => window.location.hash;
 const serverHash = () => '';
 
+export function VenueRailIdentity({ venueName, roleLabel }: { venueName: string; roleLabel: string }) {
+  const initials = venueName.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]?.toLocaleUpperCase()).join('') || 'V';
+  return <div className="s08-role" title={`${venueName} · ${roleLabel}`}>
+    <span className="s08-role-badge" aria-hidden="true">{initials}</span>
+    <div className="s08-role-text"><strong>{venueName}</strong><span>{roleLabel}</span></div>
+  </div>;
+}
+
 export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, current, beforeNavigate }: NavigationProps) {
   const base = `/staff/venues/${encodeURIComponent(venue)}/management`;
   const admin = roleLabel === 'Super Admin';
@@ -51,7 +59,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Audit history', 'audit', 'audit'],
   ];
   return <aside className="s08-sidebar">
-    <div className="s08-role"><strong>{venueName}</strong><span>{roleLabel}</span></div>
+    <VenueRailIdentity venueName={venueName} roleLabel={roleLabel} />
     <nav aria-label="Venue navigation">
       {links.map(([label, path, icon]) => {
         if (current === 'settings' && (path === 'settings' || path.startsWith('settings#'))) {
