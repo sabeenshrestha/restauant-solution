@@ -13,3 +13,28 @@
 .feedback details { border: 1px solid var(--rs-line); border-radius: .5rem; padding: .4rem .75rem; }
 .feedback summary { cursor: pointer; min-height: 44px; line-height: 1.4; align-content: center; }
 .feedback-success { border-color: var(--rs-teal); overflow-wrap: anywhere; }
+
+.feedback > header { margin-block-end: 1rem; }
+.feedback :is(.feedback-form, .feedback-success) > h2 { margin-block: .35rem; }
+.feedback small, .feedback-hint { color: var(--rs-secondary); font-weight: 500; }
+.feedback .feedback-hint { font-size: .875rem; }
+.feedback legend small { margin-inline-start: .35rem; }
+.feedback .feedback-types label { min-height: 62px; gap: .45rem; padding: .65rem; cursor: pointer; overflow-wrap: anywhere; }
+.feedback .feedback-types label:focus-within { outline: 2px solid var(--rs-teal-dark); outline-offset: 2px; }
+.feedback .feedback-types input { margin: 0; flex: none; accent-color: var(--rs-teal-dark); }
+.feedback-types svg { width: 1.2rem; height: 1.2rem; flex: none; color: var(--rs-teal-dark); }
+.feedback .feedback-help { margin-block-start: .65rem; }
+.feedback .feedback-help p { margin-block: .2rem .7rem; }
+.feedback-error { background: #f8e8df; border: 1px solid #dfb7a5; border-radius: .5rem; padding: .75rem; margin-block: .85rem; }
+.feedback-error p, .feedback-field-error { margin-block: .3rem; }
+.feedback-field-error { color: var(--rs-danger); font-weight: 650; }
+.feedback textarea[aria-invalid="true"] { border-color: var(--rs-danger); }
+.feedback .feedback-categories:has([aria-invalid="true"]) .feedback-types label { border-color: var(--rs-danger); }
+.feedback-confirm-mark { display: grid; place-items: center; inline-size: 3rem; block-size: 3rem; border-radius: 50%; color: var(--rs-teal-dark); background: var(--rs-teal-soft); font-size: 1.5rem; }
+.feedback-receipt { display: grid; gap: .75rem; background: var(--rs-muted); padding: .85rem; border-radius: .5rem; }
+.feedback-receipt dt { color: var(--rs-secondary); font-size: .875rem; }
+.feedback-receipt dd { margin: .15rem 0 0; }
+.feedback-reference { user-select: all; }
+.feedback .feedback-secondary { display: block; width: auto; min-height: 44px; margin-block-start: .35rem; color: var(--rs-teal-dark); background: var(--rs-surface); border: 1px solid var(--rs-line); }
+.feedback-copy-status:empty { margin: 0; }
+@media (max-width: 360px) { .feedback .feedback-types { grid-template-columns: 1fr; } }
