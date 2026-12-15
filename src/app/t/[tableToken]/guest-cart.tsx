@@ -60,8 +60,8 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
   useEffect(() => {
     if (!statusUrl) return;
     let pending: AbortController | undefined;
-    async function poll() {
-      if (pending || !navigator.onLine || document.visibilityState === 'hidden' || !statusUrl) return;
+    async function poll(force = false) {
+      if (pending || (!force && !navigator.onLine) || document.visibilityState === 'hidden' || !statusUrl) return;
       const controller = new AbortController();
       pending = controller;
       const epoch = reviewEpoch.current;
@@ -76,43 +76,61 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
           if (data.ordering !== 'open') setReview(undefined);
           setServiceInfo({ ordering: data.ordering, nextService: readNextService(data.nextService) });
         } else {
-          setStatusNotice('Couldn’t refresh service status. Try again or ask staff.');
+          setStatusNotice(navigator.onLine ? 'Couldn’t refresh service status. Try again or ask staff.'
+            : 'Still offline. Your draft hasn’t been sent.');
           return;
         }
         setStatusNotice(undefined);
         setServiceBlock(undefined);
       } catch {
-        if (!controller.signal.aborted) setStatusNotice('Couldn’t refresh service status. Try again or ask staff.');
+        if (!controller.signal.aborted) setStatusNotice(navigator.onLine ? 'Couldn’t refresh service status. Try again or ask staff.'
+            : 'Still offline. Your draft hasn’t been sent.');
       } finally {
         pending = undefined;
       }
     }
-    const timer = window.setInterval(poll, statusInterval);
-    document.addEventListener('visibilitychange', poll);
-    window.addEventListener('focus', poll);
-    window.addEventListener('online', poll);
-    if (refreshStatus) void poll();
+    const checkStatus = () => { void poll(); };
+    const timer = window.setInterval(checkStatus, statusInterval);
+    document.addEventListener('visibilitychange', checkStatus);
+    window.addEventListener('focus', checkStatus);
+    window.addEventListener('online', checkStatus);
+    if (refreshStatus) void poll(true);
     return () => {
       pending?.abort();
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', poll);
-      window.removeEventListener('focus', poll);
-      window.removeEventListener('online', poll);
+      document.removeEventListener('visibilitychange', checkStatus);
+      window.removeEventListener('focus', checkStatus);
+      window.removeEventListener('online', checkStatus);
     };
   }, [statusUrl, refreshStatus]);
-  useEffect(() => () => activeCheck.current?.abort(), []);
+  useEffect(() => {
+    function invalidateReview() {
+      reviewEpoch.current++;
+      activeCheck.current?.abort();
+      activeCheck.current = null;
+      setChecking(false);
+      setReview(undefined);
+    }
+    window.addEventListener('offline', invalidateReview);
+    return () => {
+      window.removeEventListener('offline', invalidateReview);
+      activeCheck.current?.abort();
+    };
+  }, []);
   const ready = useSelector((state: ReturnType<GuestCartStore['getState']>) => state.ready);
   const lines = useSelector((state: ReturnType<GuestCartStore['getState']>) => state.lines);
   const dispatch = useDispatch<GuestCartStore['dispatch']>();
   const online = useSyncExternalStore(monitorConnection, () => navigator.onLine, () => true);
-  const isOrder = useSyncExternalStore(monitorView, () => location.hash === '#order', () => false);
+  const hash = useSyncExternalStore(monitorView, () => location.hash, () => '');
+  const isOrder = hash === '#order';
+  const isStatus = hash === '#status';
   const tableHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (isOrder) {
+    if (isOrder || isStatus) {
       tableHeading.current?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     }
-  }, [isOrder]);
+  }, [isOrder, isStatus]);
 
   const visibleItems = new Map(menu.items.map(item => [item.id, item]));
   const count = lines.reduce((n, line) => n + line.quantity, 0);
@@ -120,7 +138,12 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
     const item = visibleItems.get(line.id);
     return [keyOfLine(line), item && item.dealKey === line.dealKey ? priceChoices(item, line.optionIds) : null];
   }));
-  const cents = lines.reduce((n, line) => n + (pricedLines.get(keyOfLine(line))?.unitPriceCents ?? 0) * line.quantity, 0);
+  const quotedPrices = new Map(lines.map(line => {
+    const current = pricedLines.get(keyOfLine(line));
+    return [keyOfLine(line), current ? line.quotedUnitCents ?? current.unitPriceCents : 0];
+  }));
+  const cents = lines.reduce((sum, line) => sum + (quotedPrices.get(keyOfLine(line)) ?? 0) * line.quantity, 0);
+  const quotedRevision = lines.reduce((revision, line) => Math.min(revision, line.quotedRevision ?? menu.revision), menu.revision);
   const unavailable = lines.some(line => !pricedLines.get(keyOfLine(line)));
   const service = serviceBlock ?? serviceInfo.ordering;
   const next = service === 'outside_hours' ? serviceInfo.nextService : undefined;
@@ -132,12 +155,12 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
   const shownMenu = { ...menu, items: dealItems, unavailableItems: unavailableDeals,
     categories: onlyDeals ? menu.categories.filter(category => dealCategories.has(category.id)) : menu.categories };
   const readOnly = service !== 'open';
-  const request = { revision: menu.revision, totalCents: cents, lines: lines.map(line => ({
-    id: line.id, quantity: line.quantity, unitPriceCents: pricedLines.get(keyOfLine(line))?.unitPriceCents ?? 0,
+  const request = { revision: quotedRevision, totalCents: cents, lines: lines.map(line => ({
+    id: line.id, quantity: line.quantity, unitPriceCents: quotedPrices.get(keyOfLine(line)) ?? 0,
     ...(line.optionIds?.length ? { optionIds: line.optionIds } : {}), ...(line.dealKey ? { dealKey: line.dealKey } : {}),
   })) };
   const reviewKey = JSON.stringify(request);
-  const result = !readOnly && review?.key === reviewKey ? review.response : undefined;
+  const result = online && !readOnly && review?.key === reviewKey ? review.response : undefined;
 
   async function checkCart() {
     if (!reviewUrl || !online || readOnly || activeCheck.current || !count) return;
@@ -161,8 +184,10 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
     } catch {
       if (!controller.signal.aborted) setReview({ key: reviewKey, response: { kind: 'error', message: 'Couldn’t check the cart. Your draft hasn’t changed.' } });
     } finally {
-      activeCheck.current = null;
-      if (!controller.signal.aborted) setChecking(false);
+      if (activeCheck.current === controller) {
+        activeCheck.current = null;
+        setChecking(false);
+      }
     }
   }
   function openChoices(itemId: string, line?: CartLine) {
@@ -180,11 +205,15 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
     const previous = customising?.line ? keyOfLine(customising.line) : undefined;
     const next = keyOfLine(line);
     const same = lines.find(entry => keyOfLine(entry) === next && next !== previous);
+    const item = visibleItems.get(line.id);
+    const price = item && priceChoices(item, line.optionIds);
+    if (!price) return 'This selection can’t be priced. Return to the menu and try again.';
     if (same && same.dealKey !== line.dealKey) return 'This deal changed. Open your cart and review the saved deal before adding another.';
+    if (same?.quotedUnitCents !== undefined && same.quotedUnitCents !== price.unitPriceCents) return 'The price of the line already in your cart changed. Check your cart before adding another.';
     if (same && (same.note ?? '') !== (line.note ?? '')) return 'This choice is already in your cart with a different note. Change that line’s note or select different options.';
     if (same && same.quantity + line.quantity > maxCartQuantity) return 'This choice would exceed 99 items. Reduce the quantity.';
     if (!same && !previous && lines.length >= maxCartLines) return 'Your cart is full. Remove a line before adding another dish.';
-    dispatch(actions.saveChoices({ previous, line }));
+    dispatch(actions.saveChoices({ previous, line: { ...line, quotedUnitCents: price.unitPriceCents, quotedRevision: menu.revision } }));
     setReview(undefined);
     closeChoices();
     return undefined;
@@ -192,12 +221,12 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
   const add = ready && !readOnly ? (id: string) => {
     const item = visibleItems.get(id);
     if (item?.deal || item?.choices?.length) openChoices(id);
-    else dispatch(actions.increment(id));
+    else if (item) dispatch(actions.addPlainItem({ id, quotedUnitCents: item.priceCents, quotedRevision: menu.revision }));
   } : undefined;
   const selectedItem = customising && visibleItems.get(customising.itemId);
 
-  return <div className="guest-cart" id={isOrder ? 'order' : 'menu'}>
-    <RestaurantBrand context={isOrder ? 'Your order' : 'Table menu'} />
+  return <div className="guest-cart" id={isStatus ? 'status' : isOrder ? 'order' : 'menu'}>
+    <RestaurantBrand context={isStatus ? 'Draft status' : isOrder ? 'Your order' : 'Table menu'} />
     <header className="rs-guest-card cart-table">
       <div className="cart-table-heading">
         <p className="rs-eyebrow">{isOrder ? 'Confirmed seating' : table.venueName}</p>
@@ -206,7 +235,11 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
       <h1 ref={tableHeading} tabIndex={-1}>{isOrder ? table.venueName : table.tableLabel}</h1>
       <p>{isOrder ? `${table.floorName} · ${table.tableLabel}` : table.floorName}</p>
     </header>
-    {!online && <p className="cart-notice" role="status">Connection lost. {canSave ? 'Your cart is saved on this device.' : 'Keep this page open to retain your cart.'} No order will be sent.</p>}
+    {!online && <section className="cart-notice" aria-label="Offline cart">
+      <p role="status">Connection lost. {canSave ? 'Your cart is saved on this device.' : 'Keep this page open to retain your cart.'} No order will be sent.</p>
+      <button type="button" onClick={() => statusUrl ? setRefreshStatus(value => value + 1)
+        : setStatusNotice('Still offline. Your draft hasn’t been sent.')}>Retry connection</button>
+    </section>}
     {readOnly && <section className="cart-notice" aria-label="Ordering status">
       <p role="status"><strong>{serviceLabels[service]}.</strong> {service === 'table_unavailable'
         ? 'Scan the current QR code at your table. This draft has not been sent.'
@@ -217,11 +250,18 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
     </section>}
     {statusNotice && <p className="cart-notice" role="status">{statusNotice}</p>}
     {!canSave && <p className="cart-notice" role="status">This browser can’t save your cart. Keep this page open to retain it.</p>}
-    {!isOrder && !customising && service !== 'table_unavailable' && <details className="rs-guest-card s09-table-help">
+    {!isOrder && !isStatus && !customising && service !== 'table_unavailable' && <details className="rs-guest-card s09-table-help">
       <summary>Need table help?</summary>
       <p>Ask a staff member in person and mention {table.floorName} · {table.tableLabel}. This page does not send a notification.</p>
     </details>}
-    {selectedItem && customising && service !== 'table_unavailable' ? <DishChoices key={customising.line ? keyOfLine(customising.line) : customising.itemId}
+    {isStatus ? <section className="rs-guest-card cart-draft-status" aria-labelledby="draft-status-title">
+      <p className="rs-eyebrow">{table.tableLabel} · {table.floorName}</p>
+      <h2 id="draft-status-title">No order sent</h2>
+      <p>{count ? (canSave ? 'Your cart is a draft saved on this device.' : 'Keep this page open to retain your draft.')
+        : 'There are no items in your draft cart.'}</p>
+      <p>Checking the cart does not place an order or charge you.</p>
+      <a className="cart-primary" href={count ? '#order' : '#menu'}>{count ? 'Return to your cart' : 'Browse menu'}</a>
+    </section> : selectedItem && customising && service !== 'table_unavailable' ? <DishChoices key={customising.line ? keyOfLine(customising.line) : customising.itemId}
       item={selectedItem} existing={customising.line} disabled={readOnly} save={saveChoices} cancel={closeChoices} />
     : isOrder ? <section className="cart-order" aria-labelledby="guest-cart-title">
       <div className="cart-section-heading">
@@ -240,7 +280,7 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
             const key = keyOfLine(line);
             const priced = pricedLines.get(key);
             if (!item) return <li className="rs-guest-card" key={key}>
-              <p>An item in your cart is no longer on the current menu ({line.quantity}).</p>
+              <p>{menu.unavailableItems?.find(row => row.id === line.id)?.name ?? 'An item in your cart'} is no longer available ({line.quantity}).</p>
               {!readOnly && <button type="button" onClick={() => dispatch(actions.remove(key))}>Remove unavailable item</button>}
             </li>;
             if (!priced) return <li className="rs-guest-card" key={key}>
@@ -249,12 +289,22 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
               {!readOnly && <><button type="button" onClick={() => openChoices(item.id, line)}>{item.deal ? 'Review deal' : 'Edit choices'}</button>{' '}
                 <button type="button" onClick={() => dispatch(actions.remove(key))}>Remove line</button></>}
             </li>;
+            const quoted = quotedPrices.get(key) ?? 0;
             return <li className="rs-guest-card" key={key}>
-              <div className="cart-section-heading"><strong>{item.name}</strong><strong>{money.format(priced.unitPriceCents * line.quantity / 100)}</strong></div>
-              <p className="cart-secondary">{money.format(priced.unitPriceCents / 100)} each</p>
+              <div className="cart-item-heading">
+                {item.photoUrl && (
+                  // biome-ignore lint/performance/noImgElement: Use the public menu photo without sending the table link.
+                  <img src={item.photoUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                )}
+                <div className="cart-section-heading"><strong>{item.name}</strong><strong>{money.format(quoted * line.quantity / 100)}</strong></div>
+              </div>
+              <p className="cart-secondary">{money.format(quoted / 100)} each</p>
+              {quoted !== priced.unitPriceCents && <p className="cart-notice">Menu price changed. Check your cart to review the new price.</p>}
               {item.deal && <p className="cart-secondary">{item.deal.components.map(component =>
                 `${component.quantity} × ${component.name}`).join(' · ')}</p>}
-              {priced.labels.length > 0 && <p className="cart-secondary">{priced.labels.join(' · ')}</p>}
+              {priced.labels.length > 0 && <ul className="cart-modifiers" aria-label="Selected options">
+                {[...new Set(priced.labels)].map(label => <li key={label}>{label}</li>)}
+              </ul>}
               {!readOnly && (item.deal || item.choices?.length) ? <button type="button" onClick={() => openChoices(item.id, line)}>{item.deal ? 'View deal details' : 'Edit choices'}</button> : null}
               {readOnly ? <>
                 {line.note && <p className="cart-line-note">Note: {line.note}</p>}
@@ -276,6 +326,8 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
                   <button type="button" className="cart-increment" aria-label={`Increase ${item.name} quantity`} disabled={line.quantity >= maxCartQuantity}
                     onClick={() => dispatch(actions.increment(key))}>+</button>
                 </div>
+                <button className="cart-remove" type="button" aria-label={`Remove ${item.name}`}
+                  onClick={() => dispatch(actions.remove(key))}>Remove</button>
               </>}
             </li>;
           })}
@@ -290,7 +342,14 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
           nameById={id => visibleItems.get(lines.find(line => keyOfLine(line) === id)?.id ?? '')?.name ?? 'A saved item'}
           cancel={() => setReview(undefined)} accept={() => {
             setMenu(result.menu);
-            dispatch(actions.removeUnavailable(result.changes.filter(change => change.kind !== 'price').map(change => change.id)));
+            const atCurrentPrice = new Map(result.menu.items.map(item => [item.id, item]));
+            const removed = new Set(result.changes.filter(change => change.kind !== 'price').map(change => change.id));
+            dispatch(actions.load(lines.flatMap(line => {
+              const item = atCurrentPrice.get(line.id);
+              const price = item && item.dealKey === line.dealKey ? priceChoices(item, line.optionIds) : null;
+              return price && !removed.has(keyOfLine(line))
+                ? [{ ...line, quotedUnitCents: price.unitPriceCents, quotedRevision: result.menu.revision }] : [];
+            })));
             setReview(undefined);
           }} /> : <>
           {reviewUrl && <button className="cart-primary cart-checkout" type="button"
@@ -301,8 +360,8 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
             Cart verified at {formatReviewTotal(result.totalCents)}. No order was placed.
           </p>}
           {result?.kind === 'error' && <p className="cart-notice" role="alert">{result.message}</p>}
-          {(!reviewUrl || result?.kind === 'ready') && <button className="cart-primary cart-checkout" type="button"
-            disabled aria-describedby="cart-checkout-hint">Continue to payment · {money.format(cents / 100)}</button>}
+          {(!online || readOnly || !reviewUrl || result?.kind === 'ready') && <button className="cart-primary cart-checkout" type="button"
+            disabled aria-describedby="cart-checkout-hint">Continue to payment{!online ? ' (Offline)' : ''} · {money.format(cents / 100)}</button>}
         </>}
         <p className="cart-secondary cart-checkout-hint" id="cart-checkout-hint">Ordering and payment aren’t available yet.</p>
         <p className="cart-continue"><a href="#menu">{readOnly ? 'Browse menu (read-only)' : 'Add more items'}</a></p>
@@ -317,9 +376,11 @@ function Cart({ menu: initialMenu, table, ordering, nextService, reviewUrl, stat
     </>}
     <nav aria-label="Guest navigation" className="cart-navigation">
       {/* biome-ignore lint/a11y/useValidAnchor: This link navigates to the menu hash and dismisses the intervening panel. */}
-      <a href="#menu" onClick={() => setCustomising(undefined)} aria-current={!isOrder ? 'page' : undefined}>Menu</a>
+      <a href="#menu" onClick={() => setCustomising(undefined)} aria-current={!isOrder && !isStatus ? 'page' : undefined}>Menu</a>
       {/* biome-ignore lint/a11y/useValidAnchor: This link navigates to the order hash and dismisses the intervening panel. */}
       <a href="#order" onClick={() => setCustomising(undefined)} aria-current={isOrder ? 'page' : undefined}>Order <span className="cart-count">{count}</span></a>
+      {/* biome-ignore lint/a11y/useValidAnchor: Hash navigation selects this local draft status view. */}
+      <a href="#status" onClick={() => setCustomising(undefined)} aria-current={isStatus ? 'page' : undefined}>Status</a>
     </nav>
   </div>;
 }

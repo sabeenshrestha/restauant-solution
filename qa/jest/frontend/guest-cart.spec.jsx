@@ -45,7 +45,7 @@ test('switches between menu and order, edits quantities and calculates AUD total
   expect(localStorage.getItem(key)).toBeNull();
 });
 
-test('restores only the matching table draft with notes and current published prices', () => {
+test('restores only the matching table draft and keeps its saved estimate after a new price', () => {
   const page = viewCart();
   add();
   show('#order');
@@ -56,7 +56,8 @@ test('restores only the matching table draft with notes and current published pr
   expect(cart().getByText('Your cart is empty')).toBeVisible();
   different.unmount();
   viewCart({ menu: { ...menu, items: [{ ...items[0], priceCents: 1500 }] } });
-  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$15.00');
+  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$14.50');
+  expect(cart().getByText(/Menu price changed/)).toBeVisible();
   fireEvent.click(cart().getByText('Edit note'));
   expect(cart().getByRole('textbox', { name: 'Note for Vegetable Momo' })).toHaveValue('No chilli');
 });
@@ -71,7 +72,7 @@ test('shows the offline treatment and preserves the draft while reconnecting', (
   expect(screen.getByRole('status')).toHaveTextContent('Connection lost');
   expect(screen.getByText('Offline')).toBeVisible();
   expect(cart().getByText('Qty 1')).toBeVisible();
-  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1 }]);
+  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1, quotedUnitCents: 1450, quotedRevision: 4 }]);
   link.mockReturnValue(true);
   fireEvent(window, new Event('online'));
   expect(screen.queryByRole('status')).toBeNull();
@@ -143,7 +144,7 @@ test('stops review when the server reports a new pause and preserves the draft',
   fireEvent.click(cart().getByRole('button', { name: 'Check cart' }));
   expect(await screen.findByRole('heading', { name: 'Preserved cart' })).toBeVisible();
   expect(cart().getByRole('button', { name: 'Check cart' })).toBeDisabled();
-  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1 }]);
+  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1, quotedUnitCents: 1450, quotedRevision: 4 }]);
 });
 
 test('requires a size, prices extras, edits choices, and restores variants on reload', () => {
@@ -199,7 +200,7 @@ test('shows a fixed deal in its own category, adds it by quantity, and checks th
   fireEvent.click(screen.getByRole('button', { name: 'Add to cart', exact: true }));
   show('#order');
   expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$50.00');
-  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'bundle', quantity: 2, dealKey }]);
+  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'bundle', quantity: 2, dealKey, quotedUnitCents: 2500, quotedRevision: 4 }]);
   fireEvent.click(cart().getByRole('button', { name: 'Check cart' }));
   expect(await screen.findByRole('status')).toHaveTextContent('No order was placed');
   expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).lines[0]).toMatchObject({ id: 'bundle', dealKey });
@@ -278,5 +279,66 @@ test('a QR retired while the menu is open hides browsing and preserves the local
   fireEvent(window, new Event('focus'));
   expect(await screen.findByText(/Scan the current QR code/)).toBeVisible();
   expect(screen.queryByRole('region', { name: 'Venue menu' })).not.toBeInTheDocument();
-  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1 }]);
+  expect(JSON.parse(localStorage.getItem(key))).toEqual([{ id: 'momo', quantity: 1, quotedUnitCents: 1450, quotedRevision: 4 }]);
+});
+
+test('keeps the old cart price after reload and only stores the new price after acceptance', async () => {
+  const before = viewCart();
+  add();
+  before.unmount();
+  const updated = { ...menu, revision: 5, items: [{ ...items[0], priceCents: 1600 }] };
+  globalThis.fetch = jest.fn().mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({
+    kind: 'changed', menu: updated, totalCents: 1600,
+    changes: [{ id: 'momo', kind: 'price', name: 'Vegetable Momo', beforeCents: 1450, afterCents: 1600 }],
+  }) });
+  show('#order');
+  viewCart({ menu: updated, reviewUrl: '/cart-review' });
+  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$14.50');
+  fireEvent.click(cart().getByRole('button', { name: 'Check cart' }));
+  const review = within(await screen.findByRole('region', { name: 'Review changed cart' }));
+  expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toMatchObject({ revision: 4, totalCents: 1450 });
+  expect(JSON.parse(localStorage.getItem(key))[0].quotedUnitCents).toBe(1450);
+  fireEvent.click(review.getByRole('button', { name: 'Accept updated cart' }));
+  expect(cart().getByText(/Cart total/).parentElement).toHaveTextContent('$16.00');
+  expect(JSON.parse(localStorage.getItem(key))[0]).toMatchObject({ quotedUnitCents: 1600, quotedRevision: 5 });
+});
+
+test('keeps status honest and removes a full cart line explicitly', () => {
+  viewCart();
+  add();
+  show('#status');
+  const status = within(screen.getByRole('region', { name: 'No order sent' }));
+  expect(status.getByText('Your cart is a draft saved on this device.')).toBeVisible();
+  expect(status.getByText('Checking the cart does not place an order or charge you.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Status' })).toHaveAttribute('aria-current', 'page');
+  show('#order');
+  fireEvent.click(cart().getByRole('button', { name: 'Remove Vegetable Momo' }));
+  expect(cart().getByText('Your cart is empty')).toBeVisible();
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
+test('offline retry checks connection only and reconnect requires fresh review', async () => {
+  const connection = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true);
+  jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  globalThis.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ kind: 'ready', totalCents: 1450 }) })
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ordering: 'open' }) });
+  viewCart({ statusUrl: '/menu?view=status', reviewUrl: '/cart-review' });
+  add();
+  show('#order');
+  fireEvent.click(cart().getByRole('button', { name: 'Check cart' }));
+  expect(await cart().findByText(/Cart verified/)).toBeVisible();
+  connection.mockReturnValue(false);
+  fireEvent(window, new Event('offline'));
+  expect(cart().queryByText(/Cart verified/)).not.toBeInTheDocument();
+  expect(cart().getByRole('button', { name: /Continue to payment.*Offline/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry connection' }));
+  expect(await screen.findByText(/Still offline/)).toBeVisible();
+  connection.mockReturnValue(true);
+  fireEvent(window, new Event('online'));
+  expect(await cart().findByRole('button', { name: 'Check cart' })).toBeEnabled();
+  expect(cart().queryByText(/Cart verified/)).not.toBeInTheDocument();
+  expect(cart().getByText('Qty 1')).toBeVisible();
+  expect(globalThis.fetch.mock.calls.filter(([, request]) => request.method === 'POST')).toHaveLength(1);
 });
