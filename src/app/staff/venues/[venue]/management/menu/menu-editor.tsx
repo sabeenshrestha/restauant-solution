@@ -1,10 +1,10 @@
 'use client';
 
 import { useStaffHeaderSave } from '../../../../staff-header-save';
-import { VenueNavigation } from '../venue-navigation';
+import { StaffWorkspaceFrame, VenueNavigation } from '../venue-navigation';
 import Link from 'next/link';
 import { VenueLabel } from '../venue-icon';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { type ChoiceGroup, type MenuCategory, type MenuEditorData, type MenuInput, type MenuItem, type MenuWindow, menuDays } from '../../../../../../state/menu-types';
 import { type DealComponentDraft, DealEditor, dealChoiceMessage, dealReview, newDealComponent, parseDealMoney, parseDealQuantity } from './deal-editor';
 import { MenuPublicationReview } from './menu-publication-review';
@@ -122,9 +122,9 @@ function ChoiceEditor({ groups, onChange }: { groups: ChoiceDraft[]; onChange: (
 }
 
 const aud = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
-type EditorProps = { venue: string; initial: MenuEditorData; venueName?: string; roleLabel?: string; feedbackQr?: boolean };
+type EditorProps = { venue: string; initial: MenuEditorData; venueName?: string; roleLabel?: string; feedbackQr?: boolean; heading?: ReactNode };
 
-export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'Staff', feedbackQr = false }: EditorProps) {
+export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'Staff', feedbackQr = false, heading }: EditorProps) {
   const [published, setPublished] = useState(initial);
   const [categories, setCategories] = useState(draftCategories(initial));
   const [items, setItems] = useState(draftItems(initial));
@@ -296,9 +296,9 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
 
   useStaffHeaderSave('menu-header-form', publishing.isLoading ? 'Publishing…' : 'Publish menu', busy || !dirty || conflict);
   const item = activeItem;
-  return <div className="s08-layout">
-    <VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
-      current="menu" beforeNavigate={beforeNavigate} />
+  return <StaffWorkspaceFrame navigation={<VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
+      current="menu" beforeNavigate={beforeNavigate} />}>
+    {heading}
     <form id="menu-header-form" className="menu-editor venue-settings s08-editor" onSubmit={submit}>
       <header className="s08-toolbar">
         <div>
@@ -473,5 +473,5 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
         <button className="s08-secondary" type="button" disabled={busy} onClick={reloadPublished}>Reload published menu</button>
       </footer>
     </form>
-  </div>;
+  </StaffWorkspaceFrame>;
 }

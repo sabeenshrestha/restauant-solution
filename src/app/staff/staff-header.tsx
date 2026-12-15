@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { StaffSaveContext, type HeaderSave } from './staff-header-save';
+type HeaderMenu = 'notifications' | 'help' | 'profile';
 type Venue = { id: string; name: string; workspace: string };
 
 const icons = {
@@ -20,41 +21,63 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
   venues: Venue[]; children: ReactNode; signOutAction?: () => Promise<void> }) {
   const [save, registerSave] = useState<HeaderSave>();
   const tools = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  const [menu, setMenu] = useState<HeaderMenu>();
   const path = usePathname();
+  useEffect(() => { if (path) setMenu(undefined); }, [path]);
   useEffect(() => {
-    if (path) for (const item of tools.current?.querySelectorAll('details[open]') ?? []) item.removeAttribute('open');
-  }, [path]);
+    if (!menu) return;
+    function dismissOutside(event: PointerEvent) {
+      if (!(event.target instanceof Node) || !tools.current?.contains(event.target)) setMenu(undefined);
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const trigger = tools.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]');
+      if (event.target instanceof Node && tools.current?.contains(event.target)) trigger?.focus();
+      setMenu(undefined);
+    }
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [menu]);
+  const toggle = (id: HeaderMenu) => ({
+    type: 'button' as const,
+    'aria-controls': `${panelId}-${id}`,
+    'aria-expanded': menu === id,
+    onClick: () => setMenu(current => current === id ? undefined : id),
+  });
+  const dismiss = () => setMenu(undefined);
   const manage = venues.filter(row => row.workspace === 'management');
   const initials = profile.name.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]?.toLocaleUpperCase()).join('') || 'RS';
   return <StaffSaveContext.Provider value={registerSave}>
     <header className="rs-staff-header">
       <Link className="rs-staff-home" href="/staff/venues"><span><Icon name="utensils" /></span>Restaurant Solution</Link>
       <div className="rs-staff-tools" ref={tools}>
-        <details>
-          <summary aria-label="Notifications"><Icon name="bell" /></summary>
-          <div className="rs-staff-popover"><strong>Notifications</strong>
-            {manage.length ? <ul>{manage.map(row => <li key={row.id}>
-              <Link href={`/staff/venues/${encodeURIComponent(row.id)}/management/feedback?view=attention`}>Feedback needing attention · {row.name}</Link>
-            </li>)}</ul> : <p>There is no personal notifications inbox yet. Check your venue workspace for service updates.</p>}
-          </div>
-        </details>
-        <details>
-          <summary aria-label="Help"><Icon name="help" /></summary>
-          <div className="rs-staff-popover"><strong>Need help?</strong><p>Ask your venue manager for account, access or shift support.</p>
-            <Link href="/staff/venues">Choose venue or workspace</Link></div>
-        </details>
-        {save && <button className="rs-header-save" type="submit" form={save.formId} disabled={save.disabled}>{save.label}</button>}
-        <details>
-          <summary aria-label="Profile menu" className="rs-profile-avatar">
-            {profile.hasPhoto
-              // biome-ignore lint/performance/noImgElement: This is an authenticated, same-origin image for the current account only.
-              ? <img src={`/api/v1/staff/profile/photo?v=${profile.version}`} width={44} height={44} alt="" />
-              : <span aria-hidden="true">{initials}</span>}
-          </summary>
-          <div className="rs-staff-popover"><strong>{profile.name || 'Staff profile'}</strong><Link href="/staff/profile">Edit profile</Link>
-            <form action={signOutAction}><button type="submit">Sign out</button></form>
-          </div>
-        </details>
+        <button {...toggle('notifications')} className="rs-staff-tool" aria-label="Notifications"><Icon name="bell" /></button>
+        <div className="rs-staff-popover" id={`${panelId}-notifications`} hidden={menu !== 'notifications'}><strong>Notifications</strong>
+          {manage.length ? <ul>{manage.map(row => <li key={row.id}>
+            <Link onClick={dismiss} href={`/staff/venues/${encodeURIComponent(row.id)}/management/feedback?view=attention`}>Feedback needing attention · {row.name}</Link>
+          </li>)}</ul> : <p>There is no personal notifications inbox yet. Check your venue workspace for service updates.</p>}
+        </div>
+        <button {...toggle('help')} className="rs-staff-tool" aria-label="Help"><Icon name="help" /></button>
+        <div className="rs-staff-popover" id={`${panelId}-help`} hidden={menu !== 'help'}><strong>Need help?</strong>
+          <p>Ask your venue manager for account, access or shift support.</p>
+          <Link onClick={dismiss} href="/staff/venues">Choose venue or workspace</Link>
+        </div>
+        {save && <button className="rs-header-save" type="submit" form={save.formId} disabled={save.disabled} onClick={dismiss}>{save.label}</button>}
+        <button {...toggle('profile')} aria-label="Profile menu" className="rs-staff-tool rs-profile-avatar">
+          {profile.hasPhoto
+            // biome-ignore lint/performance/noImgElement: This is an authenticated, same-origin image for the current account only.
+            ? <img src={`/api/v1/staff/profile/photo?v=${profile.version}`} width={44} height={44} alt="" />
+            : <span aria-hidden="true">{initials}</span>}
+        </button>
+        <div className="rs-staff-popover" id={`${panelId}-profile`} hidden={menu !== 'profile'}><strong>{profile.name || 'Staff profile'}</strong>
+          <Link onClick={dismiss} href="/staff/profile">Edit profile</Link>
+          <form action={signOutAction}><button className="rs-staff-sign-out" type="submit">Sign out</button></form>
+        </div>
       </div>
     </header>
     {children}

@@ -1,6 +1,7 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { render, screen, within } from '@testing-library/react';
 import { cookies, headers } from 'next/headers';
+import { useSelectedLayoutSegment } from 'next/navigation';
 import { proxy } from '../../../src/proxy';
 import { readIdentity, beginLogin, finishLogin, rotateStaffRevision } from '../../../src/server/staff-session.mjs';
 import { availableVenues, workspaceVenue } from '../../../src/server/staff-access.mjs';
@@ -13,7 +14,7 @@ import { acceptInvitations } from '../../../src/server/staff-directory.mjs';
 import { requireIdentity } from '../../../src/app/staff/access';
 import { signIn, signOut } from '../../../src/app/staff/actions';
 import { GET as finish } from '../../../src/app/staff/auth/callback/route';
-import { VenueNavigation } from '../../../src/app/staff/venues/[venue]/management/venue-navigation';
+import { VenueNavigation, ManagementFrame } from '../../../src/app/staff/venues/[venue]/management/venue-navigation';
 import StaffSignIn from '../../../src/app/staff/page';
 import StaffLayout from '../../../src/app/staff/layout';
 import RootLayout from '../../../src/app/layout';
@@ -43,6 +44,7 @@ jest.mock('next/server', () => ({ NextResponse: { next: ({ request }) => request
 jest.mock('next/navigation', () => ({
   redirect: url => { throw Error('redirect:'+url); },
   notFound: () => { throw Error('not-found'); },
+  useSelectedLayoutSegment: jest.fn(),
 }));
 jest.mock('next/link', () => ({ __esModule: true, default: ({href,children,'aria-label':label}) => <a href={href} aria-label={label}>{children}</a> }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
@@ -77,7 +79,7 @@ jest.mock('../../../src/server/runner-assignments.mjs', () => ({
   readRunnerAssignments: jest.fn(),
   RunnerAssignmentError: class extends Error { constructor(status) { super(); this.status = status; } },
 }));
-jest.mock('../../../src/app/staff/venues/[venue]/management/menu/menu-editor', () => ({ MenuEditor: () => null }));
+jest.mock('../../../src/app/staff/venues/[venue]/management/menu/menu-editor', () => ({ MenuEditor: ({ heading }) => heading }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/table-qr/table-qr-panel', () => () => null);
 jest.mock('../../../src/app/staff/venues/[venue]/management/feedback-qr/feedback-qr-panel', () => ({ FeedbackQrPanel: () => null }));
 jest.mock('../../../src/app/staff/venues/[venue]/management/settings/venue-settings-editor', () => ({ __esModule: true,
@@ -206,11 +208,19 @@ test('workspaces show only the destinations and management options appropriate t
   v.rerender(await Workspace(ctx({ workspace:'kitchen' })));
   expect(screen.getByText('No stations configured.')).toBeVisible();
   expect(screen.queryByText(/Table 12/)).not.toBeInTheDocument();
+  const stations = screen.getByRole('navigation', { name: 'Station navigation' });
+  expect(within(stations).getByRole('link', {name:'Station board'})).toHaveAttribute('href', '#work-queue');
+  expect(within(stations).getByRole('link', {name:'All stations'})).toHaveAttribute('href', '#station-filter');
+  expect(screen.queryByRole('link', {name:'Staff directory'})).not.toBeInTheDocument();
   readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, floors:[], role:'runner' });
   v.rerender(await Workspace(ctx({ workspace:'runner' })));
   expect(screen.getByText('Runner assignments')).toBeVisible();
   expect(screen.getByRole('link',{name:'Browse published menu'})).toBeVisible();
-  expect(screen.queryByRole('navigation',{name:'Venue management'})).not.toBeInTheDocument();
+  const runner = screen.getByRole('navigation', {name:'Runner navigation'});
+  expect(within(runner).getByRole('link', {name:'All queues'})).toHaveAttribute('href', '#work-queue');
+  expect(within(runner).getByRole('link', {name:'Floor'})).toHaveAttribute('href', '#runner-floor-filter');
+  expect(within(runner).getByRole('link', {name:'Tables'})).toHaveAttribute('href', '#runner-tables');
+  expect(screen.queryByRole('navigation',{name:'Venue navigation'})).not.toBeInTheDocument();
 });
 
 test.each([
@@ -300,14 +310,17 @@ test('the assignment editor only renders for venue managers with management acce
 
 
 test.each([
-  ['Manager', true, 12],
-  ['Super Admin', false, 15],
-  ['Super Admin', true, 16],
+  ['Manager', true, 13],
+  ['Super Admin', false, 16],
+  ['Super Admin', true, 17],
 ])('venue navigation renders one SVG per label for %s with feedback QR %s', (roleLabel, feedbackQr, count) => {
   render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel={roleLabel} feedbackQr={feedbackQr} current="settings" />);
   const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
   const icons = [...nav.querySelectorAll('svg[data-venue-icon]')];
   expect(nav.children).toHaveLength(count);
+  expect([...nav.children].slice(0, 5).map(node => node.textContent)).toEqual([
+    'Venue configuration', 'Service hours', 'Floors & tables', 'Stations', 'Feedback & alerts',
+  ]);
   expect(icons).toHaveLength(count);
   expect(new Set(icons.map(icon => icon.getAttribute('data-venue-icon'))).size).toBe(count);
   for (const child of nav.children) {
@@ -317,6 +330,7 @@ test.each([
   }
   expect(nav.querySelector('[aria-current=page] svg')).toHaveAttribute('data-venue-icon', 'venue');
   expect(within(nav).getByRole('link', { name: 'Floors & tables' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#floors-tables');
+  expect(within(nav).getByRole('link', { name: 'Feedback & alerts' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#feedback-settings');
   expect(within(nav).queryByRole('link', { name: 'Add venue' }) !== null).toBe(roleLabel === 'Super Admin');
   expect(within(nav).queryByRole('link', { name: 'Feedback QR code' }) !== null).toBe(roleLabel === 'Super Admin' && feedbackQr);
 });
@@ -336,4 +350,18 @@ test('QR card library guards the venue before reading either QR and retains the 
   readFeedbackQr.mockResolvedValueOnce({ name: 'Bistro', version: 1 });
   page.rerender(await QrCardLibraryPage(ctx()));
   expect(readFeedbackQr).toHaveBeenCalledWith({}, identity, 'bistro');
+});
+
+
+test('management pages use the same flat frame and Stitch configuration links', () => {
+  useSelectedLayoutSegment.mockReturnValueOnce('settings').mockReturnValueOnce('staff');
+  const props = { venue: 'bistro', venueName: 'Bistro', roleLabel: 'Manager', feedbackQr: false };
+  const { container, rerender } = render(<ManagementFrame {...props}><h1>Venue settings</h1></ManagementFrame>);
+  expect(container.querySelector('.rs-workspace-sidebar')).toBeVisible();
+  expect(screen.getAllByRole('navigation')).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Feedback & alerts' })).toBeVisible();
+  rerender(<ManagementFrame {...props}><h1>Staff directory</h1></ManagementFrame>);
+  expect(container.querySelector('.rs-workspace-sidebar')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Feedback & alerts' })).toBeVisible();
+  expect(screen.getAllByRole('navigation')).toHaveLength(1);
 });

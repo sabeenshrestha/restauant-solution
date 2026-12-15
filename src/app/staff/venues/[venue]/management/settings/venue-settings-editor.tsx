@@ -27,17 +27,6 @@ function editorState(settings: VenueSettings) {
   };
 }
 
-function SettingsSections({ editable }: { editable: boolean }) {
-  return <nav className="s04-section-nav" aria-label="Settings sections">
-    <p className="rs-eyebrow">{editable ? 'Configuration' : 'View only'}</p>
-    <a href="#venue-identity"><VenueLabel icon="venue">Venue identity</VenueLabel></a>
-    <a href="#service-hours"><VenueLabel icon="hours">Service hours</VenueLabel></a>
-    <a href="#floors-tables"><VenueLabel icon="tables">Floors &amp; tables</VenueLabel></a>
-    <a href="#stations"><VenueLabel icon="stations">Stations</VenueLabel></a>
-    <a href="#feedback-settings"><VenueLabel icon="mail">Feedback email</VenueLabel></a>
-  </nav>;
-}
-
 function SettingsForm({
   initial, editable, venue, reload,
 }: {
@@ -106,9 +95,7 @@ function SettingsForm({
   useStaffHeaderSave('venue-settings-header-form', busy ? 'Saving…' : 'Save changes', busy || conflict, editable && !creating);
   const published = editable ? draft : editorState(initial);
   if (!editable) return (
-    <div className="s04-workspace">
-      <SettingsSections editable={false} />
-      <div className="venue-settings s04-details">
+    <div className="venue-settings s04-details">
       <p className="s04-mode">View only. A super admin can change these settings.</p>
       <section id="venue-identity" className="s04-panel" aria-labelledby="identity-heading">
       <h2 id="identity-heading"><VenueLabel icon="venue">Venue identity and time zone</VenueLabel></h2>
@@ -138,14 +125,11 @@ function SettingsForm({
       </section>
       {status && <p className="s04-mode" role={status.kind === 'error' ? 'alert' : 'status'}>{status.text}</p>}
       <button type="button" disabled={busy} onClick={loadLatest}>Refresh settings</button>
-      </div>
     </div>
   );
 
   return (
-    <div className={creating ? undefined : 's04-workspace'}>
-      {!creating && <SettingsSections editable />}
-      <form id={creating ? undefined : 'venue-settings-header-form'} className={creating ? 'venue-settings' : 'venue-settings s04-details'} onSubmit={submit}>
+    <form id={creating ? undefined : 'venue-settings-header-form'} className={creating ? 'venue-settings' : 'venue-settings s04-details'} onSubmit={submit}>
       {!creating && <p className="s04-mode">Super Admin · Editable</p>}
       <fieldset id="venue-identity" disabled={busy}>
         <legend><VenueLabel icon="venue">Venue identity and time zone</VenueLabel></legend>
@@ -266,8 +250,7 @@ function SettingsForm({
       {conflict ? (
         <button type="button" disabled={busy} onClick={loadLatest}>Discard edits and reload settings</button>
       ) : <button type="submit" disabled={busy}>{busy ? 'Saving…' : creating ? 'Create venue' : 'Save venue settings'}</button>}
-      </form>
-    </div>
+    </form>
   );
 }
 
