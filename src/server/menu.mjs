@@ -1,4 +1,4 @@
-import { visibleMenu } from '../state/menu-availability.mjs';
+import { orderableItems, visibleMenu } from '../state/menu-availability.mjs';
 import { orderingAvailability } from './ordering-control.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
 import { isTableQrToken, resolveTableQrInSnapshot, runSnapshot } from './table-qr.mjs';
@@ -69,6 +69,11 @@ function labels(value, max, label) {
   });
 }
 
+function checkSoldOut(value) {
+  if (value !== undefined && typeof value !== 'boolean') fail('Sold-out status must be true or false.');
+  return value === true;
+}
+
 function choiceGroups(value) {
   const groups = new Set(), optionIds = new Set(), kinds = new Set();
   return list(value === undefined ? [] : value, 0, 2, 'Choice groups').map(entry => {
@@ -85,10 +90,28 @@ function choiceGroups(value) {
       names.add(display);
       if (!Number.isSafeInteger(option.priceCents) || option.priceCents < 0 || option.priceCents > 10000000)
         fail('Option surcharges must be whole AUD cents between 0 and 10000000.');
-      return { id: identifier(option.id, optionIds, 'Option'), name, priceCents: option.priceCents };
+      return { id: identifier(option.id, optionIds, 'Option'), name, priceCents: option.priceCents,
+        ...(checkSoldOut(option.soldOut) ? { soldOut: true } : {}) };
     });
     return { id: identifier(row.id, groups, 'Choice group'), name: str(row.name, 60, 'Choice group name'), kind: row.kind, options };
   });
+}
+
+function dealComponents(value, priceCents) {
+  const ids = new Set(), dishes = new Set();
+  const components = list(value, 2, 8, 'Deal components').map(entry => {
+    const row = object(entry, 'Deal component');
+    if (!Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 20 ||
+        !Number.isSafeInteger(row.shareCents) || row.shareCents < 0 || row.shareCents > 10000000) {
+      fail('Deal components need a quantity from 1 to 20 and a nonnegative whole-cent unit share.');
+    }
+    return { id: identifier(row.id, ids, 'Deal component'), itemId: identifier(row.itemId, dishes, 'Component item'),
+      stationId: identifier(row.stationId, new Set(), 'Component station'), quantity: row.quantity, shareCents: row.shareCents };
+  });
+  if (components.reduce((sum, row) => sum + row.quantity * row.shareCents, 0) !== priceCents) {
+    fail('Deal component shares multiplied by quantity must match the deal price in cents.');
+  }
+  return components;
 }
 
 export function validateMenu(input) {
@@ -107,14 +130,21 @@ export function validateMenu(input) {
     }
     const choices = choiceGroups(row.choices);
     const stationId = row.stationId === undefined ? undefined : identifier(row.stationId, new Set(), 'Station');
+    const components = row.dealComponents === undefined ? undefined : dealComponents(row.dealComponents, row.priceCents);
+    if (components && (stationId || choices.length)) fail('Fixed deals use component stations and do not support choices yet.');
     return { id: identifier(row.id, itemIds, 'Item'), categoryId: row.categoryId,
       name: str(row.name, 100, 'Item name'), description: str(row.description, 500, 'Description', true),
       photoUrl: photo(row.photoUrl), priceCents: row.priceCents,
       dietary: labels(row.dietary, 12, 'Dietary label'),
-      allergens: labels(row.allergens, 24, 'Allergen label'), ...(choices.length ? { choices } : {}), ...(stationId ? { stationId } : {}) };
+      allergens: labels(row.allergens, 24, 'Allergen label'), ...(choices.length ? { choices } : {}), ...(stationId ? { stationId } : {}),
+      ...(components ? { dealComponents: components } : {}), ...(checkSoldOut(row.soldOut) ? { soldOut: true } : {}) };
   });
   if (categories.some(category => !items.some(item => item.categoryId === category.id))) {
     fail('Add at least one item to every category before publishing.');
+  }
+  const standalone = new Set(items.filter(item => !item.dealComponents).map(item => item.id));
+  if (items.some(item => item.dealComponents?.some(component => !standalone.has(component.itemId)))) {
+    fail('Each deal component must refer to a standalone dish in the same menu.');
   }
   return { categories, items };
 }
@@ -132,7 +162,9 @@ const readPublished = (db, venue, session) => db.collection('menus').findOne(key
 const stationOptions = venue => (venue.stations ?? []).map(({ id, name, type }) => ({ id, name, type }));
 const publicView = (menu, timeZone, now) => {
   const result = visibleMenu(menu, timeZone, now);
-  return { ...result, items: result.items.map(({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, choices }) =>
+  const orderable = orderableItems(result.items);
+  const visible = new Set(orderable.map(item => item.categoryId));
+  return { ...result, categories: result.categories.filter(category => visible.has(category.id)), items: orderable.map(({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, choices }) =>
     ({ id, categoryId, name, description, photoUrl, priceCents, dietary, allergens, ...(choices ? { choices } : {}) })) };
 };
 
@@ -161,7 +193,8 @@ export async function publishMenu(db, identity, venuePublicId, input, expectedRe
       if ((existing?.revision ?? 0) !== expectedRevision) throw conflict();
       const stations = stationOptions(venue);
       const available = new Set(stations.map(station => station.id));
-      if (body.items.some(item => item.stationId && !available.has(item.stationId))) {
+      if (body.items.some(item => (item.stationId && !available.has(item.stationId)) ||
+        item.dealComponents?.some(component => !available.has(component.stationId)))) {
         throw new MenuError(400, 'A selected routing station is no longer available in this venue. Refresh the station choices or clear the selection.');
       }
       const revision = expectedRevision + 1, now = new Date();

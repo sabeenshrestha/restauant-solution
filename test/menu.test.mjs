@@ -4,6 +4,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { publishMenu, readAssistedMenu, readGuestMenu, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
 import { saveVenueSettings } from '../src/server/venue-settings.mjs';
+import { reviewGuestCart } from '../src/server/cart-review.mjs';
 import { issueTableQr } from '../src/server/table-qr.mjs';
 
 const menu = {
@@ -176,6 +177,83 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
     const atRevision = revision => events.find(event => event.changes[0]?.after === revision).changes;
     assert.deepEqual(atRevision('3'), [{ label: 'Menu revision', before: '2', after: '3' }]);
     assert.deepEqual(atRevision('2')[1], expectedPrice);
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});
+
+const deal = { id: 'bundle', categoryId: 'main', name: 'Dumplings and noodles', priceCents: 2500,
+  dealComponents: [
+    { id: 'dumplings', itemId: 'one', quantity: 2, stationId: 'grill', shareCents: 1000 },
+    { id: 'noodles', itemId: 'two', quantity: 1, stationId: 'bar', shareCents: 500 },
+  ],
+};
+const withDeal = (dealFields = {}) => ({ ...menu, items: [...menu.items, { ...deal, ...dealFields }] });
+
+test('fixed deal allocations reconcile exact quantities and reject nested or invalid components', () => {
+  assert.deepEqual(validateMenu(withDeal()).items.at(-1).dealComponents, deal.dealComponents);
+  for (const fields of [
+    { priceCents: 2499 }, { stationId: 'grill' }, { soldOut: 'yes' },
+    { dealComponents: [{ ...deal.dealComponents[0], itemId: 'bundle' }, deal.dealComponents[1]] },
+    { dealComponents: [{ ...deal.dealComponents[0], quantity: 0 }, deal.dealComponents[1]] },
+    { dealComponents: [{ ...deal.dealComponents[0], shareCents: 1000.5 }, deal.dealComponents[1]] },
+    { dealComponents: [{ ...deal.dealComponents[0], itemId: 'two' }, deal.dealComponents[1]] },
+    { dealComponents: [{ ...deal.dealComponents[0], stationId: '' }, deal.dealComponents[1]] },
+    { dealComponents: [deal.dealComponents[0]] },
+  ]) assert.throws(() => validateMenu(withDeal(fields)), { status: 400 });
+});
+
+test('deal routing remains private and publication applies sell-outs to menu and cart review', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`deal_test_${new ObjectId().toHexString()}`);
+  const venueId = new ObjectId(), staffId = new ObjectId();
+  const user = { issuer: 'test', subject: 'super' };
+  const now = new Date('2026-12-14T00:30:00Z');
+  try {
+    const stations = [{ id: 'grill', name: 'Grill', type: 'kitchen' }, { id: 'bar', name: 'Bar', type: 'bar' }];
+    const settings = {
+      name: 'Deal Bistro', timeZone: 'Australia/Sydney', floors: [{ id: 'u', name: 'Upstairs' }],
+      serviceHours: [{ day: 0, opensAt: '09:00', closesAt: '18:00' }], stations, feedbackRecipient: 'qa@example.test',
+    };
+    await db.collection('venues').insertOne({ _id: venueId, publicId: 'pilot', ...settings });
+    await db.collection('staffIdentities').insertOne({ _id: staffId, identityIssuer: 'test', identitySubject: 'super' });
+    await db.collection('memberships').insertOne({ venueId, staffId, role: 'super_admin', active: true });
+    const table = { publicId: 't1', floorId: 'u', label: 'Table 1' };
+    await db.collection('diningTables').insertOne({ venueId, ...table });
+    const qr = await issueTableQr(db, user, 'pilot', 't1', 0, 'https://restaurant.example.test');
+    const token = new URL(qr.url).pathname.split('/').at(-1);
+    await assert.rejects(publishMenu(db, user, 'pilot', withDeal({
+      dealComponents: [deal.dealComponents[0], { ...deal.dealComponents[1], stationId: 'invalid' }],
+    }), 0), { status: 400 });
+    const regular = { id: 'regular', name: 'Regular', priceCents: 0 };
+    const large = { id: 'large', name: 'Large', priceCents: 200 };
+    const input = withDeal();
+    input.items[0] = { ...input.items[0], choices: [{ id: 'size', name: 'Size', kind: 'required', options: [regular, large] }] };
+    await publishMenu(db, user, 'pilot', input, 0);
+    assert.deepEqual((await readMenuEditor(db, user, 'pilot')).items.at(-1).dealComponents, deal.dealComponents);
+    assert.deepEqual((await readGuestMenu(db, token, now)).menu.items.map(row => row.id), ['one', 'two']);
+    await assert.rejects(saveVenueSettings(db, user, 'pilot', { ...settings, tables: [{ id: 't1', floorId: 'u', label: 'Table 1' }],
+      stations: [stations[0]],
+    }, 0), { status: 400, message: /before removing/ });
+
+    input.items[0].choices[0].options[1] = { ...large, soldOut: true };
+    input.items[1] = { ...input.items[1], soldOut: true };
+    await publishMenu(db, user, 'pilot', input, 1);
+    const guest = (await readGuestMenu(db, token, now)).menu;
+    assert.deepEqual(guest, (await readAssistedMenu(db, user, 'pilot', now)).menu);
+    assert.deepEqual(guest.items.map(row => row.id), ['one']);
+    assert.deepEqual(guest.items[0].choices[0].options, [regular]);
+    const cart = { revision: 1, totalCents: 2045, lines: [{ id: 'one', quantity: 1, optionIds: ['large'], unitPriceCents: 2045 }] };
+    assert.deepEqual(reviewGuestCart(cart, guest).changes.map(change => change.kind), ['choices']);
+    input.items[0].choices[0].options[0] = { ...regular, soldOut: true };
+    await publishMenu(db, user, 'pilot', input, 2);
+    assert.deepEqual((await readGuestMenu(db, token, now)).menu.items, []);
+    input.items[0].choices[0].options[0] = regular;
+    await publishMenu(db, user, 'pilot', input, 3);
+    assert.deepEqual((await readGuestMenu(db, token, now)).menu.items.map(row => row.id), ['one']);
   } finally {
     await db.dropDatabase();
     await client.close();

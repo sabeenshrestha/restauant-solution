@@ -202,3 +202,62 @@ test('publishes an optional routing station through the existing menu mutation',
   expect(await screen.findByText(/Guests and staff can now browse revision 5/)).toBeVisible();
   expect(publish.mock.calls[0][0].body.items[0].stationId).toBe('grill');
 });
+
+const sampleDish = (id, name) => ({
+  id, categoryId: 'mains', name, description: '', priceCents: 1400, dietary: [], allergens: [], photoUrl: '',
+});
+const sampleStations = [{ id: 'grill', name: 'Grill', type: 'kitchen' }, { id: 'bar', name: 'Bar', type: 'bar' }];
+
+test('a deal cannot publish until component quantities and unit shares add up exactly', async () => {
+  render(<MenuEditor venue="bistro" initial={{
+    revision: 4, timeZone: 'Australia/Sydney', stations: sampleStations,
+    categories: [{ id: 'mains', name: 'Mains', windows: [] }],
+    items: [sampleDish('momo', 'Momo'), sampleDish('lassi', 'Lassi')],
+  }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New deal' }));
+  fireEvent.change(screen.getByLabelText('Item name'), { target: { value: 'Momo and lassi' } });
+  fireEvent.change(screen.getByLabelText('Price (AUD)'), { target: { value: '25.00' } });
+  const components = within(screen.getByRole('region', { name: 'Deal component allocations' }));
+  for (const [index, dish, station, share] of [[1, 'momo', 'grill', '10.00'], [2, 'lassi', 'bar', '4.00']]) {
+    const row = within(components.getByRole('group', { name: `Component ${index}` }));
+    fireEvent.change(row.getByLabelText('Dish'), { target: { value: dish } });
+    fireEvent.change(row.getByLabelText('Prep station'), { target: { value: station } });
+    fireEvent.change(row.getByLabelText('Quantity'), { target: { value: index === 1 ? '2' : '1' } });
+    fireEvent.change(row.getByLabelText('Unit share (AUD)'), { target: { value: share } });
+  }
+  expect(components.getByText(/Unreconciled:.*24.00.*1.00 remaining/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Check allocations');
+  expect(publish).not.toHaveBeenCalled();
+  fireEvent.click(components.getByRole('button', { name: 'Balance on component 2' }));
+  expect(components.getByText(/Reconciled:.*25.00 allocated/)).toBeVisible();
+  publish.mockImplementation(({ body }) => ({ unwrap: async () => ({ ...body, revision: 5, timeZone: 'Australia/Sydney', stations: sampleStations }) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  await screen.findByText(/Guests and staff can now browse revision 5/);
+  expect(publish.mock.calls[0][0].body.items.at(-1).dealComponents).toMatchObject([
+    { itemId: 'momo', stationId: 'grill', quantity: 2, shareCents: 1000 },
+    { itemId: 'lassi', stationId: 'bar', quantity: 1, shareCents: 500 },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Guest preview' }));
+  const preview = within(screen.getByRole('region', { name: 'Guest preview' }));
+  expect(preview.getByText(/Deals are staff-only/)).toBeVisible();
+  expect(preview.queryByRole('heading', { name: /Momo and lassi/ })).not.toBeInTheDocument();
+});
+
+test('sold-out dish and modifier edits send only when staff publish', async () => {
+  const row = { ...sampleDish('momo', 'Momo'), choices: [{ id: 'sizes', name: 'Size', kind: 'required', options: [
+    { id: 'regular', name: 'Regular', priceCents: 0 }, { id: 'large', name: 'Large', priceCents: 300 },
+  ] }] };
+  render(<MenuEditor venue="bistro" initial={{
+    revision: 4, timeZone: 'Australia/Sydney', stations: sampleStations,
+    categories: [{ id: 'mains', name: 'Mains', windows: [] }], items: [row],
+  }} />);
+  screen.getByText('Dish choices & extras (1)').closest('details').open = true;
+  fireEvent.click(screen.getByLabelText('Option 1 sold out'));
+  fireEvent.click(screen.getByLabelText('Mark item sold out'));
+  expect(publish).not.toHaveBeenCalled();
+  publish.mockImplementation(({ body }) => ({ unwrap: async () => ({ ...body, revision: 5, timeZone: 'Australia/Sydney', stations: sampleStations }) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish menu' }));
+  await screen.findByText(/Guests and staff can now browse revision 5/);
+  expect(publish.mock.calls[0][0].body.items[0]).toMatchObject({ soldOut: true, choices: [{ options: [{ soldOut: true }, { id: 'large' }] }] });
+});

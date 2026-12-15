@@ -211,7 +211,10 @@ export async function saveVenueSettings(db, identity, venuePublicId, input, expe
     const nextStationIds = new Set(next.stations.map(station => station.id));
     const removedStations = (venue.stations ?? []).map(station => station.id).filter(id => !nextStationIds.has(id));
     if (removedStations.length && await db.collection('menus').findOne(
-      { _id: venueId, venueId, 'items.stationId': { $in: removedStations } },
+      { _id: venueId, venueId, $or: [
+        { 'items.stationId': { $in: removedStations } },
+        { 'items.dealComponents.stationId': { $in: removedStations } },
+      ] },
       { session, projection: { _id: 1 } },
     )) fail(400, 'Move published menu items to another station or clear their routing before removing this station.');
 

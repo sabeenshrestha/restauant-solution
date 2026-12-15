@@ -340,3 +340,7 @@ body:has(.staff-shell) {
 .s07-compare dt { font-weight: 700; }
 .s07-compare dd { margin: 0 0 .5rem; }
 @media (max-width: 520px) { .s07-compare { grid-template-columns: minmax(0, 1fr); } }
+
+.staff-card .s08-deal-editor { margin-block: 1rem; }
+.staff-card .s08-deal-editor .s08-deal-ok { color: var(--rs-teal-dark); font-weight: 700; }
+.staff-card .s08-deal-editor .s08-deal-warning { color: var(--rs-danger, #8a2827); font-weight: 700; }
