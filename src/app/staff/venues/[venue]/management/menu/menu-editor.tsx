@@ -100,6 +100,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   const [categoryFilter, setCategoryFilter] = useState('');
   const [search, setSearch] = useState('');
   const itemHeading = useRef<HTMLHeadingElement>(null);
+  const catalogueHeading = useRef<HTMLHeadingElement>(null);
   const categoryEditor = useRef<HTMLDetailsElement>(null);
   const shouldFocus = useRef(false);
   const [dirty, setDirty] = useState(false);
@@ -113,6 +114,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   const query = search.trim().toLowerCase();
   const listed = items.filter(item => (!categoryFilter || item.categoryId === categoryFilter) &&
     (!query || [item.name, categoryNames.get(item.categoryId) ?? ''].some(text => text.toLowerCase().includes(query))));
+  const itemHidden = activeItem && !listed.some(item => item.id === activeItem.id);
   const editableCategories = categoryFilter || activeItem?.categoryId || categories[0]?.id;
   useEffect(() => {
     if (!activeItem?.id || !shouldFocus.current) return;
@@ -234,9 +236,17 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
         </div>
       </header>
       {feedback && <p className="s08-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+      {itemHidden && item && <div className="s08-filter-warning">
+        <p role="status">{`You’re still editing “${item.name || 'Untitled item'}”, which is hidden by the current filters. Your edits are still here and haven’t been published.`}</p>
+        <button className="s08-secondary" type="button" onClick={() => {
+          setSearch('');
+          setCategoryFilter('');
+          catalogueHeading.current?.focus();
+        }}>Show edited item</button>
+      </div>}
       <div className="s08-panes">
         <section className="s08-catalogue" aria-labelledby="s08-catalogue-title">
-          <h3 id="s08-catalogue-title">Menu items</h3>
+          <h3 id="s08-catalogue-title" ref={catalogueHeading} tabIndex={-1}>Menu items</h3>
           <label>Search items
             <input type="search" placeholder="Search items or categories" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
