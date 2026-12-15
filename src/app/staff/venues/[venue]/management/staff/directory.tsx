@@ -43,6 +43,10 @@ function StaffDrawer({ title, busy, onDismiss, children }: {
 const memberState = (member: Member) => member.superseded ? 'Superseded invitation' :
   member.pendingReplacement ? 'Replacement invitation pending' : member.status;
 
+type MemberTarget = Pick<Member, 'staffId' | 'version'>;
+const matchesSearch = (member: Member, query: string) => [member.displayLabel, member.role, memberState(member)]
+  .some(text => text.toLowerCase().includes(query.trim().toLowerCase()));
+
 export default function Directory({
   venue,
   roles,
@@ -61,16 +65,35 @@ export default function Directory({
     role: string;
     candidates: Member[];
     review?: Review;
+    source?: MemberTarget;
   } | null>(null);
   const [inviting, setInviting] = useState(false);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [confirmation, setConfirmation] = useState<{ fields: FormData; member: Member; review?: Review }>();
   const details = useRef<HTMLHeadingElement>(null);
   const focusDetails = useRef(false);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<MemberTarget | null>(null);
   const retry = useRef({ payload: '', key: '' });
-  const member = members?.find(row => row.staffId === selected) ?? members?.[0];
+  const matching = members?.filter(row => matchesSearch(row, search)) ?? [];
+  const member = matching.find(row => row.staffId === selected);
+  const canEdit = Boolean(member && !member.superseded && roles.includes(member.role));
+  const sameVersion = (target: MemberTarget) => canEdit && member?.staffId === target.staffId && member.version === target.version;
+  const editingCurrent = editing && sameVersion(editing);
+  const currentConfirmation = confirmation && sameVersion(confirmation.member) ? confirmation : undefined;
+  const currentChoice = choice && (!choice.source || sameVersion(choice.source)) ? choice : null;
+  const selectionHidden = Boolean(selected && (error || (members && !member)));
+  const staleEdit = Boolean(editing && !editingCurrent && !selectionHidden);
+  const staleConfirmation = Boolean(confirmation && !currentConfirmation);
+  const staleChoice = Boolean(choice?.source && !currentChoice);
+  useEffect(() => {
+    if (selectionHidden) setSelected(null);
+    if (selectionHidden || staleEdit) setEditing(null);
+    if (staleConfirmation) setConfirmation(undefined);
+    if (staleChoice) setChoice(null);
+    if (staleEdit || staleConfirmation || staleChoice)
+      setMessage('Staff access changed. Review the latest details before making changes.');
+  }, [selectionHidden, staleEdit, staleConfirmation, staleChoice]);
   useEffect(() => {
     if (!member?.staffId || !focusDetails.current) return;
     focusDetails.current = false;
@@ -80,8 +103,18 @@ export default function Directory({
   function select(id: string) {
     if (member?.staffId === id) { details.current?.focus(); return; }
     setEditing(null);
+    setChoice(null);
+    setConfirmation(undefined);
     focusDetails.current = true;
     setSelected(id);
+  }
+  function changeSearch(value: string) {
+    setSearch(value);
+    if (!member || matchesSearch(member, value)) return;
+    setSelected(null);
+    setEditing(null);
+    setConfirmation(undefined);
+    if (choice?.source) setChoice(null);
   }
   function closeDrawer() {
     setInviting(false);
@@ -94,7 +127,7 @@ export default function Directory({
     setMessage('');
     try {
       const result = await reviewInvitation({ venue, staffId: member.staffId, version: member.version }).unwrap();
-      setChoice({ email: result.email, role: result.role, review: result.review, candidates: candidates(result.returningMembers) });
+      setChoice({ email: result.email, role: result.role, review: result.review, candidates: candidates(result.returningMembers), source: { staffId: member.staffId, version: member.version } });
     } catch (error) {
       setMessage(errorDetails(error).message || 'Could not load the invitation. Try again.');
       void refetch();
@@ -158,9 +191,7 @@ export default function Directory({
   </section>;
   if (!members) return <p role="status">Loading staff directory…</p>;
   const options = roles.map((role) => <option key={role}>{role}</option>);
-  const matching = members.filter(row => [row.displayLabel, row.role, memberState(row)]
-    .some(text => text.toLowerCase().includes(search.trim().toLowerCase())));
-  const modal = inviting || Boolean(choice) || Boolean(confirmation);
+  const modal = inviting || Boolean(currentChoice) || Boolean(currentConfirmation);
   return <section className="directory s03-directory" aria-label="Staff directory">
     <div className="s03-toolbar">
       <p>Choose a staff member to review their access for this venue.</p>
@@ -171,7 +202,7 @@ export default function Directory({
     <div className="s03-panes">
       <section className="s03-pane" aria-labelledby="s03-list-title">
         <h2 id="s03-list-title">People</h2>
-        <label>Search staff <input type="search" value={search} onChange={event => setSearch(event.target.value)}
+        <label>Search staff <input type="search" value={search} onChange={event => changeSearch(event.target.value)}
           placeholder="Name, role or status" /></label>
         <p className="s03-count" aria-live="polite">{matching.length} {matching.length === 1 ? 'person' : 'people'}</p>
         <ul className="s03-staff-list">
@@ -208,8 +239,8 @@ export default function Directory({
                 Review returning employee or replacement
               </button>
             )}
-            {!member.superseded && roles.includes(member.role) &&
-              (editing === member.staffId ? (
+            {canEdit &&
+              (editingCurrent ? (
                 <form
                   aria-labelledby={`edit-label-${member.staffId}`}
                   key={member.version}
@@ -258,27 +289,27 @@ export default function Directory({
                   type="button"
                   disabled={busy}
                   aria-label={`Edit access for ${member.displayLabel}`}
-                  onClick={() => setEditing(member.staffId)}
+                  onClick={() => setEditing({ staffId: member.staffId, version: member.version })}
                 >
                   Edit access
                 </button>
               ))}
-        </div> : <p>Select a member to view their access.</p>}
+        </div> : <p>Select a person from the results to view their access.</p>}
       </section>
     </div>
-    {modal && <StaffDrawer title={confirmation ? 'Confirm access change' : inviting ? 'Invite staff' : 'Review invitation'}
+    {modal && <StaffDrawer title={currentConfirmation ? 'Confirm access change' : inviting ? 'Invite staff' : 'Review invitation'}
       busy={busy} onDismiss={closeDrawer}>
       {message && <p role="status">{message}</p>}
-      {confirmation ? <>
-        <p>{confirmation.member.pendingReplacement ? 'Cancel the replacement invitation for ' : 'Deactivate venue access for '}
-          <strong>{confirmation.member.displayLabel}</strong>?</p>
+      {currentConfirmation ? <>
+        <p>{currentConfirmation.member.pendingReplacement ? 'Cancel the replacement invitation for ' : 'Deactivate venue access for '}
+          <strong>{currentConfirmation.member.displayLabel}</strong>?</p>
         <p>Their historical actions stay in the venue’s records.</p>
         <div className="s03-toolbar">
           <button className="s03-secondary" data-drawer-focus type="button" disabled={busy}
             onClick={() => setConfirmation(undefined)}>Cancel</button>
           <button type="button" disabled={busy} onClick={() => {
-            void submit(confirmation.fields, confirmation.member, false, confirmation.review, true);
-          }}>{confirmation.member.pendingReplacement ? 'Confirm cancellation' : 'Deactivate access'}</button>
+            void submit(currentConfirmation.fields, currentConfirmation.member, false, currentConfirmation.review, true);
+          }}>{currentConfirmation.member.pendingReplacement ? 'Confirm cancellation' : 'Deactivate access'}</button>
         </div>
       </> : <>
       {inviting && (
@@ -300,36 +331,36 @@ export default function Directory({
           </button>
         </form>
       )}
-      {choice && (
+      {currentChoice && (
         <fieldset disabled={busy}>
-          <legend>Access for {choice.email}</legend>
-          {choice.candidates.map((member) => (
+          <legend>Access for {currentChoice.email}</legend>
+          {currentChoice.candidates.map((member) => (
             <button
               type="button"
               key={member.staffId}
               onClick={() => {
                 const fields = new FormData();
                 fields.set('enabled', 'on');
-                fields.set('role', choice.role);
-                void submit(fields, member, false, choice.review);
+                fields.set('role', currentChoice.role);
+                void submit(fields, member, false, currentChoice.review);
               }}
             >
-              Reactivate {member.displayLabel} as {choice.role}
+              Reactivate {member.displayLabel} as {currentChoice.role}
             </button>
           ))}
-          {!choice.candidates.length && (
+          {!currentChoice.candidates.length && (
             <p>A higher-level venue administrator must approve reactivation.</p>
           )}
           <button
             type="button"
             onClick={() => {
               const fields = new FormData();
-              fields.set('email', choice.email);
-              fields.set('role', choice.role);
-              void submit(fields, undefined, true, choice.review);
+              fields.set('email', currentChoice.email);
+              fields.set('role', currentChoice.role);
+              void submit(fields, undefined, true, currentChoice.review);
             }}
           >
-            Invite a replacement as {choice.role}
+            Invite a replacement as {currentChoice.role}
           </button>
           <button type="button" onClick={() => setChoice(null)}>
             Cancel

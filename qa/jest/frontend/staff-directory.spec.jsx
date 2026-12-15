@@ -57,3 +57,73 @@ test('invite drawer focuses email, offers only assignable roles, and returns foc
   expect(trigger).toHaveFocus();
   expect(invite).not.toHaveBeenCalled();
 });
+
+const cook = { staffId: 'cook', displayLabel: 'Line Cook', role: 'cook', status: 'Active', version: 4 };
+const directory = () => <Directory venue="bistro" roles={['cook', 'runner']} />;
+
+test.each(['runner', 'no-one-matches'])('filtering an edited cook by "%s" closes their form and never restores it implicitly', query => {
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [cook, ...members], refetch: jest.fn() });
+  render(directory());
+  fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Line Cook' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Enable venue access' }));
+  const search = screen.getByRole('searchbox', { name: 'Search staff' });
+  fireEvent.change(search, { target: { value: query } });
+  expect(screen.queryByRole('heading', { name: 'Line Cook' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Staff details' })).toBeVisible();
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.queryByRole('heading', { name: 'Line Cook' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Line Cook' }));
+  expect(screen.getByRole('checkbox', { name: 'Enable venue access' })).toBeChecked();
+  expect(change).not.toHaveBeenCalled();
+});
+
+test('an edit remains open when the selected person still matches a narrower search', () => {
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [cook, ...members], refetch: jest.fn() });
+  render(directory());
+  fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Line Cook' }));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search staff' }), { target: { value: 'LINE' } });
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeVisible();
+});
+
+test.each([
+  ['revision changes', { ...cook, version: 5 }],
+  ['employee disappears', null],
+  ['role can no longer be managed', { ...cook, role: 'manager', version: 4 }],
+])('a directory refresh cancels stale deactivation when the %s', (_label, updated) => {
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [cook, ...members], refetch: jest.fn() });
+  const view = render(directory());
+  fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Line Cook' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Enable venue access' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(screen.getByRole('dialog', { name: 'Confirm access change' })).toBeVisible();
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: updated ? [updated, ...members] : members, refetch: jest.fn() });
+  view.rerender(directory());
+  expect(screen.queryByRole('dialog', { name: 'Confirm access change' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+  expect(change).not.toHaveBeenCalled();
+});
+
+test('an open replacement review is dismissed if its source invitation revision changes', async () => {
+  const pending = { ...cook, reviewEmail: 'fixture@example.test', pendingReplacement: true };
+  const review = jest.fn().mockReturnValue({ unwrap: async () => ({
+    email: pending.reviewEmail, role: 'cook', review: { id: 'review', version: 4 }, returningMembers: [],
+  }) });
+  staffApi.useLazyInvitationReviewQuery.mockReturnValue([review, {}]);
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [pending], refetch: jest.fn() });
+  const view = render(directory());
+  fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review returning employee or replacement' }));
+  expect(await screen.findByRole('dialog', { name: 'Review invitation' })).toBeVisible();
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [{ ...pending, version: 5 }], refetch: jest.fn() });
+  view.rerender(directory());
+  expect(screen.queryByRole('dialog', { name: 'Review invitation' })).not.toBeInTheDocument();
+  expect(screen.getByText(/Staff access changed/)).toBeVisible();
+  expect(change).not.toHaveBeenCalled();
+  expect(invite).not.toHaveBeenCalled();
+});
