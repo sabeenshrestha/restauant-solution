@@ -62,6 +62,14 @@ S19 adds a Cook station rail with controls to switch between active and complete
 
 The kitchen, runner and management workspaces now show the station board, deliveries and live queue respectively. Service tests used seeded paid tickets. Payment dispatch and offline action replay remain open.
 
+## Workspace and guest layout follow-up
+
+- UI-03–UI-06: Stitch S03/S04/S07/S08 compact variants guide the 80px tablet icon rail, with readable navigation labels on desktop and phones. The signed-in sidebar workspace header stays visible. Tablet and desktop navigation scroll independently of long content. Venue identity is part of the rail rather than an extra card.
+- UI-07 and UI-09: settings, menu and profile have one primary submit action in the shared header. Standalone forms and sign-out retain their fallbacks if the shared header is unavailable.
+- UI-08 already shipped in [#75](https://github.com/sabeenshrestha/restauant-solution/pull/75) at `e588a5e`; no replacement implementation.
+- UI-10: S09’s public menu uses venue and table in the guest header and a compact Menu / Order / Status navigation. No receipt, staff alert, or payment action was added.
+- UI-11: Browse published menu retains management or Runner navigation based on the existing server-verified venue role. Cook access stays unchanged, and browsing remains read-only.
+
 ## Test evidence
 
 - [Frontend suites](../qa/jest/frontend/) cover screen behaviour, role-specific controls, loading and error states. The [directory regression tests](../qa/jest/frontend/staff-directory.spec.jsx) verify that filtering an edited Cook down to a Runner or zero matches closes the form and clearing the filter does not restore it.

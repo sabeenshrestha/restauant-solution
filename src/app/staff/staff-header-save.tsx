@@ -12,4 +12,5 @@ export function useStaffHeaderSave(formId: string, label: string, disabled: bool
     register({ formId, label, disabled });
     return () => register(undefined);
   }, [formId, label, disabled, enabled, register]);
+  return Boolean(enabled && register);
 }

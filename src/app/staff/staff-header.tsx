@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { StaffSaveContext, type HeaderSave } from './staff-header-save';
 import { type NavigationGuard, StaffNavigationGuardContext } from './staff-navigation-guard';
 type HeaderMenu = 'notifications' | 'help' | 'profile';
@@ -18,15 +18,37 @@ function Icon({ name }: { name: keyof typeof icons }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
 }
 
+const HeaderSignOutContext = createContext(false);
+
+export function StaffSignOutFallback({ action }: { action: () => Promise<void> }) {
+  const headerCanSignOut = useContext(HeaderSignOutContext);
+  if (headerCanSignOut) return null;
+  return <form action={action}><button type="submit">Sign out</button></form>;
+}
+
 export function StaffHeader({ profile, venues, children, signOutAction }: { profile: { name: string; hasPhoto: boolean; version: number };
   venues: Venue[]; children: ReactNode; signOutAction?: () => Promise<void> }) {
   const [save, registerSave] = useState<HeaderSave>();
   const guard = useRef<NavigationGuard | undefined>(undefined);
   const registerGuard = useCallback((value?: NavigationGuard) => { guard.current = value; }, []);
+  const header = useRef<HTMLElement>(null);
   const tools = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const [menu, setMenu] = useState<HeaderMenu>();
   const path = usePathname();
+  useEffect(() => {
+    const element = header.current;
+    if (!element) return;
+    const root = document.documentElement;
+    const update = () => root.style.setProperty('--rs-staff-header-height', `${element.offsetHeight}px`);
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(element, { box: 'border-box' });
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--rs-staff-header-height');
+    };
+  }, []);
   useEffect(() => { if (path) setMenu(undefined); }, [path]);
   useEffect(() => {
     if (!menu) return;
@@ -60,7 +82,7 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
   const initials = profile.name.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]?.toLocaleUpperCase()).join('') || 'RS';
   return <StaffNavigationGuardContext.Provider value={registerGuard}>
     <StaffSaveContext.Provider value={registerSave}>
-    <header className="rs-staff-header">
+    <header className="rs-staff-header" ref={header}>
       <Link className="rs-staff-home" onNavigate={navigate} href="/staff/venues"><span><Icon name="utensils" /></span>Restaurant Solution</Link>
       <div className="rs-staff-tools" ref={tools}>
         <button {...toggle('notifications')} className="rs-staff-tool" aria-label="Notifications"><Icon name="bell" /></button>
@@ -87,7 +109,7 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
         </div>
       </div>
     </header>
-    {children}
+    <HeaderSignOutContext.Provider value={Boolean(signOutAction)}>{children}</HeaderSignOutContext.Provider>
     </StaffSaveContext.Provider>
   </StaffNavigationGuardContext.Provider>;
 }

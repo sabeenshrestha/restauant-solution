@@ -32,5 +32,5 @@ export function VenueIcon({ name }: { name: VenueIconName }) {
 }
 
 export function VenueLabel({ icon, children }: { icon: VenueIconName; children: ReactNode }) {
-  return <span className="venue-label"><VenueIcon name={icon} /><span>{children}</span></span>;
+  return <span className="venue-label" title={typeof children === 'string' ? children : undefined}><VenueIcon name={icon} /><span>{children}</span></span>;
 }

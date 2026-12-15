@@ -125,8 +125,10 @@ body:has(.staff-shell) {
   padding: .8rem;
 }
 .s08-sidebar { background: var(--rs-muted); }
-.s08-role { display: grid; gap: .15rem; padding: .65rem; border: 1px solid var(--rs-line); background: var(--rs-surface); border-radius: .5rem; overflow-wrap: anywhere; }
-.s08-role span, .s08-count, .s08-item-category { color: var(--rs-subtle, #50605b); font-size: .875rem; }
+.s08-role { display: flex; align-items: center; gap: .65rem; padding: .3rem .4rem; overflow-wrap: anywhere; }
+.s08-role-badge { display: grid; place-items: center; flex: 0 0 2.35rem; min-height: 2.35rem; border-radius: .5rem; background: var(--rs-teal-soft); color: var(--rs-teal-dark); font-weight: 750; }
+.s08-role-text { display: grid; gap: .1rem; min-width: 0; }
+.s08-role-text > span, .s08-count, .s08-item-category { color: var(--rs-subtle, #50605b); font-size: .875rem; }
 .s08-sidebar nav { display: flex; flex-wrap: wrap; gap: .25rem; margin-block-start: .6rem; }
 .staff-card nav button.queue-nav-action {
   background: transparent;
@@ -243,7 +245,7 @@ body:has(.staff-shell) {
     z-index: 5;
     inset: auto 0 0;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: stretch;
     background: var(--rs-surface);
     border-block-start: 1px solid var(--rs-line);
@@ -259,15 +261,40 @@ body:has(.staff-shell) {
   }
   .rs-runner-nav .venue-label { flex-direction: column; gap: .15rem; }
   .rs-workspace-bottom [id] { scroll-margin-block: .75rem 5rem; }
-  .staff-card .rs-runner-nav a:hover { background: var(--rs-teal-soft); }
+  .staff-card .rs-runner-nav a:is(:hover, [aria-current="page"]) { background: var(--rs-teal-soft); }
 }
 @media screen and (min-width: 48rem) {
   .staff-card > .rs-workspace-sidebar { grid-template-columns: 16rem minmax(0, 1fr); }
   .rs-workspace-sidebar > .s08-sidebar {
+    position: sticky;
+    top: var(--rs-staff-header-height, 0px);
+    align-self: start;
+    z-index: 8;
+    block-size: calc(100dvh - var(--rs-staff-header-height, 0px));
+    overflow-y: auto;
+    scrollbar-width: thin;
     border-block-end: 0;
     border-inline-end: 1px solid var(--rs-line);
   }
   .s08-sidebar nav { display: grid; }
+}
+@media screen and (48rem <= width < 68rem) {
+  .staff-card > .rs-workspace-sidebar { grid-template-columns: 5rem minmax(0, 1fr); }
+  .rs-workspace-sidebar > .s08-sidebar { padding-inline: .5rem; }
+  .staff-card .rs-workspace-sidebar .s08-sidebar nav > * { justify-content: center; padding-inline: .4rem; }
+  .rs-workspace-sidebar .s08-role { justify-content: center; }
+  .rs-workspace-sidebar .s08-role-text,
+  .rs-workspace-sidebar .s08-sidebar nav .venue-label > span {
+    /* Keep the name available to assistive technology in the icon rail. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .rs-workspace-sidebar .s08-sidebar nav .venue-icon { width: 1.35rem; height: 1.35rem; }
 }
 @media screen and (min-width: 48rem) and (max-width: 67.99rem) {
   .staff-card .s08-layout :is(.s08-panes, .s03-panes) { grid-template-columns: minmax(0, 1fr); }
@@ -275,7 +302,6 @@ body:has(.staff-shell) {
 @media screen and (max-width: 47.99rem) {
   .staff-card .s08-sidebar nav { flex-wrap: nowrap; overflow-x: auto; padding: .3rem; }
   .staff-card .s08-sidebar nav > * { flex: none; white-space: nowrap; }
-  .s08-role { display: flex; justify-content: space-between; flex-wrap: wrap; }
 }
 @media print {
   .staff-card:has(.rs-qr-card) .s08-layout { display: block; }

@@ -24,17 +24,18 @@ afterEach(() => jest.restoreAllMocks());
 
 test('switches between menu and order, edits quantities and calculates AUD totals', () => {
   viewCart();
-  expect(screen.getByRole('heading', { name: 'Ama Dablam' })).toBeVisible();
+  expect(screen.getByRole('heading', { level: 1, name: /QA Bistro.*Ama Dablam/ })).toBeVisible();
+  expect(screen.queryByText('Restaurant Solution')).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Order 0' })).toHaveAttribute('href', '#order');
   show('#order');
-  expect(document.getElementById('order')).toContainElement(screen.getByRole('heading', { name: 'QA Bistro' }));
+  expect(document.getElementById('order')).toContainElement(screen.getByRole('heading', { name: /QA Bistro.*Ama Dablam/ }));
   expect(cart().getByText('Your cart is empty')).toBeVisible();
   expect(cart().getByRole('link', { name: 'Return to menu' })).toHaveAttribute('href', '#menu');
   show('#menu');
   add();
   show('#order');
-  expect(screen.getByRole('heading', { name: 'QA Bistro' })).toBeVisible();
-  expect(screen.getByText('Upstairs · Ama Dablam')).toBeVisible();
+  expect(screen.getByRole('heading', { name: /QA Bistro.*Ama Dablam/ })).toBeVisible();
+  expect(within(screen.getByRole('banner')).getByText('Upstairs')).toBeVisible();
   fireEvent.click(cart().getByRole('button', { name: 'Increase Vegetable Momo quantity' }));
   expect(cart().getByText('Qty 2')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Order 2' })).toHaveAttribute('aria-current', 'page');

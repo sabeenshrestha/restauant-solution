@@ -27,6 +27,14 @@ const settingsSections = ['#service-hours', '#floors-tables', '#stations', '#fee
 const readHash = () => window.location.hash;
 const serverHash = () => '';
 
+export function VenueRailIdentity({ venueName, roleLabel }: { venueName: string; roleLabel: string }) {
+  const initials = venueName.trim().split(/\s+/u).slice(0, 2).map(word => [...word][0]?.toLocaleUpperCase()).join('') || 'V';
+  return <div className="s08-role" title={`${venueName} · ${roleLabel}`}>
+    <span className="s08-role-badge" aria-hidden="true">{initials}</span>
+    <div className="s08-role-text"><strong>{venueName}</strong><span>{roleLabel}</span></div>
+  </div>;
+}
+
 export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, current, beforeNavigate }: NavigationProps) {
   const base = `/staff/venues/${encodeURIComponent(venue)}/management`;
   const admin = roleLabel === 'Super Admin';
@@ -44,6 +52,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Table assignments', 'table-assignments', 'assignments'],
     ['Ordering controls', 'ordering', 'ordering'],
     ['Publish menu', 'menu', 'menu'],
+    ['Browse published menu', 'browse', 'choices'],
     ...(admin ? [['QR card library', 'qr-library', 'cardLibrary'] as const] : []),
     ...(admin ? [['Table ordering QR codes', 'table-qr', 'qr'] as const] : []),
     ...(admin && feedbackQr ? [['Feedback QR code', 'feedback-qr', 'feedbackQr'] as const] : []),
@@ -51,7 +60,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Audit history', 'audit', 'audit'],
   ];
   return <aside className="s08-sidebar">
-    <div className="s08-role"><strong>{venueName}</strong><span>{roleLabel}</span></div>
+    <VenueRailIdentity venueName={venueName} roleLabel={roleLabel} />
     <nav aria-label="Venue navigation">
       {links.map(([label, path, icon]) => {
         if (current === 'settings' && (path === 'settings' || path.startsWith('settings#'))) {
@@ -64,7 +73,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
         }
         return current === path
           ? <span key={path} className={path ? 's08-current' : 's08-current rs-workspace-more'} aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
-          : <Link key={path} href={path ? `${base}/${path}` : base} className={path ? undefined : 'rs-workspace-more'} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>;
+          : <Link key={path} href={path === 'browse' ? `/staff/venues/${encodeURIComponent(venue)}/menu` : path ? `${base}/${path}` : base} className={path ? undefined : 'rs-workspace-more'} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>;
       })}
       <Link href="/staff/venues" prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon="access">Venue access</VenueLabel></Link>
     </nav>

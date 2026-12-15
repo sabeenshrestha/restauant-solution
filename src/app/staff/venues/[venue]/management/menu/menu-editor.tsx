@@ -293,7 +293,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
     }
   }
 
-  useStaffHeaderSave('menu-header-form', publishing.isLoading ? 'Publishing…' : 'Publish menu', busy || !dirty || conflict);
+  const saveInHeader = useStaffHeaderSave('menu-header-form', publishing.isLoading ? 'Publishing…' : 'Publish menu', busy || !dirty || conflict);
   const item = activeItem;
   return <StaffWorkspaceFrame navigation={<VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
       current="menu" beforeNavigate={beforeNavigate} />}>
@@ -314,7 +314,7 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
             setAsOf(new Date());
             setReview('preview');
           }}>Guest preview</button>
-          <button type="submit" disabled={busy || !dirty || conflict}>{publishing.isLoading ? 'Publishing…' : 'Publish menu'}</button>
+          {!saveInHeader && <button type="submit" disabled={busy || !dirty || conflict}>{publishing.isLoading ? 'Publishing…' : 'Publish menu'}</button>}
         </div>
       </header>
       {feedback && <p className="s08-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}

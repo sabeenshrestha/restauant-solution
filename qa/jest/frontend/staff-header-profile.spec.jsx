@@ -1,6 +1,6 @@
 import { afterEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { StaffHeader } from '../../../src/app/staff/staff-header';
+import { StaffHeader, StaffSignOutFallback } from '../../../src/app/staff/staff-header';
 import { useMenuNavigationGuard } from '../../../src/app/staff/staff-navigation-guard';
 import { useStaffHeaderSave } from '../../../src/app/staff/staff-header-save';
 import { ProfileForm } from '../../../src/app/staff/profile/profile-form';
@@ -60,6 +60,7 @@ test('profile name update carries the current profile scope and version without 
   globalThis.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({name:'New Name',hasPhoto:false,version:1})});
   render(<StaffHeader profile={profile} venues={[]}><ProfileForm initial={profile} scope="qa-scope" /></StaffHeader>);
   expect(screen.getByRole('button',{name:'Save changes'})).toBeDisabled();
+  expect(screen.queryByRole('button',{name:'Save profile'})).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox',{name:'Display name'}),{target:{value:'New Name'}});
   fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
   expect(await screen.findByRole('status')).toHaveTextContent('Profile saved.');
@@ -88,4 +89,16 @@ test('sign out uses the same draft guard and keeps the profile menu open if canc
   } finally {
     confirm.mockRestore();
   }
+});
+
+test('workspace sign out remains available as a fallback but is not duplicated under the shared header', () => {
+  const action = jest.fn();
+  const { rerender } = render(<StaffSignOutFallback action={action} />);
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  rerender(<StaffHeader profile={profile} venues={[]} signOutAction={action}>
+    <StaffSignOutFallback action={action} />
+  </StaffHeader>);
+  expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Profile menu' }));
+  expect(screen.getAllByRole('button', { name: 'Sign out' })).toHaveLength(1);
 });
