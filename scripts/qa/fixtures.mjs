@@ -76,5 +76,18 @@ export async function seedPreview({ client, ObjectId, database, mongoPort, repli
         priceCents: 1800, dietary: ['Vegetarian'], allergens: ['Wheat'] }],
     }, 0);
   }
+  const serviceQueue = await optionalModule(app, 'src/server/service-queue.mjs');
+  if (serviceQueue?.readServiceQueue) {
+    const paidAt = new Date(Date.now() - 150000);
+    const { insertedId: orderId } = await db.collection('orders').insertOne({
+      venueId: venue, publicId: 'synthetic-order-12', reference: 'QA-ORDER-12', tableId: feedbackTable,
+      paymentState: 'paid', paidAt, lines: [{ id: 'qa-line', name: 'Vegetable momo', note: 'Synthetic: go easy on chilli',
+        components: [{ id: 'momo', name: 'Vegetable momo' }] }],
+    });
+    await db.collection('tickets').insertOne({
+      venueId: venue, orderId, stationId: 'kitchen', lineId: 'qa-line', componentId: 'momo',
+      version: 0, purchasedQty: 3, stages: { sent: 3 },
+    });
+  }
   return { roles, links, menuSeeded: Boolean(menu?.publishMenu) };
 }

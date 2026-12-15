@@ -1,0 +1,187 @@
+'use client';
+
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { staffApi } from '../../../../state/staff-api';
+import '../../service-board.css';
+import type { ServiceAction, ServiceRow, ServiceStage } from '../../../../state/service-queue-types';
+
+const interval = 10_000;
+const staleAfter = 30_000;
+const names: Record<ServiceStage, string> = {
+  awaitingDispatch: 'Yet to be sent', sent: 'Sent to kitchen', preparing: 'In preparation',
+  ready: 'Ready at pass', served: 'Served', cancelled: 'Cancelled',
+};
+const activeStages = ['awaitingDispatch', 'sent', 'preparing', 'ready'] as const;
+const count = (row: ServiceRow) => activeStages.reduce((total, stage) => total + row.quantities[stage], 0);
+type Mode = 'kitchen' | 'runner' | 'management';
+
+function subscribe(fn: () => void) {
+  window.addEventListener('online', fn);
+  window.addEventListener('offline', fn);
+  return () => { window.removeEventListener('online', fn); window.removeEventListener('offline', fn); };
+}
+function errorMessage(value: unknown) {
+  if (value && typeof value === 'object' && 'data' in value &&
+      value.data && typeof value.data === 'object' && 'message' in value.data && typeof value.data.message === 'string') {
+    return value.data.message;
+  }
+  return 'Can’t confirm the change. Refresh the queue before retrying.';
+}
+
+export function useLiveServiceQueue(venue: string) {
+  const online = useSyncExternalStore(subscribe, () => navigator.onLine, () => true);
+  const query = staffApi.useServiceQueueQuery(venue, { pollingInterval: online ? interval : 0, skipPollingIfUnfocused: true });
+  const [now, setNow] = useState(() => Date.now());
+  const { refetch } = query;
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 5000);
+    const onVisible = () => { if (navigator.onLine && document.visibilityState === 'visible') void refetch(); };
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refetch]);
+  const blocked = query.error && 'status' in query.error && [401, 403, 409].includes(Number(query.error.status));
+  const snapshot = blocked ? undefined : query.currentData;
+  const stale = !online || query.isError || !snapshot || now - Date.parse(snapshot.asOf) > staleAfter;
+  return { query, snapshot, stale, online, now };
+}
+
+function TicketActions({ venue, row, mode, stale }: { venue: string; row: ServiceRow; mode: Mode; stale: boolean }) {
+  const [save, request] = staffApi.useSubmitServiceActionMutation();
+  const [quantity, select] = useState(1);
+  const [problem, setProblem] = useState<string>();
+  const [savedVersion, setSavedVersion] = useState<number>();
+  const busy = useRef(false);
+  const retry = useRef<{ intent: string; key: string } | undefined>(undefined);
+  const waiting = stale || request.isLoading || (savedVersion !== undefined && row.version < savedVersion);
+  const ready = row.quantities.ready;
+  async function submit(kind: ServiceAction['kind'], size: number) {
+    if (waiting || busy.current || (kind === 'serve' && (!row.destination || row.assignment === 'assigned'))) return;
+    const target = kind === 'serve' && row.destination
+      ? { kind, tableId: row.destination.id, assignmentVersion: row.destination.assignmentVersion } as const
+      : kind !== 'serve' ? { kind } : null;
+    if (!target) return;
+    busy.current = true;
+    setProblem(undefined);
+    try {
+      const intent = JSON.stringify([target, row.version, size]);
+      if (intent !== retry.current?.intent) retry.current = { intent, key: crypto.randomUUID() };
+      const body: ServiceAction = { ...target, ticketId: row.ticketId, expectedVersion: row.version,
+        quantity: size, actionId: retry.current.key };
+      const reply = await save({ venue, body }).unwrap();
+      setSavedVersion(reply.version);
+      retry.current = undefined;
+    } catch (error) {
+      setProblem(errorMessage(error));
+    } finally { busy.current = false; }
+  }
+  if (mode === 'management') return null;
+  if (mode === 'runner' && row.assignment === 'assigned')
+    return <p className="service-badge">Assigned to another runner</p>;
+  if (!row.destination && mode === 'runner') return <p className="service-badge">Destination unavailable. Ask a manager.</p>;
+  if (mode === 'kitchen' && !row.stationAvailable) return <p className="service-badge">Station unavailable. Ask a manager.</p>;
+  const q = Math.min(Math.max(1, quantity), ready);
+  return <div className="service-actions">
+    {mode === 'kitchen' ? <>
+      {!row.acknowledged && row.quantities.sent > 0 && <button type="button" disabled={waiting} onClick={() => void submit('acknowledge', 0)}>Acknowledge</button>}
+      {row.acknowledged && row.quantities.sent > 0 && <button type="button" disabled={waiting} onClick={() => void submit('start', 1)}>Start 1</button>}
+      {row.acknowledged && row.quantities.sent > 1 && <button type="button" disabled={waiting} onClick={() => void submit('start', row.quantities.sent)}>Start all ({row.quantities.sent})</button>}
+      {row.quantities.preparing > 0 && <button type="button" disabled={waiting} onClick={() => void submit('ready', 1)}>Mark 1 ready</button>}
+      {row.quantities.preparing > 1 && <button type="button" disabled={waiting} onClick={() => void submit('ready', row.quantities.preparing)}>Mark all ready ({row.quantities.preparing})</button>}
+    </> : ready > 0 && <>
+      <label>Deliver quantity for {row.name}<input type="number" min={1} max={ready} value={q} disabled={waiting}
+        onChange={event => select(Math.floor(Number(event.target.value)) || 1)} /></label>
+      <button type="button" disabled={waiting} onClick={() => void submit('serve', q)}>Confirm served ({q})</button>
+    </>}
+    {problem && <p role="alert">{problem}</p>}
+  </div>;
+}
+
+function orderGroups(rows: ServiceRow[]) {
+  const groups = new Map<string, ServiceRow[]>();
+  for (const row of rows) {
+    const items = groups.get(row.orderId) ?? [];
+    items.push(row);
+    groups.set(row.orderId, items);
+  }
+  return [...groups.values()];
+}
+
+export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
+  const { query, snapshot, stale, online, now } = useLiveServiceQueue(venue);
+  const [station, setStation] = useState('');
+  const [floor, setFloor] = useState('');
+  const [completed, setCompleted] = useState(false);
+  const [filter, setFilter] = useState<ServiceStage | 'all'>('all');
+  const title = mode === 'kitchen' ? 'Station board' : mode === 'runner' ? 'Runner deliveries' : 'Live kitchen queue';
+  const rows = snapshot?.rows ?? [];
+  const floors = [...new Set(rows.flatMap(row => row.destination ? [row.destination.floor] : []))].sort();
+  const filtered = rows.filter(row => mode === 'kitchen'
+    ? (!station || station === row.stationId) && (completed ? row.quantities.ready + row.quantities.cancelled > 0 : row.quantities.sent + row.quantities.preparing > 0)
+    : mode === 'runner' ? (!floor || row.destination?.floor === floor) : filter === 'all' || row.quantities[filter] > 0);
+  const groups = orderGroups(filtered);
+  const waiting = rows.filter(row => row.overdue);
+  return <section className="service-board" aria-label={title}>
+    <div className="service-board-heading">
+      <div><p className="rs-eyebrow">Paid items only</p><h2>{title}</h2></div>
+      <button type="button" disabled={!online || query.isFetching} onClick={() => void query.refetch()}>Refresh queue</button>
+    </div>
+    {snapshot && <p role="status">{stale ? 'Last known view · actions unavailable' : 'Connected'} · Last update {new Date(snapshot.asOf).toLocaleTimeString('en-AU')}</p>}
+    {query.isLoading && <p role="status">Loading paid work…</p>}
+    {!online && <p className="service-warning">Offline. The last loaded view is read-only; actions aren’t queued on this device.</p>}
+    {query.isError && <p className="service-warning" role="alert">{snapshot ? 'The queue couldn’t refresh. Check the connection before acting.' : 'The service queue is unavailable.'}</p>}
+    {snapshot?.truncated && <p className="service-warning">Only the first 240 components are shown. Totals below reflect the displayed records.</p>}
+    {snapshot && <>
+      {mode === 'kitchen' && <div className="service-controls">
+        <label>Preparation station<select value={station} onChange={event => setStation(event.target.value)}>
+          <option value="">All stations</option>{snapshot.stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select></label>
+        <button type="button" aria-pressed={completed} onClick={() => setCompleted(!completed)}>{completed ? 'Showing ready and cancelled' : 'Show ready and cancelled'}</button>
+      </div>}
+      {mode === 'runner' && <div className="service-controls"><label>Filter by floor<select value={floor} onChange={event => setFloor(event.target.value)}>
+        <option value="">All floors</option>{floors.map(f => <option key={f}>{f}</option>)}
+      </select></label></div>}
+      {mode === 'management' && <>
+        {!stale && waiting.length > 0 && <div className="service-warning" role="status">
+          <strong>2+ minutes without kitchen acknowledgement</strong>
+          <p>{orderGroups(waiting).map(([row]) => row.reference).join(', ')}. Check with the station.</p>
+        </div>}
+        <fieldset className="service-controls"><legend>Queue stage</legend>
+          {(['all', ...activeStages] as const).map(stage => {
+            const relevant = rows.filter(row => stage === 'all' ? count(row) : row.quantities[stage]);
+            const orderCount = orderGroups(relevant).length;
+            const dishCount = relevant.reduce((n, row) => n + (stage === 'all' ? count(row) : row.quantities[stage]), 0);
+            return <button key={stage} type="button" aria-pressed={stage === filter} onClick={() => setFilter(stage)}>
+              {stage === 'all' ? 'All active' : names[stage]} · {orderCount} {orderCount === 1 ? 'order' : 'orders'} / {dishCount} {dishCount === 1 ? 'dish' : 'dishes'}
+            </button>;
+          })}
+        </fieldset>
+      </>}
+      {groups.length === 0 && <p>No {mode === 'kitchen' && completed ? 'ready or cancelled items' : 'paid work'} in this view.</p>}
+      <div className="service-orders">
+        {groups.map(items => {
+          const first = items[0];
+          return <article className="rs-guest-card service-order" key={first.orderId}>
+            <h3>{first.reference} · {first.destination ? `${first.destination.floor} · ${first.destination.label}` : 'Table unavailable'}</h3>
+            <p className="service-summary">Paid · waiting {Math.max(0, Math.floor(((stale ? Date.parse(snapshot.asOf) : now) - Date.parse(first.paidAt)) / 60000))} min{mode === 'runner' && first.assignment !== 'assigned'
+              ? (first.assignment === 'mine' ? ' · Assigned to you' : ' · Unassigned') : ''}</p>
+            <ul>{items.map(row => <li key={row.ticketId}>
+              <strong>{row.purchasedQty} × {row.name}</strong><span className="service-badge">{row.station}</span>
+              <p className="service-summary">{Object.entries(row.quantities).filter(([, n]) => n > 0)
+                .map(([stage, n]) => `${n} ${names[stage as ServiceStage]}`).join(' · ')}</p>
+              {mode === 'kitchen' && <p className="service-summary">{row.acknowledged ? 'Acknowledged' : 'Not acknowledged'}{row.overdue ? ' · Waiting over 2 minutes' : ''}</p>}
+              {row.modifiers.length > 0 && <p>{row.modifiers.join(' · ')}</p>}{row.note && <p>Dish note: {row.note}</p>}
+              <TicketActions venue={venue} mode={mode} row={row} stale={stale} />
+            </li>)}</ul>
+          </article>;
+        })}
+      </div>
+    </>}
+  </section>;
+}

@@ -66,6 +66,10 @@ A table QR identifies the venue and table. The guest session grants access to th
 
 Use `asOf` and station connectivity to show stale data. Connected foreground screens poll about every 10 seconds to meet the 30-second update target. A paid ticket that lacks acknowledgement after two minutes needs the shift manager’s attention.
 
+The first online S19/S21/S26 implementation uses the existing staff session and venue scope. `GET /venues/{venueId}/service/queue` returns bounded, role-specific rows and an `asOf` timestamp. A paid order must have a persisted `paidAt`; drafts never contribute. Managers see stage counts from the snapshot, cooks see station components, and runners see assignment status without another runner's identity. Stale views are read-only. A limit flag identifies partial snapshots.
+
+`POST /venues/{venueId}/service/actions` currently accepts one online action per request: `actionId` (UUID v4), `ticketId`, `expectedVersion`, `kind` and `quantity`. Cooks may `acknowledge` with quantity zero, `start` after acknowledgement, or mark preparing quantities `ready`. Runners may `serve` a ready quantity by also supplying the displayed `tableId` and `assignmentVersion`. A same-origin request and matching staff scope are required. Replays by the same actor with the exact successful payload return its previous version. A competing edit returns 409; unauthorised writes return 403. Batch submissions, offline replay, payment-triggered dispatch and alerts outside the dashboard are not implemented by this slice.
+
 ## Offline updates and retries
 
 `submitServiceActions` uses individual action IDs for both live and replayed work. Retain the actor, venue, ticket version and dependencies. On reconnect, submit as the original staff member. Inspect every result even when the HTTP request succeeds: an independent delivery may succeed while another conflicts with a cancellation. Route disputes through the manager’s conflict view.
@@ -201,7 +205,7 @@ Staff invitations create an inactive, pending venue entry. Share the staff sign-
 
 GET /venues/{venueId}/tables/assignments returns active tables and their assignment revisions for the current venue. Managers and Super Admins also receive selectable active runners and their membership revisions. Runner responses contain only the table status (mine, assigned or unassigned), not the other runner’s identity.
 
-PUT /venues/{venueId}/tables/{tableId}/assignment takes a same-origin Manager or Super Admin session and a quoted assignment revision in If-Match. Submit runnerId and runnerVersion from the current roster to assign or hand over, or send both as null to clear. Stale table edits and stale runner membership selections return 409. This updates table ownership only; it does not transfer orders or mark dishes served.
+PUT /venues/{venueId}/tables/{tableId}/assignment takes a same-origin Manager or Super Admin session and a quoted assignment revision in If-Match. Submit runnerId and runnerVersion from the current roster to assign or hand over, or send both as null to clear. Stale table edits and stale runner membership selections return 409. This updates table ownership only; it does not transfer orders or mark dishes served. S22 previews outstanding work from the latest paid queue; S21 delivery checks the effective owner again when it commits.
 
 ### Feedback
 

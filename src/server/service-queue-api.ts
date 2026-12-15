@@ -1,0 +1,55 @@
+import { cookies } from 'next/headers';
+import { staffScope } from './staff-scope.mjs';
+import { staffDatabase } from './staff-db.mjs';
+import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
+import { applyServiceAction, readServiceQueue, ServiceQueueError } from './service-queue.mjs';
+
+const headers = { 'Cache-Control': 'private, no-store' };
+
+async function bodyOf(req: Request) {
+  const reader = req.body?.getReader();
+  if (!reader) throw new ServiceQueueError(400, 'Send a JSON service action.');
+  let bytes = 0;
+  let text = '';
+  const decoder = new TextDecoder();
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      bytes += next.value.byteLength;
+      if (bytes > 2048) {
+        await reader.cancel().catch(() => {});
+        throw new ServiceQueueError(413, 'Service action is too large.');
+      }
+      text += decoder.decode(next.value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } catch (error) {
+    if (error instanceof ServiceQueueError) throw error;
+    throw new ServiceQueueError(400, 'Send valid JSON.');
+  } finally { reader.releaseLock(); }
+}
+
+export async function serviceQueueRequest(req: Request, venue: string, write = false) {
+  try {
+    const cookie = (await cookies()).get(sessionCookie)?.value;
+    if (!cookie) throw new ServiceQueueError(401, 'Sign in to continue.');
+    const config = settings();
+    const identity = await readIdentity(config, cookie);
+    if (!identity) throw new ServiceQueueError(401, 'Sign in to continue.');
+    if (req.headers.get('X-Staff-Scope') !== staffScope(identity, venue)) {
+      return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
+        { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
+    }
+    if (!write) return Response.json(await readServiceQueue(await staffDatabase(), identity, venue), { headers });
+    if (req.headers.get('origin') !== config.origin) throw new ServiceQueueError(403, 'A same-origin request is required.');
+    if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
+      throw new ServiceQueueError(400, 'Send a JSON service action.');
+    const body = await bodyOf(req);
+    return Response.json(await applyServiceAction(await staffDatabase(), identity, venue, body), { headers });
+  } catch (error) {
+    const known = error instanceof ServiceQueueError;
+    return Response.json({ message: known ? error.message : 'The service queue is temporarily unavailable.' },
+      { headers, status: known ? error.status : 503 });
+  }
+}
