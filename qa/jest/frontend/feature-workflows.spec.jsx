@@ -101,14 +101,14 @@ describe('Manager publishes a menu', () => {
 test('feedback retry uses the same key until the guest changes the submission', async () => {
   const previous = globalThis.fetch;
   const fetch = jest.fn().mockRejectedValueOnce(Error('network interruption'))
-    .mockResolvedValueOnce({ ok: false, json: async () => ({ message: 'Please try again' }) })
+    .mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({ message: 'Please try again' }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ received: true, reference: 'FB-000000000000000000000001' }) });
   globalThis.fetch = fetch;
   try {
     render(<FeedbackForm token="sample-table-code" />);
     expect(screen.queryByLabelText(/Email for follow-up/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Suggestion' }));
-    const message = screen.getByLabelText('Feedback', { exact: true });
+    const message = screen.getByRole('textbox', { name: /Your feedback/ });
     const send = screen.getByRole('button', { name: 'Send feedback' });
     fireEvent.change(message, { target: { value: 'More vegan options' } });
     fireEvent.click(send);
@@ -117,8 +117,9 @@ test('feedback retry uses the same key until the guest changes the submission', 
     expect(await screen.findByRole('alert')).toHaveTextContent('Please try again');
     fireEvent.change(message, { target: { value: 'More vegan options please' } });
     fireEvent.click(send);
-    expect(await screen.findByRole('status')).toHaveTextContent('Your feedback was received');
-    expect(screen.getByRole('status')).toHaveTextContent('FB-000000000000000000000001');
+    const receipt = await screen.findByRole('region', { name: 'Thank you for your feedback' });
+    expect(receipt).toHaveTextContent('Your feedback was received');
+    expect(receipt).toHaveTextContent('FB-000000000000000000000001');
     const keys = fetch.mock.calls.map(([, request]) => request.headers['Idempotency-Key']);
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[1]);
