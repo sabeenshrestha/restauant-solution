@@ -215,7 +215,7 @@ test('workspaces show only the destinations and management options appropriate t
   readWorkspaceDestinations.mockResolvedValueOnce({ ...destinations, floors:[], role:'runner' });
   v.rerender(await Workspace(ctx({ workspace:'runner' })));
   expect(screen.getByText('Runner assignments')).toBeVisible();
-  expect(screen.getByRole('link',{name:'Browse published menu'})).toBeVisible();
+  expect(screen.getByRole('link',{name:'Browse menu'})).toBeVisible();
   const runner = screen.getByRole('navigation', {name:'Runner navigation'});
   expect(within(runner).getByRole('button', {name:'All queues'})).toHaveAttribute('aria-controls', 'work-queue');
   expect(within(runner).getByRole('link', {name:'Floor'})).toHaveAttribute('href', '#runner-floor-filter');
@@ -228,7 +228,7 @@ test.each([
   [MenuPage, readMenuEditor, MenuError, { ...menu, timeZone:'UTC' }, 'Publish menu'],
   [TableQrPage, listTableQr, TableQrError, [], 'Table ordering QR codes'],
   [FeedbackQrPage, readFeedbackQr, FeedbackError, { name:'Bistro',version:0 }, 'Feedback QR code'],
-  [AssistedMenu, readAssistedMenu, MenuError, { venueName:'Bistro',menu }, 'Bistro'],
+  [AssistedMenu, readAssistedMenu, MenuError, { venueName:'Bistro',role:'manager',menu }, 'Bistro'],
 ])('management and browse pages guard access before rendering %s', async (page, query, ErrorType, data, title) => {
   query.mockRejectedValueOnce(new ErrorType(403));
   await expect(page(ctx())).rejects.toThrow('not-found');
@@ -310,9 +310,9 @@ test('the assignment editor only renders for venue managers with management acce
 
 
 test.each([
-  ['Manager', true, 13],
-  ['Super Admin', false, 16],
-  ['Super Admin', true, 17],
+  ['Manager', true, 14],
+  ['Super Admin', false, 17],
+  ['Super Admin', true, 18],
 ])('venue navigation renders one SVG per label for %s with feedback QR %s', (roleLabel, feedbackQr, count) => {
   render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel={roleLabel} feedbackQr={feedbackQr} current="settings" />);
   const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
@@ -386,4 +386,20 @@ test('settings navigation follows deep links and history across each section', (
   } finally {
     window.history.replaceState(null, '', '/');
   }
+});
+
+test.each(['manager', 'super_admin', 'runner'])('published-menu browse retains the correct %s workspace navigation', async role => {
+  readAssistedMenu.mockResolvedValueOnce({ venueName: 'Bistro', role, menu });
+  render(await AssistedMenu(ctx()));
+  if (role === 'runner') {
+    const nav = within(screen.getByRole('navigation', { name: 'Runner navigation' }));
+    expect(nav.getByRole('link', { name: 'Browse menu' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.getByRole('link', { name: 'All queues' })).toHaveAttribute('href', '/staff/venues/bistro/runner#work-queue');
+    expect(screen.queryByRole('link', { name: 'Publish menu' })).not.toBeInTheDocument();
+  } else {
+    const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
+    expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent('Browse published menu');
+    expect(within(nav).queryByRole('link', { name: 'Add venue' }) !== null).toBe(role === 'super_admin');
+  }
+  expect(screen.queryByRole('button', { name: /Add.*to cart/ })).not.toBeInTheDocument();
 });

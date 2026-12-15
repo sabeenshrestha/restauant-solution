@@ -270,7 +270,7 @@ export async function readGuestMenu(db, token, now = new Date(), includeOrdering
 
 export async function readAssistedMenu(db, identity, venuePublicId, now = new Date()) {
   return runSnapshot(db, async session => {
-    const { venue } = await venueGrant(db, identity, venuePublicId, assistingRoles, session);
-    return { venueName: venue.name, menu: publicView(await readPublished(db, venue, session), timeZoneOf(venue), now) };
+    const { venue, grant } = await venueGrant(db, identity, venuePublicId, assistingRoles, session);
+    return { venueName: venue.name, role: grant.role, menu: publicView(await readPublished(db, venue, session), timeZoneOf(venue), now) };
   });
 }

@@ -251,7 +251,7 @@ body:has(.staff-shell) {
     z-index: 5;
     inset: auto 0 0;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: stretch;
     background: var(--rs-surface);
     border-block-start: 1px solid var(--rs-line);
@@ -267,7 +267,7 @@ body:has(.staff-shell) {
   }
   .rs-runner-nav .venue-label { flex-direction: column; gap: .15rem; }
   .rs-workspace-bottom [id] { scroll-margin-block: .75rem 5rem; }
-  .staff-card .rs-runner-nav a:hover { background: var(--rs-teal-soft); }
+  .staff-card .rs-runner-nav a:is(:hover, [aria-current="page"]) { background: var(--rs-teal-soft); }
 }
 @media screen and (min-width: 48rem) {
   .staff-card > .rs-workspace-sidebar { grid-template-columns: 16rem minmax(0, 1fr); }

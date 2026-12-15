@@ -10,6 +10,7 @@ import { signOut } from '../../../actions';
 import { StaffSignOutFallback } from '../../../staff-header';
 import { QueueViewButton, ServiceFilters } from '../service-filters';
 import { ServiceBoard } from '../service-board';
+import { RunnerNavigation } from '../runner-navigation';
 import { RunnerAssignmentPanel } from '../runner-assignment-panel';
 
 export default async function Workspace({
@@ -40,9 +41,6 @@ export default async function Workspace({
       {(workspace === 'kitchen' || workspace === 'runner' || workspace === 'management') &&
         <div id="work-queue"><ServiceBoard venue={venue} mode={workspace} /></div>}
       {workspace === 'runner' && <div id="runner-tables"><RunnerAssignmentPanel venue={venue} manage={false} /></div>}
-      {workspace !== 'kitchen' && (
-        <Link href={`/staff/venues/${encodeURIComponent(venue)}/menu`}>Browse published menu</Link>
-      )}
       {workspace === 'management' && (
         <section aria-label="Table destinations">
           <h2><VenueLabel icon="tables">Table destinations</VenueLabel></h2>
@@ -66,14 +64,9 @@ export default async function Workspace({
       </nav>
     </aside>
   }>{content}</StaffWorkspaceFrame></ServiceFilters>;
-  if (workspace === 'runner') return <ServiceFilters><StaffWorkspaceFrame mode="bottom" navigation={
-    <nav className="rs-runner-nav" aria-label="Runner navigation">
-      <QueueViewButton view="deliveries"><VenueLabel icon="overview">All queues</VenueLabel></QueueViewButton>
-      <a href="#runner-floor-filter"><VenueLabel icon="choices">Floor</VenueLabel></a>
-      <a href="#runner-tables"><VenueLabel icon="tables">Tables</VenueLabel></a>
-      <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>
-    </nav>
-  }>{content}</StaffWorkspaceFrame></ServiceFilters>;
+  if (workspace === 'runner') return <ServiceFilters>
+    <StaffWorkspaceFrame mode="bottom" navigation={<RunnerNavigation venue={venue} />}>{content}</StaffWorkspaceFrame>
+  </ServiceFilters>;
   return <StaffWorkspaceFrame navigation={
     <VenueNavigation venue={venue} venueName={authorised.name} current="" feedbackQr={feedbackEnabled()}
       roleLabel={authorised.role === 'super_admin' ? 'Super Admin' : 'Manager'} />
