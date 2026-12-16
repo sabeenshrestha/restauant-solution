@@ -47,7 +47,20 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
     }
     if (req.headers.get('origin') !== config.origin) throw new ServiceQueueError(403, 'A same-origin request is required.');
     if (typeof write === 'object') {
-      if (req.body !== null) throw new ServiceQueueError(400, 'Station check-ins do not take a request body.');
+      // Proxies may represent an empty POST as a stream rather than null.
+      const reader = req.body?.getReader();
+      if (reader) {
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value.byteLength) {
+              await reader.cancel().catch(() => {});
+              throw new ServiceQueueError(400, 'Station check-ins do not take a request body.');
+            }
+          }
+        } finally { reader.releaseLock(); }
+      }
       return Response.json(await reportStationHeartbeat(await staffDatabase(), identity, venue, write.stationId), { headers });
     }
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
