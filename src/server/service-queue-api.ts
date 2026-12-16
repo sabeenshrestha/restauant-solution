@@ -8,6 +8,8 @@ import { cancelUnserved, readOrderCancellation } from './order-cancellation.mjs'
 
 import { replayOfflineActions } from './offline-replay.mjs';
 
+import { listSyncConflicts, resolveSyncConflict } from './sync-conflicts.mjs';
+
 const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function bodyOf(req: Request, limit = 2048) {
@@ -34,7 +36,7 @@ export async function bodyOf(req: Request, limit = 2048) {
   } finally { reader.releaseLock(); }
 }
 
-export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } | { transfer: true } | { cancellation: true } | { cancelOrderId: string } | { replay: true } | { orderId: string } = false) {
+export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } | { transfer: true } | { cancellation: true } | { cancelOrderId: string } | { replay: true } | { conflicts: 'read' } | { conflictId: string } | { orderId: string } = false) {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new ServiceQueueError(401, 'Sign in to continue.');
@@ -56,6 +58,12 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
     if (typeof write === 'object' && 'cancellation' in write) {
       const reference = new URL(req.url).searchParams.get('reference');
       return Response.json(await readOrderCancellation(await staffDatabase(), identity, venue, reference), { headers });
+    }
+    if (typeof write === 'object' && 'conflicts' in write && write.conflicts === 'read') {
+      const query = new URL(req.url).searchParams;
+      return Response.json(await listSyncConflicts(await staffDatabase(), identity, venue, {
+        id: query.get('id'), cursor: query.get('cursor'), state: query.get('state') ?? 'open',
+      }), { headers });
     }
     if (!write) {
       const cursor = new URL(req.url).searchParams.get('cursor');
@@ -86,6 +94,12 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
       return Response.json(await replayOfflineActions(await staffDatabase(), identity, venue, batch), { headers });
     }
     const body = await bodyOf(req);
+    if (typeof write === 'object' && 'conflictId' in write) {
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.hasOwn(body, 'id'))
+        throw new ServiceQueueError(400, 'Send a valid conflict resolution.');
+      return Response.json(await resolveSyncConflict(await staffDatabase(), identity, venue,
+        { ...body, id: write.conflictId }), { headers });
+    }
     if (typeof write === 'object' && 'cancelOrderId' in write)
       return Response.json(await cancelUnserved(await staffDatabase(), identity, venue, write.cancelOrderId,
         req.headers.get('Idempotency-Key'), body), { headers });

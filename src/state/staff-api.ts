@@ -1,3 +1,4 @@
+import type { SyncConflict, SyncConflictPage, SyncMode, SyncReason } from './sync-conflict-types';
 import type { OfflineEdit, OfflineResult } from './service-offline-types';
 import type { RefundAction, RefundLedger, RefundState } from './refund-decision-types';
 import type { CancellationInput, CancellationOrder, CancellationResult } from './service-queue-types';
@@ -104,6 +105,15 @@ export const staffApi = createApi({
     lookupOrders: build.query<LookupResults, { venue: string; filters: LookupFilters }>({
       query: ({ venue, filters }) => ({ url: `venues/${encodeURIComponent(venue)}/orders`, params: filters }),
       keepUnusedDataFor: 0,
+    }),
+    syncConflicts: build.query<SyncConflictPage, { venue: string; state: 'open' | 'resolved'; id?: string; cursor?: string }>({
+      query: ({ venue, ...params }) => ({ url: `venues/${encodeURIComponent(venue)}/service/conflicts`, params }),
+      keepUnusedDataFor: 0,
+    }),
+    resolveSyncConflict: build.mutation<SyncConflict, { venue: string; id: string; review: string; mode: SyncMode; reason: SyncReason }>({
+      query: ({ venue, id, ...body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/conflicts/${encodeURIComponent(id)}/resolution`,
+        method: 'POST', body }),
+      invalidatesTags: (_result, _error, { venue }) => [{ type: 'ServiceQueue', id: venue }],
     }),
     refundDecisions: build.query<RefundLedger, { venue: string; state: RefundState; cursor?: string; selected?: string }>({
       query: ({ venue, ...params }) => ({ url: `venues/${encodeURIComponent(venue)}/refund-decisions`, params }),

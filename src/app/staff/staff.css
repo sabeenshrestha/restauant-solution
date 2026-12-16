@@ -204,12 +204,12 @@ body:has(.staff-shell) {
 @media screen {
   /* The rail starts at the viewport edge. Only the navigation items and page
      content have interior padding; neither side has an enclosing card. */
-  .staff-shell:has(> .staff-card > :is(.s08-layout, .s30)) {
+  .staff-shell:has(> .staff-card > :is(.s08-layout, .s30, .s25)) {
     display: block;
     min-height: calc(100svh - 4.5rem);
     padding: 0;
   }
-  .staff-shell .staff-card:has(> :is(.s08-layout, .s30)) {
+  .staff-shell .staff-card:has(> :is(.s08-layout, .s30, .s25)) {
     width: 100%;
     margin: 0;
     padding: 0;

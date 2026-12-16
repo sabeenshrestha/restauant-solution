@@ -122,6 +122,8 @@ S30 opens `GET /venues/{venueId}/service/cancellation?reference=...` for one exa
 
 The **Success** column shows the HTTP status specified by the contract. **Key** marks a required idempotency header. Use the operation ID for an exact YAML lookup.
 
+S25 uses the documented conflict routes above. List open or resolved reports with the optional state, id and cursor. Results include the original action, current venue ticket quantities, safe staff display labels and a review fingerprint. POST the selected review fingerprint, mode (retain or correct), and an allowlisted reason. A same-actor retry of the exact confirmed review is idempotent. Current scope and same origin are required. The only correction records a Manager-confirmed delivery from existing ready units at an unchanged table assignment. Cancelled units, blocked dependencies, payment amounts and refunds cannot be changed by this route. Stale decisions return 409.
+
 ### Guest ordering and receipts
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |
