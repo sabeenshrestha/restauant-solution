@@ -61,6 +61,7 @@ export default async function Workspace({
       <nav aria-label="Station navigation">
         <QueueViewButton view="active"><VenueLabel icon="menu">Station board</VenueLabel></QueueViewButton>
         <QueueViewButton view="completed"><VenueLabel icon="assignments">Completed view</VenueLabel></QueueViewButton>
+        <QueueViewButton view="offline"><VenueLabel icon="audit">Offline Cache</VenueLabel></QueueViewButton>
         <QueueViewButton view="stations"><VenueLabel icon="stations">All stations</VenueLabel></QueueViewButton>
         <a href="#floor-requests"><VenueLabel icon="water">Floor requests</VenueLabel></a>
         <Link href="/staff/venues"><VenueLabel icon="access">Venue access</VenueLabel></Link>

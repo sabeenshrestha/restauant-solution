@@ -6,7 +6,7 @@ import { RunnerHandoverPanel } from '../../../src/app/staff/venues/[venue]/runne
 import { staffApi } from '../../../src/state/staff-api';
 
 jest.mock('../../../src/state/staff-api', () => ({
-  staffApi: { useServiceQueueQuery: jest.fn(), useSubmitServiceActionMutation: jest.fn(), useReportStationHeartbeatMutation: jest.fn(),
+  staffApi: { useReplayOfflineServiceMutation: jest.fn(() => [jest.fn(), {}]), useServiceQueueQuery: jest.fn(), useSubmitServiceActionMutation: jest.fn(), useReportStationHeartbeatMutation: jest.fn(),
     useRunnerAssignmentsQuery: jest.fn(), useAssignRunnerMutation: jest.fn() },
 }));
 const refetch = jest.fn();
