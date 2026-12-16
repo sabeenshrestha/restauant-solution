@@ -109,6 +109,9 @@ The whole-order expediter reads all existing ticket balances for one exact paid 
 
 S29 keeps the first `originalTableId` and a display snapshot on the order and advances its `transferVersion`. One transaction changes the selected order destination, bumps its station ticket versions to reject stale controls (even on a round trip), and records the actor, order reference, and before/after table snapshots in `auditEvents`. The same venue/order write guards serialize service actions with transfer. Payments, purchased lines, stage quantities, other orders and table assignments are not rewritten. Existing orders default to transfer version zero; no migration or new index is required for this slice.
 
+S28 reads the venue order ledger without creating or reconciling payment attempts. Only dates, table labels, exact references, saved status and allowlisted item/amount fields are projected. A paid state requires a recorded paid timestamp; unresolved states stay uncertain. GST and subtotal are shown only if explicitly recorded and they reconcile to the stored AUD total, never calculated from a guessed tax rate. The lookup does not create receipts or display card, guest or provider identifiers.
+
+
 
 **Worked example.** A ticket for three mains is at version 7 with two ready and one preparing. A manager cancels one from preparing. The committed result is version 8 with two ready and one cancelled. A simultaneous request based on version 7 must refresh. The manager dashboard now shows two outstanding dishes, irrespective of refund status.
 

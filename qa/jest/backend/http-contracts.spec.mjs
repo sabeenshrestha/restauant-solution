@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { readOrderLookup, OrderLookupError } from '../../../src/server/order-lookup.mjs';
+import { GET as lookupOrders } from '../../../src/app/api/v1/venues/[venueId]/orders/route';
 import { reportStationHeartbeat, readOrderTransfer, transferOrder } from '../../../src/server/service-queue.mjs';
 import { GET as prepareTransfer } from '../../../src/app/api/v1/venues/[venueId]/service/transfer/route';
 import { PUT as confirmTransfer } from '../../../src/app/api/v1/venues/[venueId]/orders/[orderId]/table/route';
@@ -36,6 +38,11 @@ import { GET as guestTable } from '../../../src/app/api/v1/tables/[tableToken]/r
 import { POST as guestCartReview } from '../../../src/app/api/v1/tables/[tableToken]/cart-review/route';
 import { GET as guestMenu } from '../../../src/app/api/v1/tables/[tableToken]/menu/route';
 
+jest.mock('../../../src/server/order-lookup.mjs', () => ({
+  readOrderLookup: jest.fn(), OrderLookupError: class extends Error {
+    constructor(status, message) { super(message); this.status = status; }
+  },
+}));
 jest.mock('../../../src/server/service-queue.mjs', () => ({ reportStationHeartbeat: jest.fn(), readOrderTransfer: jest.fn(), transferOrder: jest.fn(), ServiceQueueError: class extends Error { constructor(status, message) { super(message); this.status = status; } } }));
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
@@ -425,4 +432,20 @@ test('order transfer uses the exact venue scope and same origin; loading never m
   expect(ok.status).toBe(200);
   expect(ok.headers.get('cache-control')).toBe('private, no-store');
   expect(transferOrder).toHaveBeenCalledWith(db, identity, 'bistro', orderId, input);
+});
+
+test('order lookup requires a current staff scope and returns only a private read response', async () => {
+  cookies.mockResolvedValueOnce({ get: () => undefined });
+  await response(lookupOrders, request(), 401);
+  const stale = await response(lookupOrders, request('GET', { 'X-Staff-Scope': 'old' }), 409);
+  expect(stale.headers.get('X-Staff-Scope-Changed')).toBe('1');
+  expect(readOrderLookup).not.toHaveBeenCalled();
+  readOrderLookup.mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(new OrderLookupError(403, 'Restricted'))
+    .mockRejectedValueOnce(Error('private connector detail'));
+  const found = await response(lookupOrders, request('GET', {}, undefined, '?reference=ORD-1'), 200);
+  expect(await found.json()).toEqual({ rows: [] });
+  expect(readOrderLookup).toHaveBeenCalledWith(db, identity, 'bistro', new URLSearchParams('reference=ORD-1'));
+  await response(lookupOrders, request(), 403);
+  const unavailable = await response(lookupOrders, request(), 503);
+  expect(await unavailable.text()).not.toContain('private connector detail');
 });
