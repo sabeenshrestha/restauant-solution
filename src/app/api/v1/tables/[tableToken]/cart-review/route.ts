@@ -1,3 +1,4 @@
+import { boundedGuestJson } from '../../../../../../server/guest-json';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 import { readGuestMenu } from '../../../../../../server/menu.mjs';
 import { isTableQrToken } from '../../../../../../server/table-qr.mjs';
@@ -5,31 +6,6 @@ import { parseCartReview, reviewGuestCart } from '../../../../../../server/cart-
 
 const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' };
 const reply = (payload: object, status: number) => Response.json(payload, { headers, status });
-
-async function boundedBody(req: Request) {
-  const reader = req.body?.getReader();
-  if (!reader) return { value: null, tooLarge: false };
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = '';
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > 96 * 1024) {
-        await reader.cancel().catch(() => {});
-        return { value: null, tooLarge: true };
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-    return { value: JSON.parse(text + decoder.decode()) as unknown, tooLarge: false };
-  } catch {
-    return { value: null, tooLarge: false };
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 export async function POST(req: Request, { params }: { params: Promise<{ tableToken: string }> }) {
   try {
@@ -43,7 +19,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
       return reply({ kind: 'invalid_request', message: 'Review requires a JSON cart.' }, 400);
     }
-    const body = await boundedBody(req);
+    const body = await boundedGuestJson(req);
     if (body.tooLarge) return reply({ kind: 'invalid_request', message: 'The cart is too large.' }, 413);
     const cart = parseCartReview(body.value);
     if (!cart) return reply({ kind: 'invalid_request', message: 'The cart couldn’t be read. Refresh and try again.' }, 400);

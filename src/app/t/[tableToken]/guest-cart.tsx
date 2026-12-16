@@ -13,7 +13,7 @@ import { type GuestService, type NextService, type PublicMenu, menuDays } from '
 type Table = { venueName: string; floorName: string; tableLabel: string };
 type Ordering = GuestService | 'table_unavailable';
 type Props = { scope: string; menu: PublicMenu; table: Table; ordering: GuestService;
-  nextService?: NextService; helpUrl?: string; reviewUrl?: string; statusUrl?: string };
+  nextService?: NextService; helpUrl?: string; reviewUrl?: string; statusUrl?: string; checkoutUrl?: string };
 const statusInterval = 30_000;
 const hour = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -48,13 +48,14 @@ function monitorView(notify: () => void) {
   return () => window.removeEventListener('hashchange', notify);
 }
 
-function Cart({ menu: initialMenu, table, ordering, nextService, helpUrl, reviewUrl, statusUrl, canSave }: Omit<Props, 'scope'> & { canSave: boolean }) {
+function Cart({ scope, checkoutUrl, menu: initialMenu, table, ordering, nextService, helpUrl, reviewUrl, statusUrl, canSave }: Props & { canSave: boolean }) {
   const [customising, setCustomising] = useState<{ itemId: string; line?: CartLine }>();
   const opener = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(initialMenu);
   const [review, setReview] = useState<{ key: string; response: ReviewResponse }>();
   const [draftNotice, setDraftNotice] = useState<string>();
   const [checking, setChecking] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const activeCheck = useRef<AbortController>(null);
   const [serviceBlock, setServiceBlock] = useState<ServiceBlock>();
   const [serviceInfo, setServiceInfo] = useState<{ ordering: Ordering; nextService?: NextService }>({ ordering, nextService });
@@ -219,6 +220,39 @@ function Cart({ menu: initialMenu, table, ordering, nextService, helpUrl, review
         activeCheck.current = null;
         setChecking(false);
       }
+    }
+  }
+  async function preparePayment() {
+    if (!checkoutUrl || !online || readOnly || preparing || result?.kind !== 'ready') return;
+    setPreparing(true);
+    setDraftNotice(undefined);
+    try {
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(reviewKey));
+      const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+      const storage = `s13:${scope}:${hash}`;
+      const key = await navigator.locks.request(storage, () => {
+        const existing = localStorage.getItem(storage);
+        if (existing && /^[a-f0-9]{64}$/.test(existing)) return existing;
+        const fresh = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem(storage, fresh);
+        return fresh;
+      });
+      const response = await fetch(checkoutUrl, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'prepare', key, cart: request }) });
+      const payload = await response.json();
+      if (response.ok && payload.kind === 'prepared' &&
+        payload.path === `${window.location.pathname}/pay?attempt=${key}`) {
+        window.location.assign(payload.path);
+      } else if (response.status === 409 && ['changed', 'blocked'].includes(payload.kind)) {
+        if (payload.kind === 'blocked') setServiceBlock(payload.reason);
+        setReview({ key: reviewKey, response: payload });
+      } else {
+        setDraftNotice('Couldn’t prepare checkout. Your cart is unchanged. Try again from this device.');
+      }
+    } catch {
+      setDraftNotice('Couldn’t prepare checkout. Your cart is unchanged. Try again from this device.');
+    } finally {
+      setPreparing(false);
     }
   }
   function openChoices(itemId: string, line?: CartLine) {
@@ -404,8 +438,8 @@ function Cart({ menu: initialMenu, table, ordering, nextService, helpUrl, review
         </p>}
         {result?.kind === 'error' && <p className="cart-notice" role="alert">{result.message}</p>}
         {(!online || readOnly || !reviewUrl || result?.kind === 'ready') && <button className="cart-primary cart-checkout" type="button"
-          disabled aria-describedby="cart-checkout-hint">Continue to payment{!online ? ' (Offline)' : ''} · {money.format(cents / 100)}</button>}
-        <p className="cart-secondary cart-checkout-hint" id="cart-checkout-hint">Ordering and payment aren’t available yet.</p>
+          disabled={!checkoutUrl || !online || readOnly || result?.kind !== 'ready' || preparing} onClick={() => void preparePayment()} aria-describedby="cart-checkout-hint">{preparing ? 'Preparing checkout…' : 'Continue to payment'}{!online ? ' (Offline)' : ''} · {money.format(cents / 100)}</button>}
+        <p className="cart-secondary cart-checkout-hint" id="cart-checkout-hint">{checkoutUrl ? 'Stripe test mode only. No real charge or kitchen order.' : 'Ordering and payment aren’t available yet.'}</p>
         <p className="cart-continue"><a href="#menu">{readOnly ? 'Browse menu (read-only)' : 'Add more items'}</a></p>
       </>}
     </section> : service === 'table_unavailable' ? null : <>
@@ -452,6 +486,6 @@ export function GuestCart({ scope, ...props }: Props) {
   }, [scope, store]);
 
   return <Provider store={store}>
-    <Cart {...props} canSave={canSave} />
+    <Cart scope={scope} {...props} canSave={canSave} />
   </Provider>;
 }

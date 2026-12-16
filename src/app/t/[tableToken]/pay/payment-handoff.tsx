@@ -1,0 +1,101 @@
+'use client';
+
+import { useState } from 'react';
+import './payment-handoff.css';
+
+type Summary = {
+  reference: string;
+  table: { venueName: string; floorName: string; tableLabel: string };
+  lines: { id: string; name: string; choices: string[]; quantity: number; unitCents: number }[];
+  totalCents: number;
+  state: string;
+};
+type IconName = 'restaurant' | 'receipt' | 'lock' | 'info';
+const icons: Record<IconName, string> = {
+  restaurant: 'M4 3v7a3 3 0 0 0 6 0V3M7 3v19M16 3v11h4M20 3c-2 0-4 2-4 4v7m4-11v19',
+  receipt: 'M6 3l2 2 2-2 2 2 2-2 2 2 2-2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3h3zm0 13h9v3a2 2 0 0 0 2 2M9 8h6m-6 3h6',
+  lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',
+  info: 'M12 10v7m0-10h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
+};
+function Icon({ name }: { name: IconName }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+    strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
+}
+
+const format = (value: number) => `A$${(value / 100).toFixed(2)}`;
+
+export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled, cartHref }: {
+  summary: Summary; endpoint: string; attempt: string; returned: boolean; cancelled: boolean; cartHref: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [blocked, setBlocked] = useState(false);
+  const checking = returned || summary.state === 'uncertain';
+  const location = `${summary.table.floorName} ${summary.table.tableLabel}`;
+  const count = summary.lines.reduce((total, line) => total + line.quantity, 0);
+  const expired = summary.state === 'expired';
+  async function checkout() {
+    if (busy || checking || blocked || expired) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'open', key: attempt }) });
+      const result = await response.json();
+      if (response.ok && result.kind === 'checkout' && new URL(result.url).origin === 'https://checkout.stripe.com') {
+        window.location.assign(result.url);
+        return;
+      }
+      if (response.status === 409) {
+        setBlocked(true);
+        setNotice('The bill or table availability changed before payment. Return to your cart to check the latest details.');
+      } else {
+        setNotice('Checkout couldn’t be confirmed. Try opening this same link again; don’t start a new order for this bill.');
+      }
+    } catch {
+      setNotice('Couldn’t connect. Keep this link and try again when you’re online.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="s13-page">
+    <header className="s13-bar"><div>
+      <span className="s13-restaurant"><Icon name="restaurant" /></span>
+      <span className="s13-venue" title={`${summary.table.venueName} • ${location}`}>{summary.table.venueName} • {location}</span>
+      <a className="s13-receipt" href="#bill-summary" aria-label="View order summary"><Icon name="receipt" /></a>
+    </div></header>
+    <main className="s13-main">
+      <section className="s13-intro" aria-label="Payment status">
+        <span className="s13-pill"><i aria-hidden="true" />{checking ? 'Checking payment' : expired ? 'Link expired' : blocked ? 'Review required' : 'Ready to Pay'}</span>
+        <h1>Review &amp; pay your bill</h1>
+      </section>
+      <section className="s13-reference" aria-label="Order reference">
+        <div><span>Order Reference</span><strong>#{summary.reference}</strong></div>
+        <div><span>Location</span><strong>{location}</strong></div>
+      </section>
+      <section className="s13-card" id="bill-summary" aria-labelledby="bill-heading">
+        <div className="s13-summary-bar"><h2 id="bill-heading">Order Summary</h2><span>{count} {count === 1 ? 'item' : 'items'}</span></div>
+        <ul>{summary.lines.map(line => <li key={line.id}>
+          <b>{line.quantity}x</b>
+          <span>{line.name}{line.choices.length > 0 && <small>{line.choices.join(' · ')}</small>}</span>
+          <span>{format(line.quantity * line.unitCents)}</span>
+        </li>)}</ul>
+        <div className="s13-totals"><div><span>Subtotal</span><span>{format(summary.totalCents)}</span></div>
+          <div><strong>Total</strong><strong>{format(summary.totalCents)}</strong></div>
+        </div>
+      </section>
+      {cancelled && !checking && !blocked && !expired && <p className="s13-message">Checkout was closed. Continue to reopen the same attempt.</p>}
+      {notice && <p className="s13-message" role="alert">{notice}</p>}
+      {checking ? <p className="s13-message" role="status">This test page doesn’t confirm payment or send anything to the kitchen. Don’t pay again for this bill.</p>
+        : blocked || expired ? <a href={cartHref}>Return to cart</a>
+        : <button className="s13-checkout" type="button" disabled={busy} onClick={() => void checkout()}>
+          <Icon name="lock" />{busy ? 'Connecting to Stripe…' : 'Continue to secure checkout'}
+        </button>}
+      <aside className="s13-security" aria-label="Payment security information"><Icon name="info" /><p>
+        Stripe hosts card entry securely. Opening this same link on a second phone uses the same payment attempt.
+      </p></aside>
+      <p className="s13-test">Stripe test mode only. No real charge or kitchen order.</p>
+    </main>
+  </div>;
+}

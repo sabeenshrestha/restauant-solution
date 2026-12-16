@@ -1,0 +1,54 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/plus-jakarta-sans';
+.s13-page, .s13-page * { box-sizing: border-box; }
+.s13-page {
+  background: #fbf9f6;
+  color: #1b1c1a;
+  font: 400 16px/1.5 "Inter Variable", Inter, sans-serif;
+  min-height: max(884px, 100dvh);
+  font-variant-numeric: tabular-nums;
+}
+.s13-bar { position: sticky; top: 0; z-index: 4; background: white; box-shadow: 0 1px 3px #0001; }
+.s13-bar > div { max-width: 512px; margin: auto; padding: 0 16px; height: 64px; display: flex; gap: 12px; align-items: center; }
+.s13-restaurant, .s13-receipt { display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; }
+.s13-restaurant { width: 40px; height: 40px; color: #004340; background: #f5f3f0; }
+.s13-receipt { width: 48px; height: 48px; color: #3f4947; }
+.s13-receipt:hover { background: #f5f3f0; }
+.s13-venue { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 18px; font-weight: 700; letter-spacing: -.025em; }
+.s13-main { max-width: 512px; margin: auto; padding: 24px 16px 40px; display: flex; flex-direction: column; gap: 20px; }
+.s13-page svg { width: 22px; height: 22px; flex-shrink: 0; }
+.s13-intro { display: grid; justify-items: start; gap: 12px; }
+.s13-pill { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #bec9c7; background: #abefe9; color: #00201e; border-radius: 999px; padding: 6px 14px; font-weight: 600; font-size: 13px; line-height: 18px; letter-spacing: .02em; }
+.s13-pill i { width: 10px; height: 10px; display: inline-block; border-radius: 50%; background: #0f5c58; }
+.s13-main h1, .s13-main h2, .s13-main p { margin: 0; }
+.s13-main h1 { font: 700 26px/32px "Plus Jakarta Sans Variable", sans-serif; letter-spacing: -.02em; }
+.s13-reference, .s13-card, .s13-security { border: 1px solid #bec9c7; border-radius: 12px; }
+.s13-reference { background: white; padding: 16px; display: grid; grid-template-columns: 1fr 1fr; }
+.s13-reference div { min-width: 0; display: grid; align-content: center; gap: 2px; overflow-wrap: anywhere; }
+.s13-reference div + div { border-left: 1px solid #bec9c7; padding-left: 12px; text-align: right; }
+.s13-reference div:first-child { padding-right: 12px; }
+.s13-reference span { color: #3f4947; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .03em; }
+.s13-reference strong { font-size: 16px; line-height: 22px; font-weight: 600; }
+.s13-reference div:first-child strong { font-size: clamp(14px, 4.3vw, 18px); line-height: 24px; }
+.s13-card { overflow: hidden; background: white; scroll-margin-top: 74px; }
+.s13-summary-bar, .s13-totals { background: #f5f3f0; }
+.s13-summary-bar, .s13-totals > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.s13-summary-bar { padding: 14px 16px; border-bottom: 1px solid #bec9c7; }
+.s13-summary-bar h2 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.s13-summary-bar span { font-size: 13px; font-weight: 600; color: #3f4947; letter-spacing: .02em; }
+.s13-card ul { list-style: none; margin: 0; padding: 0; }
+.s13-card li { min-height: 56px; padding: 12px 16px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; border-bottom: 1px solid #bec9c7; }
+.s13-card li b { padding: 2px 8px; border-radius: 4px; color: #004340; background: #abefe9; font-size: 13px; line-height: 18px; font-weight: 600; }
+.s13-card li > span:nth-child(2) { overflow-wrap: anywhere; }
+.s13-card small { display: block; color: #3f4947; }
+.s13-totals { padding: 16px; font-size: 14px; line-height: 20px; }
+.s13-totals > div + div { margin-top: 12px; border-top: 1px solid #bec9c7; padding-top: 8px; font-size: 18px; line-height: 24px; }
+.s13-totals strong:last-child { color: #004340; font: 600 20px/28px "Plus Jakarta Sans Variable", sans-serif; }
+.s13-checkout { width: 100%; margin-top: 4px; min-height: 56px; border: 1px solid #004340; border-radius: 8px; background: #004340; color: white; font: 600 15px/20px "Inter Variable", sans-serif; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 20px; cursor: pointer; box-shadow: 0 1px 2px #0002; }
+.s13-checkout svg { width: 20px; height: 20px; }
+.s13-checkout:hover:not(:disabled) { background: #0f5c58; }
+.s13-checkout:disabled { cursor: wait; opacity: .8; }
+.s13-page :focus-visible { outline: 2px solid #004340; outline-offset: 3px; }
+.s13-security { padding: 16px; display: flex; gap: 12px; align-items: flex-start; background: #f5f3f0; color: #3f4947; font-size: 14px; line-height: 20px; }
+.s13-security svg { color: #004340; margin-top: 2px; }
+.s13-test, .s13-message { color: #3f4947; font-size: 13px; }

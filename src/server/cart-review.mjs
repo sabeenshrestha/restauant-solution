@@ -58,3 +58,13 @@ export function reviewGuestCart(cart, menu) {
   }
   return { kind: 'ready', currency: 'AUD', revision: menu.revision, totalCents };
 }
+
+// Stripe prices are derived only from the revalidated published menu.
+export function checkoutLines(cart, menu) {
+  const items = new Map(menu.items.map(item => [item.id, item]));
+  return cart.lines.map(line => {
+    const item = items.get(line.id);
+    const price = priceChoices(item, line.optionIds);
+    return { id: cartLineKey(line.id, line.optionIds), name: item.name, choices: price.labels, quantity: line.quantity, unitCents: price.unitPriceCents };
+  });
+}

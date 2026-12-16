@@ -1,0 +1,34 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { PaymentHandoff } from '../../../src/app/t/[tableToken]/pay/payment-handoff';
+
+const summary = { reference: 'ORD-4821', state: 'ready', table: { venueName: 'The Hearth & Vine', floorName: 'Upstairs', tableLabel: 'Table 12' },
+  lines: [{ id: 'salmon', name: 'Pan-Seared Salmon', choices: [], quantity: 2, unitCents: 2600 },
+    { id: 'fries', name: 'Truffle Fries', choices: [], quantity: 1, unitCents: 1200 },
+    { id: 'water', name: 'Sparkling Water', choices: [], quantity: 2, unitCents: 525 }], totalCents: 7450 };
+const props = { summary, endpoint: '/checkout', attempt: 'a'.repeat(64), cartHref: '/cart' };
+const saved = global.fetch;
+afterEach(() => { cleanup(); global.fetch = saved; });
+
+test('renders the S13 reference, confirmed quantities and amount without inventing GST', () => {
+  render(<PaymentHandoff {...props} />);
+  expect(screen.getByRole('heading', { name: 'Review & pay your bill' })).toBeVisible();
+  expect(screen.getByText('#ORD-4821')).toBeVisible();
+  expect(screen.getByText('5 items')).toBeVisible();
+  expect(screen.getByText('A$52.00')).toBeVisible();
+  expect(screen.getAllByText('A$74.50')).toHaveLength(2);
+  expect(screen.queryByText(/GST/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Continue to secure checkout' })).toBeEnabled();
+});
+
+test('stale checkout returns to cart; an uncertain Stripe return cannot start a second payment', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ status: 409, json: async () => ({ kind: 'blocked' }) });
+  const view = render(<PaymentHandoff {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to secure checkout' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('changed before payment');
+  expect(screen.getByRole('link', { name: 'Return to cart' })).toHaveAttribute('href', '/cart');
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ action: 'open', key: props.attempt });
+  view.unmount();
+  render(<PaymentHandoff {...props} returned />);
+  expect(screen.getByText('Checking payment')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Continue to secure checkout' })).not.toBeInTheDocument();
+});

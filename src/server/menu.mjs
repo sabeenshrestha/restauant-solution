@@ -257,14 +257,21 @@ export async function readGuestService(db, token, now = new Date()) {
   });
 }
 
+export async function readGuestMenuInSnapshot(db, token, now, session, includeOrdering) {
+  const result = await resolveTableQrInSnapshot(db, token, session, includeOrdering);
+  if (!result) return null;
+  return { ...result, menu: publicView(await readPublished(db, result.venue, session),
+    timeZoneOf(result.venue), now),
+    ...(includeOrdering && guestServiceStatus(result.venue, now)) };
+}
+
 export async function readGuestMenu(db, token, now = new Date(), includeOrdering = false) {
   if (!isTableQrToken(token)) return null;
   return runSnapshot(db, async session => {
-    const result = await resolveTableQrInSnapshot(db, token, session, includeOrdering);
+    const result = await readGuestMenuInSnapshot(db, token, now, session, includeOrdering);
     if (!result) return null;
-    return { table: result.table, menu: publicView(await readPublished(db, result.venue, session),
-      timeZoneOf(result.venue), now),
-      ...(includeOrdering && guestServiceStatus(result.venue, now)) };
+    const { venue: _venue, ...publicResult } = result;
+    return publicResult;
   });
 }
 

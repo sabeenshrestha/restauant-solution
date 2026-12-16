@@ -93,6 +93,10 @@ Use a partial unique index on an optional provider ID only when it contains an a
 
 ## Write paths and failure handling
 
+### S13 protected Preview bills
+
+The isolated `guestCheckoutTests` collection uses the built-in unique `_id` (hash of table token and private bill key), a cart fingerprint, a confirmed AUD line snapshot, an opaque bill reference, `createdAt` and optional `startedAt`. The first open serialises against venue/settings/menu and table-QR writes. Retry uses the same provider parameters and idempotency key during a bounded 15-minute retry window, never a different key for that bill. Test bills are not production orders and store no card data. Use only an isolated Preview database and remove test rows according to the test database cleanup process.
+
 ### Menu, checkout and dispatch
 
 1. Resolve the QR and table. Recheck venue hours, pause, availability, required selections, menu revision and the confirmed total on the server. Reject a changed cart for review.
