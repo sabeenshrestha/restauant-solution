@@ -16,6 +16,11 @@ export type ServiceQueue = {
   acknowledgementWarningMinutes: 2 | 5;
   asOf: string; nextCursor?: string; truncated: boolean; stations: ServiceStation[]; rows: ServiceRow[];
 };
+export type ExpediterOrder = {
+  reference: string; paidAt: string; asOf: string;
+  destination: { floor: string; label: string } | null;
+  rows: { id: string; stationId: string; station: string; name: string; quantities: Record<ServiceStage, number> }[];
+};
 export type ServiceAction = {
   actionId: string; ticketId: string; expectedVersion: number; quantity: number;
 } & ({ kind: 'acknowledge' | 'start' | 'ready' } | { kind: 'serve'; tableId: string; assignmentVersion: number });

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { acknowledgementWarningMinutes } from '../../../../state/acknowledgement-warning.mjs';
 import { StationCheckIns, StationPresence } from './station-check-ins';
@@ -252,6 +253,9 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
             <h3>{first.reference} · {first.destination ? `${first.destination.floor} · ${first.destination.label}` : 'Table unavailable'}</h3>
             <p className="service-summary">Paid · waiting {Math.max(0, Math.floor(((stale ? Date.parse(snapshot.asOf) : now) - Date.parse(first.paidAt)) / 60000))} min{mode === 'runner' && first.assignment !== 'assigned'
               ? (first.assignment === 'mine' ? ' · Assigned to you' : ' · Unassigned') : ''}</p>
+            {mode === 'management' && <Link prefetch={false} href={`/staff/venues/${encodeURIComponent(venue)}/management/expediter?reference=${encodeURIComponent(first.reference)}`}>
+              View order across stations
+            </Link>}
             <ul>{items.map(row => <li key={row.ticketId}>
               <strong>{row.purchasedQty} × {row.name}</strong><span className="service-badge">{row.station}</span>
               <p className="service-summary">{Object.entries(row.quantities).filter(([, n]) => n > 0)

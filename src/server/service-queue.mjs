@@ -174,6 +174,40 @@ export async function readServiceQueue(db, identity, publicId, now = new Date(),
   });
 }
 
+const expediterLimit = 1200; // 150 cart lines times the maximum of 8 components per fixed deal.
+
+export async function readExpediterOrder(db, identity, publicId, reference, now = new Date()) {
+  if (typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(reference))
+    throw new ServiceQueueError(400, 'Enter the exact order reference.');
+  return run(db, async session => {
+    const { venue, access } = await grant(db, identity, publicId, session);
+    if (access.role !== 'manager' && access.role !== 'super_admin') throw denied();
+    const matches = await db.collection('orders').find({ venueId: venue._id, reference, ...paid },
+      { session, projection: { reference: 1, tableId: 1, paidAt: 1, lines: 1 } }).limit(2).toArray();
+    if (!matches.length) throw new ServiceQueueError(404, 'No paid order with that reference in this venue.');
+    if (matches.length !== 1) throw new ServiceQueueError(409, 'This reference matches more than one order. Check with support.');
+    const order = matches[0];
+    const table = order.tableId?._bsontype === 'ObjectId' ? await db.collection('diningTables').findOne(
+      { _id: order.tableId, venueId: venue._id, active: activeVenue }, { session, projection: { floorId: 1, label: 1 } }) : null;
+    const floor = table && venue.floors?.find(row => row.id === table.floorId);
+    const tickets = await db.collection('tickets').find({ venueId: venue._id, orderId: order._id },
+      { session, projection: { lineId: 1, componentId: 1, stationId: 1, version: 1, purchasedQty: 1,
+        stages: 1, acknowledgedAt: 1 } }).sort({ stationId: 1, _id: 1 }).limit(expediterLimit + 1).toArray();
+    if (tickets.length > expediterLimit)
+      throw new ServiceQueueError(409, 'This order is too large to display as a complete station view.');
+    const rows = tickets.map(ticket => {
+      const match = describeTicket(ticket, order, venue, access, undefined, now,
+        acknowledgementWarningMinutes(venue.acknowledgementWarningMinutes));
+      if (!match || typeof match.stationId !== 'string')
+        throw new ServiceQueueError(409, 'This order has an incomplete station record. Refresh or check with support.');
+      return { id: match.ticketId, stationId: match.stationId, station: match.station,
+        name: match.name, quantities: match.quantities };
+    });
+    return { reference: order.reference, paidAt: order.paidAt.toISOString(), asOf: now.toISOString(),
+      destination: floor && table?.label ? { floor: floor.name, label: table.label } : null, rows };
+  });
+}
+
 export function parseServiceAction(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
       !Object.hasOwn(actions, input.kind) || typeof input.actionId !== 'string' || !actionId.test(input.actionId) ||
