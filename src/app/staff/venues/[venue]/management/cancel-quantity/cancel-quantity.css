@@ -6,6 +6,7 @@
   --s30-surface: #f9f7f4;
   --s30-gap: clamp(.8rem, 2vw, 1.5rem);
   min-width: 0;
+  min-height: calc(100svh - 4.5rem);
   padding: var(--s30-gap);
   color: var(--s30-ink);
   background: var(--s30-surface);
@@ -55,6 +56,8 @@
 .s30 .s30-stages button[aria-pressed="true"], .s30 button.s30-primary {
   background: var(--s30-teal); color: white; border-color: var(--s30-teal);
 }
+.staff-card .s30 button:not(:disabled, .s30-primary):hover { background: #eafbfa; color: var(--s30-ink); }
+.staff-card .s30 .s30-stages button[aria-pressed="true"]:hover { background: var(--s30-teal); color: #fff; }
 .s30 button:disabled { opacity: .56; cursor: not-allowed; }
 .s30 .s30-stepper { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin: 1rem 0 .75rem; }
 .s30-stepper output { font-size: 1.55rem; font-weight: 750; }
