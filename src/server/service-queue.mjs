@@ -7,18 +7,18 @@ import { tableAuditLocation } from './table-audit-location.mjs';
 import { MAX_VENUE_TABLES } from './venue-settings.mjs';
 
 const stages = ['awaitingDispatch', 'sent', 'preparing', 'ready', 'served', 'cancelled'];
-const outstanding = stages.slice(0, 4);
+export const outstanding = stages.slice(0, 4);
 const actions = { acknowledge: null, start: ['sent', 'preparing'], ready: ['preparing', 'ready'], serve: ['ready', 'served'] };
 const id = /^[0-9a-f]{24}$/;
 const actionId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
+export const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
 const qty = value => revision(value) && value <= 9999;
-const hex = value => value?.toHexString?.();
-const same = (left, right) => Boolean(hex(left) && hex(left) === hex(right));
+export const hex = value => value?.toHexString?.();
+export const same = (left, right) => Boolean(hex(left) && hex(left) === hex(right));
 const validDate = value => value instanceof Date && Number.isFinite(value.getTime());
-const paid = { paymentState: 'paid', paidAt: { $type: 'date' } };
+export const paid = { paymentState: 'paid', paidAt: { $type: 'date' } };
 const cap = 240;
-const run = (db, fn) => db.client.withSession(session =>
+export const run = (db, fn) => db.client.withSession(session =>
   session.withTransaction(() => fn(session), { readConcern: { level: 'snapshot' } }));
 
 export class ServiceQueueError extends Error {
@@ -27,13 +27,13 @@ export class ServiceQueueError extends Error {
 const denied = () => new ServiceQueueError(403, 'You do not have access to this service action or queue.');
 const stale = () => new ServiceQueueError(409, 'This ticket or its destination changed. Refresh before trying again.');
 
-function balances(ticket) {
+export function balances(ticket) {
   const result = Object.fromEntries(stages.map(stage => [stage, ticket.stages?.[stage] ?? 0]));
   return stages.every(stage => qty(result[stage])) && qty(ticket.purchasedQty) && ticket.purchasedQty > 0 &&
     stages.reduce((sum, stage) => sum + result[stage], 0) === ticket.purchasedQty ? result : null;
 }
 
-async function grant(db, identity, publicId, session) {
+export async function grant(db, identity, publicId, session) {
   const venue = await db.collection('venues').findOne({ publicId, active: activeVenue },
     { session, projection: { floors: 1, stations: 1, acknowledgementWarningMinutes: 1, settingsVersion: 1 } });
   const access = venue && await staffVenueAccess(db, identity, venue._id, session);
@@ -176,16 +176,16 @@ export async function readServiceQueue(db, identity, publicId, now = new Date(),
   });
 }
 
-const expediterLimit = 1200; // 150 cart lines times the maximum of 8 components per fixed deal.
+export const expediterLimit = 1200; // 150 cart lines times the maximum of 8 components per fixed deal.
 
 const exactReference = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-async function orderByReference(db, venueId, reference, session) {
+export async function orderByReference(db, venueId, reference, session) {
   if (typeof reference !== 'string' || !exactReference.test(reference))
     throw new ServiceQueueError(400, 'Enter the exact order reference.');
   const matches = await db.collection('orders').find({ venueId, reference, ...paid },
     { session, projection: { reference: 1, tableId: 1, originalTableId: 1, originalTableLocation: 1,
-      transferVersion: 1, paidAt: 1, lines: 1 } }).limit(2).toArray();
+      transferVersion: 1, paidAt: 1, lines: 1, currency: 1, totalCents: 1 } }).limit(2).toArray();
   if (!matches.length) throw new ServiceQueueError(404, 'No paid order with that reference in this venue.');
   if (matches.length !== 1) throw new ServiceQueueError(409, 'This reference matches more than one order. Check with support.');
   return matches[0];

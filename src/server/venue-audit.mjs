@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { cancellationReasons } from '../state/cancellation-reasons.mjs';
 import { ObjectId } from 'mongodb';
 import { staffVenueAccess } from './staff-access.mjs';
 import { acknowledgementWarningMinutes } from '../state/acknowledgement-warning.mjs';
@@ -18,6 +19,7 @@ const actions = new Map([
   ['duplicate-invitation-closed', { category: 'staff', resource: 'membership', title: 'Duplicate invitation closed' }],
   ['invitation-accepted', { category: 'staff', resource: 'membership', title: 'Invitation accepted' }],
   ['menu-published', { category: 'menu', resource: 'menu', title: 'Menu published' }],
+  ['unserved-quantity-cancelled', { category: 'cancellations', resource: 'order', title: 'Unserved quantity cancelled' }],
   ['order-transferred', { category: 'orders', resource: 'order', title: 'Order transferred' }],
   ['runner-assignment-changed', { category: 'assignments', resource: 'table', title: 'Runner assignment changed' }],
   ['feedback-qr-issued', { category: 'qr', resource: 'venue', title: 'Feedback QR issued or replaced' }],
@@ -32,7 +34,7 @@ const snapshotFields = ['name', 'timeZone', 'acknowledgementWarningMinutes', 'se
 const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourceType: 1, resourceId: 1,
   'safeChange.assignmentChange': 1, 'safeChange.tableLabel': 1,
   'safeChange.tableFloorName': 1, 'safeChange.tableFloorNumber': 1,
-  'safeChange.orderReference': 1,
+  'safeChange.orderReference': 1, 'safeChange.cancelledQuantity': 1, 'safeChange.cancellationReason': 1,
   ...Object.fromEntries(['fromTable', 'toTable'].flatMap(side =>
     ['id', 'tableLabel', 'tableFloorName', 'tableFloorNumber'].map(field => [`safeChange.${side}.${field}`, 1]))),
   'safeChange.feedbackRecipientChanged': 1, 'safeChange.previousVersion': 1, 'safeChange.version': 1, 'safeChange.role': 1,
@@ -206,6 +208,14 @@ export function auditChanges(action, safe, tableReference = '', venueId = undefi
     const paused = action === 'ordering-paused';
     change(details, 'Manual ordering pause', paused ? 'Not paused' : 'Paused', paused ? 'Paused' : 'Not paused');
     change(details, 'Ordering version', integer(safe?.previousVersion), integer(safe?.version));
+  } else if (action === 'unserved-quantity-cancelled') {
+    const reference = safe?.orderReference;
+    if (typeof reference === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(reference))
+      details.push({ label: 'Order reference', after: reference });
+    if (validInt(safe?.cancelledQuantity) && safe.cancelledQuantity > 0)
+      details.push({ label: 'Unserved quantity cancelled', after: String(safe.cancelledQuantity) });
+    if (typeof safe?.cancellationReason === 'string' && Object.hasOwn(cancellationReasons, safe.cancellationReason))
+      details.push({ label: 'Reason', after: cancellationReasons[safe.cancellationReason] });
   } else if (action === 'order-transferred') {
     const reference = safe?.orderReference;
     if (typeof reference === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(reference))

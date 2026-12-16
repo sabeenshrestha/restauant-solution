@@ -107,6 +107,11 @@ export function Expediter({ venue, initial }: { venue: string; initial: string }
         <button type="button" disabled={isFetching} onClick={() => void refetch()}>Refresh order</button>
       </div>
       <OrderStations order={visible} />
+      {visible.rows.some(row => stages.slice(0, 4).some(([stage]) => row.quantities[stage] > 0)) &&
+        <Link prefetch={false}
+          href={`/staff/venues/${encodeURIComponent(venue)}/management/cancel-quantity?reference=${encodeURIComponent(reference)}`}>
+          Cancel unserved quantity
+        </Link>}
     </>}
   </section>;
 }

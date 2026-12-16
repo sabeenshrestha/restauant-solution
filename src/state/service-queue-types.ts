@@ -34,3 +34,21 @@ export type TransferOrder = {
 };
 export type TransferInput = { from: string; to: string; version: number; settingsVersion: number };
 export type TransferResult = { reference: string; from: TransferLocation; to: TransferLocation; at: string };
+
+export type CancellationStage = Exclude<ServiceStage, 'served' | 'cancelled'>;
+export type CancellationReason = 'guest' | 'stock' | 'dietary' | 'delay' | 'other';
+export type CancellationTicket = {
+  id: string; version: number; lineId: string; purchased: number; name: string; deal: string | null;
+  station: string; quantities: Record<ServiceStage, number>; unitCents: number | null;
+};
+export type CancellationOrder = {
+  orderId: string; reference: string; table: string; floor: string; items: CancellationTicket[];
+};
+export type CancellationInput = {
+  ticketId: string; expectedVersion: number; sourceStage: CancellationStage;
+  quantity: number; reason: CancellationReason; note?: string;
+};
+export type CancellationResult = {
+  cancellationId: string; version: number; quantity: number; suggestedCents: number | null;
+  ticketId: string; refundState: 'awaiting_decision'; replayed: boolean;
+};

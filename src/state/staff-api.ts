@@ -1,3 +1,4 @@
+import type { CancellationInput, CancellationOrder, CancellationResult } from './service-queue-types';
 import type { LookupFilters, LookupOptions, LookupResults } from './order-lookup-types';
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { FloorRequests } from './floor-request-types';
@@ -101,6 +102,17 @@ export const staffApi = createApi({
     lookupOrders: build.query<LookupResults, { venue: string; filters: LookupFilters }>({
       query: ({ venue, filters }) => ({ url: `venues/${encodeURIComponent(venue)}/orders`, params: filters }),
       keepUnusedDataFor: 0,
+    }),
+    orderCancellation: build.query<CancellationOrder, { venue: string; reference: string }>({
+      query: ({ venue, reference }) => ({ url: `venues/${encodeURIComponent(venue)}/service/cancellation`, params: { reference } }),
+      keepUnusedDataFor: 0,
+    }),
+    cancelUnserved: build.mutation<CancellationResult, { venue: string; orderId: string; key: string; body: CancellationInput }>({
+      query: ({ venue, orderId, key, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/orders/${encodeURIComponent(orderId)}/cancellations`,
+        method: 'POST', headers: { 'Idempotency-Key': key }, body,
+      }),
+      invalidatesTags: (_result, _error, { venue }) => [{ type: 'ServiceQueue', id: venue }],
     }),
     orderTransfer: build.query<TransferOrder, { venue: string; reference: string }>({
       query: ({ venue, reference }) => ({ url: `venues/${encodeURIComponent(venue)}/service/transfer`, params: { reference } }),
