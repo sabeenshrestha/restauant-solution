@@ -96,6 +96,11 @@ test('venue-scoped runner handover rejects stale edits, tracks one runner, and d
       { active:true, role:'runner' }, 1);
     assert.equal(assigned(await read(a.identity)).status,'mine','saving unchanged access must keep the Runner assigned');
     assert.equal(unchanged.version,1);
+    const renamedStaff = await changeMember(db, manager.identity, 'pilot', a.staffId.toHexString(),
+      { directoryName: 'Alex Runner', nameVersion: 0 }, 1);
+    assert.equal(renamedStaff.name, 'Alex Runner');
+    assert.equal(renamedStaff.version, 1);
+    assert.equal(assigned(await read(a.identity)).status, 'mine');
     assert.deepEqual(await db.collection('diningTables').findOne({_id:t12}),originalTable);
     assert.equal(await db.collection('auditEvents').countDocuments({action:'membership-updated'}),0);
     await assert.rejects(changeMember(db, manager.identity, 'pilot', a.staffId.toHexString(),

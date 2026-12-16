@@ -2,7 +2,7 @@
 
 Updated 16 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature. For the full history of bugs fixed by each PR, see the [pull request fix history](DOC/PR_FIX_HISTORY.md). Update that ledger after each merge with the symptom, fix and verification.
 
-S03 directory refresh (16 December) — Compared the desktop profile and staff list with the Stitch primary design. Verified the synthetic Super Admin view at desktop, tablet and phone widths. Frontend and MongoDB tests cover direct deactivation, permissions and venue-scoped activity. Ticket events use recorded actions without mock ticket numbers. Shift clock-ins have no source.
+S03 directory refresh (16 December) — Compared the desktop profile and staff list with the Stitch primary design. Verified the synthetic Super Admin view at desktop, tablet and phone widths. Frontend and MongoDB tests cover direct deactivation, permissions and venue-scoped activity. Venue staff names now support invitations and versioned corrections. Ticket history shows recorded references. Verified clock-in, clock-out and name persistence in the isolated browser preview. Duplicate clock-ins, stale edits, cross-venue denial and preserving runner assignments are covered by regression tests.
 
 | PRD task | Status | Built and verified | Remaining |
 | --- | --- | --- | --- |

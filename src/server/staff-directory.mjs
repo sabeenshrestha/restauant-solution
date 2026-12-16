@@ -98,6 +98,12 @@ async function lockInactiveFormerStaff(members, venueId, ids, session) {
   if (result.matchedCount !== ids.length) fail(409, 'The former employee must be inactive before the replacement invitation can be opened.');
 }
 
+function directoryName(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 80 || /[\p{Cc}\p{Cf}]/u.test(value))
+    fail(400, 'Enter a venue staff name of 1 to 80 characters.');
+  return value.trim().replace(/\s+/gu, ' ');
+}
+
 function entry(row) {
   return {
     staffId: row.publicId ?? row.staffId.toHexString(),
@@ -110,7 +116,9 @@ function entry(row) {
     ...(row.pending && row.replacement ? { pendingReplacement: true } : {}),
     ...(row.pending && row.returningStaffId ? { reviewEmail: row.inviteEmail } : {}),
     status: row.pending ? 'Invited' : row.active ? 'Active' : 'Inactive',
-    name: row.label?.trim() || row.inviteEmail || `Venue staff ref ${row._id.toHexString()}`,
+    ...(row.nameVersion && { nameVersion: row.nameVersion }),
+    ...(row.inviteEmail && (row.pending || row.unclaimed) && { invitationAddress: row.inviteEmail }),
+    name: row.directoryName || row.label?.trim() || row.inviteEmail || `Venue staff ref ${row._id.toHexString()}`,
     version: row.version ?? 0,
   };
 }
@@ -181,7 +189,7 @@ function directoryRows(db, match, session) {
       from: 'staffIdentities', localField: 'staffId', foreignField: '_id', as: 'staff',
       pipeline: [{ $project: { displayName: 1 } }],
     } },
-    { $set: { label: { $arrayElemAt: ['$staff.displayName', 0] } } },
+    { $set: { label: { $ifNull: ['$directoryName', { $arrayElemAt: ['$staff.displayName', 0] }] } } },
     { $sort: { label: 1, inviteEmail: 1, _id: 1 } },
   ], { session });
 }
@@ -199,14 +207,26 @@ async function recentActions(db, venueId, actorIds) {
     const groups = await db.collection(collection).aggregate([
       { $match: { venueId, actorId: { $in: actorIds }, [field]: { $in: [...titles.keys()] }, [date]: { $type: 'date' } } },
       { $group: { _id: '$actorId', items: { $topN: {
-        n: 3, sortBy: { [date]: -1, _id: -1 }, output: { kind: `$${field}`, at: `$${date}` },
+        n: 3, sortBy: { [date]: -1, _id: -1 }, output: { kind: `$${field}`, at: `$${date}`,
+          ticketNumber: '$ticketNumber', ticketId: '$ticketId' },
       } } } },
     ]).toArray();
+    // Older events can predate ticket numbering. Resolve only this venue's tickets.
+    const legacy = collection === 'serviceActions' ? groups.flatMap(group =>
+      group.items.filter(item => !item.ticketNumber && item.ticketId instanceof ObjectId).map(item => item.ticketId)) : [];
+    const tickets = legacy.length ? await db.collection('tickets').find({ venueId, _id: { $in: legacy } },
+      { projection: { ticketNumber: 1 } }).toArray() : [];
+    const numbers = new Map(tickets.map(ticket => [ticket._id.toHexString(), ticket.ticketNumber ??
+      createHash('sha256').update(ticket._id.toHexString()).digest('hex').slice(0, 10).toUpperCase()]));
     for (const group of groups) {
       const id = group._id.toHexString();
       const items = history.get(id) ?? [];
-      for (const { kind, at } of group.items) {
-        items.push({ title: titles.get(kind), at: at.toISOString(),
+      for (const { kind, at, ticketNumber, ticketId } of group.items) {
+        const number = Number.isSafeInteger(ticketNumber) && ticketNumber > 0 ? ticketNumber
+          : ticketId instanceof ObjectId && numbers.get(ticketId.toHexString());
+        const title = number && collection === 'serviceActions'
+          ? titles.get(kind).replace('Ticket ', `Ticket #${number} `) : titles.get(kind);
+        items.push({ title, at: at.toISOString(),
           icon: kind === 'start' ? 'flame' : ['ready', 'serve'].includes(kind) ? 'check' : 'clock' });
       }
       history.set(id, items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 3));
@@ -224,7 +244,8 @@ export async function listDirectory(db, identity, venue) {
   const history = await recentActions(db, actor.venueId, rows.filter(row => !row.unclaimed).map(row => row.staffId));
   return rows.map(row => {
     const actions = !row.unclaimed && history.get(row.staffId.toHexString());
-    return actions ? { ...entry(row), recentActions: actions } : entry(row);
+    return { ...entry(row), ...(actions && { recentActions: actions }),
+      ...(row.staffId.equals(actor.staffId) && { ownMembership: true }) };
   });
 }
 
@@ -286,7 +307,8 @@ export async function reviewInvitation(db, identity, venue, review) {
 
 /** @param {import('./staff-invitation-email.mjs').StaffInviteMail | null} [emailConfig] */
 export async function inviteMember(db, identity, venue, body, key, emailConfig = null) {
-  validate(body, ['email', 'role', 'replacement', 'review']);
+  validate(body, ['email', 'role', 'replacement', 'review', 'directoryName']);
+  const name = body.directoryName === undefined ? undefined : directoryName(body.directoryName);
   if (body.review !== undefined) validateReview(body.review);
   if (body.replacement !== undefined && body.replacement !== true) fail(400, 'Invalid replacement choice.');
   const email =
@@ -303,7 +325,7 @@ export async function inviteMember(db, identity, venue, body, key, emailConfig =
       const hash = (data) =>
         createHash('sha256').update(JSON.stringify(data)).digest('hex');
       const _id = hash(scope),
-        requestDigest = hash([email, body.role, ...(body.replacement ? ['replacement'] : []), ...(body.review ? [body.review.id, body.review.version] : [])]);
+        requestDigest = hash([email, body.role, ...(name ? [{ name }] : []), ...(body.replacement ? ['replacement'] : []), ...(body.review ? [body.review.id, body.review.version] : [])]);
       const keys = db.collection('operationKeys');
       const saved = await keys.findOne({ _id }, { session });
       if (saved) {
@@ -339,6 +361,7 @@ export async function inviteMember(db, identity, venue, body, key, emailConfig =
       if (pending && !(body.replacement && !pending.replacement && previous.length))
         fail(409, 'This email already has a pending invitation.');
       if (pending) checkRole(actor, pending.role);
+      if (pending && name) fail(409, 'Rename the existing invitation separately.');
       if (body.replacement) {
         if (!previous.length) fail(409, 'The former membership changed. Refresh the directory.');
         // A concurrent reactivation must be ordered against the replacement decision.
@@ -347,6 +370,7 @@ export async function inviteMember(db, identity, venue, body, key, emailConfig =
       }
       const row = pending ? { ...pending, role: body.role, replacement: true, version: pending.version + 1 } : {
         ...address,
+        ...(name && { directoryName: name }),
         _id: new ObjectId(),
         publicId: randomUUID(),
         staffId: new ObjectId(),
@@ -445,7 +469,25 @@ export async function changeMember(
   body,
   version,
 ) {
-  validate(body, ['active', 'role', 'review', 'formerStaffId']);
+  if (body?.directoryName !== undefined) {
+    validate(body, ['directoryName', 'nameVersion']);
+    const name = directoryName(body.directoryName);
+    if (!Number.isSafeInteger(body.nameVersion) || body.nameVersion < 0 || version === null)
+      fail(400, 'Both membership and name versions are required.');
+    return db.client.withSession(session => session.withTransaction(async () => {
+      const actor = await authority(db, identity, venue, session);
+      const members = db.collection('memberships');
+      const row = await members.findOne({ venueId: actor.venueId, ...membershipTarget(publicStaffId) }, { session });
+      if (!row || row.supersededBy) fail(404, 'Staff member not found.');
+      if (!actor.staffId.equals(row.staffId)) checkRole(actor, row.role);
+      if (version !== (row.version ?? 0) || body.nameVersion !== (row.nameVersion ?? 0))
+        fail(409, 'Staff details changed. Refresh and review the name again.');
+      await members.updateOne({ _id: row._id }, { $set: { directoryName: name }, $inc: { nameVersion: 1 } }, { session });
+      await audit(db, session, actor, row, 'directory-renamed', { role: row.role });
+      return entry({ ...row, directoryName: name, nameVersion: body.nameVersion + 1 });
+    }));
+  }
+  validate(body, ['active', 'role', 'review', 'formerStaffId', 'nameVersion']);
   if (body.formerStaffId !== undefined && (typeof body.formerStaffId !== 'string' || !body.formerStaffId)) fail(400, 'Invalid former employee reference.');
   if (body.review !== undefined) validateReview(body.review);
   if (typeof body.active !== 'boolean')
@@ -465,6 +507,8 @@ export async function changeMember(
       checkRole(actor, role);
       if (row.staffId.equals(actor.staffId))
         fail(403, 'Another administrator must change your access.');
+      if ((body.nameVersion ?? 0) !== (row.nameVersion ?? 0))
+        fail(409, 'Staff name changed. Review the updated directory before changing access.');
       if (version !== null && version !== (row.version ?? 0))
         fail(409, 'This entry changed. Refresh and review it again.');
       // An ordinary save of unchanged active access must not invalidate version-bound assignments.
@@ -496,6 +540,14 @@ export async function changeMember(
         pending: body.active && pending,
         unclaimed: pending,
       };
+      if (row.active && !next.active) {
+        const shift = { version: (row.shift?.version ?? 0) + 1, clockedIn: false };
+        await members.updateOne({ _id: row._id }, { $set: { shift } }, { session });
+        if (row.shift?.clockedIn) await db.collection('auditEvents').insertOne({
+          venueId: row.venueId, resourceType: 'membership', resourceId: row._id, actorId: row.staffId,
+          roleAtAction: row.role, at: new Date(), action: 'shift-ended', safeChange: { role: row.role },
+        }, { session });
+      }
       if (next.pending && (row.supersededBy || (row.unclaimed && await historicalReplacementId(db, row, session))))
         fail(409, 'A replacement has already claimed this address. Create a fresh invitation.');
       if (body.formerStaffId !== undefined && !(row.replacement && next.pending && !formerStaffIds(row).length))

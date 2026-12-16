@@ -20,7 +20,7 @@
 .rs-staff-sign-out { min-height: 44px; padding: .55rem .85rem; border: 0; border-radius: .55rem; background: var(--rs-teal); color: white; font: inherit; font-weight: 650; cursor: pointer; }
 .rs-staff-sign-out:hover { background: var(--rs-teal-dark); }
 .rs-header-save:disabled { opacity: .62; cursor: not-allowed; }
-.rs-staff-popover { box-sizing: border-box; position: absolute; z-index: 10; top: calc(100% + .35rem); inset-inline-end: 0; width: min(17rem, calc(100vw - 2rem)); background: var(--rs-surface); border: 1px solid var(--rs-line); border-radius: .6rem; padding: .85rem; box-shadow: 0 .4rem 1.4rem #182d2a23; overflow-wrap: anywhere; }
+.rs-staff-popover { max-height: calc(100dvh - 6rem); overflow-y: auto; box-sizing: border-box; position: absolute; z-index: 10; top: calc(100% + .35rem); inset-inline-end: 0; width: min(17rem, calc(100vw - 2rem)); background: var(--rs-surface); border: 1px solid var(--rs-line); border-radius: .6rem; padding: .85rem; box-shadow: 0 .4rem 1.4rem #182d2a23; overflow-wrap: anywhere; }
 .rs-staff-popover a { display: block; color: var(--rs-teal-dark); padding-block: .45rem; }
 .rs-staff-tools :focus-visible { outline: 2px solid var(--rs-teal-dark); outline-offset: 2px; }
 .rs-profile-form { display: grid; justify-items: start; gap: .6rem; }

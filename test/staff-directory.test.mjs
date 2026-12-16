@@ -12,6 +12,7 @@ import {
   reviewInvitation,
 } from '../src/server/staff-directory.mjs';
 import { migrateInvitationIndex } from '../scripts/invitation-index.mjs';
+import { staffShift } from '../src/server/staff-shift.mjs';
 import { staffVenueAccess } from '../src/server/staff-access.mjs';
 
 test('duplicate directory names show stable venue references independent of row order', () => {
@@ -465,6 +466,68 @@ test('venue administration on a MongoDB replica set', {
     assert.equal(freshDecision.pendingReplacement, true);
     assert.notEqual(freshDecision.staffId, first.staffId);
     await assertRepaired();
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});
+
+test('venue names, shift transitions and ticket history stay scoped to the current membership', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`s03_test_${new ObjectId().toHexString()}`);
+  try {
+    const venueId = new ObjectId(), other = new ObjectId();
+    await db.collection('venues').insertMany([{ _id: venueId, publicId: 'pilot' }, { _id: other, publicId: 'other' }]);
+    async function seed(role) {
+      const staffId = new ObjectId();
+      await db.collection('staffIdentities').insertOne({ _id: staffId, identityIssuer: 'qa', identitySubject: role });
+      await db.collection('memberships').insertOne({ venueId, staffId, active: true, role, version: 1 });
+      return { issuer: 'qa', subject: role, id: staffId.toHexString() };
+    }
+    const admin = await seed('super_admin'), manager = await seed('manager'), cook = await seed('cook');
+    const rename = (actor, target, directoryName, nameVersion = 0) =>
+      changeMember(db, actor, 'pilot', target.id, { directoryName, nameVersion }, 1);
+    await assert.rejects(rename(manager, admin, 'Denied'), { status: 403 });
+    await assert.rejects(rename(cook, cook, 'Denied'), { status: 403 });
+    await assert.rejects(rename(manager, cook, ' '), { status: 400 });
+    await rename(admin, admin, 'Venue owner');
+    await rename(manager, cook, 'Maya  Lin');
+    await assert.rejects(rename(manager, cook, 'Stale'), { status: 409 });
+    await assert.rejects(changeMember(db, manager, 'pilot', cook.id, { active: false }, 1), { status: 409 });
+    const first = await inviteMember(db, manager, 'pilot', { email: 'test@example.test', directoryName: 'New Cook', role: 'cook' }, 'key');
+    assert.equal(first.name, 'New Cook');
+    await acceptInvitations(db, { issuer: 'qa', subject: 'new-starter', verifiedEmail: 'test@example.test' });
+    const list = () => listDirectory(db, manager, 'pilot');
+    assert.ok((await list()).some(row => row.name === 'New Cook' && row.active));
+    const person = async () => (await list()).find(row => row.staffId === cook.id);
+    assert.equal((await person()).name, 'Maya Lin');
+    const shift = input => staffShift(db, cook, 'pilot', input);
+    await assert.rejects(staffShift(db, cook, 'other'), { status: 403 });
+    assert.deepEqual(await shift(), { clockedIn: false, version: 0 });
+    await assert.rejects(shift({ clockedIn: true, version: 0, staffId: admin.id }), { status: 400 });
+    const start = { clockedIn: true, version: 0 };
+    const results = await Promise.allSettled([shift(start), shift(start)]);
+    assert.equal(results.filter(row => row.status === 'fulfilled').length, 1);
+    assert.equal(results.find(row => row.status === 'rejected').reason.status, 409);
+    assert.equal((await person()).recentActions[0].title, 'Shift Clock-In Logged');
+    assert.equal((await shift({ clockedIn: false, version: 1 })).clockedIn, false);
+    assert.equal((await person()).recentActions[0].title, 'Shift Clock-Out Logged');
+    await shift({ clockedIn: true, version: 2 });
+    await changeMember(db, manager, 'pilot', cook.id, { active: false, nameVersion: 1 }, 1);
+    await assert.rejects(shift(), { status: 403 });
+    await changeMember(db, manager, 'pilot', cook.id, { active: true, nameVersion: 1 }, 2);
+    assert.equal((await shift()).clockedIn, false);
+    const ticketId = new ObjectId();
+    await db.collection('tickets').insertOne({ _id: ticketId, venueId, ticketNumber: 4082 });
+    const action = { venueId, actorId: new ObjectId(cook.id), ticketId };
+    await db.collection('serviceActions').insertMany([
+      { ...action, kind: 'start', receivedAt: new Date(Date.now() + 1000) },
+      { ...action, kind: 'ready', ticketNumber: 4082, receivedAt: new Date(Date.now() + 2000) },
+    ]);
+    assert.deepEqual((await person()).recentActions.slice(0, 2).map(row => row.title),
+      ['Ticket #4082 Marked Ready', 'Ticket #4082 Preparation Started']);
   } finally {
     await db.dropDatabase();
     await client.close();

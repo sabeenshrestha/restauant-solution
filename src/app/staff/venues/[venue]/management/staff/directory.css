@@ -127,3 +127,26 @@
   .s03-list-head { padding-inline: 8px; font-size: 12px; }
   .s03-history li { padding-inline: 8px; gap: 8px; }
 }
+
+/* Keep the resting header clear while retaining keyboard and pointer search. */
+.s03-search:not(:focus-within):has(input:placeholder-shown) { opacity: 0; }
+.s03-list-head:hover .s03-search:has(input:placeholder-shown) { opacity: 1; }
+.staff-card .s03-directory .s03-name {
+  color: #004340;
+  background: transparent;
+  padding: 0;
+  text-decoration: underline;
+  min-height: 28px;
+  justify-self: start;
+}
+.staff-card .s03-directory .s03-name:hover:not(:disabled) { background: #e6faf8; }
+.staff-card .s03-directory button.s03-rename {
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  padding: 0;
+  min-height: 0;
+  max-width: 100%;
+  font: inherit;
+}
+.staff-card .s03-directory button.s03-rename:hover:not(:disabled) { background: transparent; text-decoration: underline; }

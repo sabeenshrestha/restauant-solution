@@ -125,6 +125,8 @@ test('paid venue tickets advance partial quantities once and follow the current 
     assert.equal(ready.find(x => x.status === 'rejected').reason.status, 409);
     let row = (await read(runner)).rows[0];
     assert.equal(row.assignment, 'unassigned');
+    assert.ok(Number.isSafeInteger(row.ticketNumber) && row.ticketNumber > 0);
+    assert.deepEqual(await db.collection('serviceActions').distinct('ticketNumber', { ticketId: t }), [row.ticketNumber]);
     assert.deepEqual(row.modifiers, []);
     assert.equal(row.note, '');
     assert.deepEqual(row.quantities, { awaitingDispatch: 0, sent: 0, preparing: 2, ready: 1, served: 0, cancelled: 0 });

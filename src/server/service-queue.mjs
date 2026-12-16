@@ -92,6 +92,7 @@ function describeTicket(ticket, row, venue, access, assigned, now, warning) {
   const runner = access.role === 'runner';
   return {
     ticketId: hex(ticket._id), version: ticket.version,
+    ...(ticket.ticketNumber && { ticketNumber: ticket.ticketNumber }),
     orderId: typeof row.publicId === 'string' ? row.publicId : hex(row._id),
     reference: typeof row.reference === 'string' && row.reference ? row.reference : 'Paid order',
     destination: hasDestination ? { id: row.table.publicId ?? hex(row.table._id), floor: floor.name, label: row.table.label,
@@ -240,11 +241,11 @@ export async function applyServiceAction(db, identity, publicId, input, now = ne
     if (access.role !== (data.kind === 'serve' ? 'runner' : 'cook')) throw denied();
     const venueId = venue._id;
     // Serialize with venue deactivation and role changes, as with runner assignments.
-    const v = await db.collection('venues').updateOne({ _id: venueId, active: activeVenue },
-      { $inc: { serviceSequence: 1 } }, { session });
+    const sequence = await db.collection('venues').findOneAndUpdate({ _id: venueId, active: activeVenue },
+      { $inc: { serviceSequence: 1 } }, { session, returnDocument: 'after', projection: { serviceSequence: 1 } });
     const m = await db.collection('memberships').updateOne({ _id: member._id, active: true, role: access.role,
       pending: { $ne: true }, unclaimed: { $ne: true } }, { $inc: { administrationSequence: 1 } }, { session });
-    if (!v.matchedCount || !m.matchedCount) throw denied();
+    if (!sequence || !m.matchedCount) throw denied();
     const log = db.collection('serviceActions');
     const key = createHash('sha256').update(`${hex(venueId)}:${data.actionId}`).digest('hex');
     const fingerprint = JSON.stringify(data);
@@ -319,11 +320,14 @@ export async function applyServiceAction(db, identity, publicId, input, now = ne
         return conflict('Acknowledgement is no longer available.', 'conflict', observed);
       update.$set = { acknowledgedAt: now };
     }
+    // The existing venue write provides a unique number, including for concurrent first actions.
+    const ticketNumber = ticket.ticketNumber ?? sequence.serviceSequence;
+    update.$set = { ...update.$set, ticketNumber };
     const result = await tickets.updateOne({ _id: ticket._id, venueId, version: data.expectedVersion }, update, { session });
     if (!result.matchedCount) throw stale();
     const version = data.expectedVersion + 1;
     await log.insertOne({ _id: key, venueId, actionId: data.actionId, actorId: access.staffId,
-      roleAtAction: access.role, ticketId: ticket._id, kind: data.kind, quantity: data.quantity,
+      roleAtAction: access.role, ticketId: ticket._id, ticketNumber, kind: data.kind, quantity: data.quantity,
       expectedVersion: data.expectedVersion, version, fingerprint, receivedAt: now,
       ...(offline && { reportFingerprint, occurredAt: new Date(offline.occurredAt), deviceId: offline.deviceId,
         ...(offline.dependsOn && { dependsOn: offline.dependsOn }) }) }, { session });

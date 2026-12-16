@@ -165,3 +165,27 @@ test('S03 opens an editable profile, scopes history to selection and confirms di
   expect(change).toHaveBeenCalledWith({ venue: 'bistro', staffId: 'cook', version: 4,
     payload: JSON.stringify({ active: false, role: 'cook' }) });
 });
+
+test('a missing venue name can be set independently from membership access', async () => {
+  const unnamed = { ...cook, name: 'Venue staff ref xyz', displayLabel: 'Venue staff ref xyz' };
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [unnamed] });
+  render(directory());
+  fireEvent.click(screen.getByRole('button', { name: 'Add staff name' }));
+  fireEvent.change(screen.getByLabelText('Staff name'), { target: { value: 'Maya Lin' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+  expect(await screen.findByText('Venue staff name updated.')).toBeVisible();
+  expect(change).toHaveBeenCalledWith({ venue: 'bistro', staffId: 'cook', version: 4,
+    payload: JSON.stringify({ directoryName: 'Maya Lin', nameVersion: 0 }) });
+});
+
+test('a name change in another tab invalidates a pending deactivation', () => {
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [cook] });
+  const view = render(directory());
+  fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }));
+  expect(screen.getByRole('dialog')).toBeVisible();
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [{ ...cook, nameVersion: 1, displayLabel: 'New Name' }] });
+  view.rerender(directory());
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText(/Staff access changed/)).toBeVisible();
+  expect(change).not.toHaveBeenCalled();
+});

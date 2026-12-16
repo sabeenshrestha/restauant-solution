@@ -14,6 +14,10 @@ import type { MenuEditorData, MenuInput } from './menu-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
+  name?: string;
+  nameVersion?: number;
+  invitationAddress?: string;
+  ownMembership?: boolean;
   recentActions?: { title: string; at: string; icon: 'flame' | 'check' | 'clock' }[];
   staffId: string;
   role: string;
@@ -31,6 +35,8 @@ export type Candidate = Omit<Member, 'displayLabel'> & { name: string; venueStaf
 type ReviewOptions = { email: string; role: string; review: Review; returningMembers: Candidate[] };
 type TableQrCode = { url: string, image: string, version: number };
 const tableQrPath = (venue: string, table: string) => `venues/${encodeURIComponent(venue)}/tables/${encodeURIComponent(table)}/qr`;
+type Shift = { version: number; clockedIn: boolean; at?: string };
+const shiftPath = (venue: string) => `venues/${encodeURIComponent(venue)}/service/shift`;
 type SaveRequest = { venue: string; payload: string };
 const membersPath = (venue: string) => `venues/${encodeURIComponent(venue)}/members`;
 const directoryTag = (venue: string) => ({ type: 'Directory' as const, id: venue });
@@ -57,8 +63,17 @@ export const staffApi = createApi({
   },
   refetchOnReconnect: true,
   refetchOnFocus: true,
-  tagTypes: ['Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl', 'RunnerAssignments', 'ServiceQueue'],
+  tagTypes: ['Shift', 'Directory', 'VenueSettings', 'Menu', 'FeedbackInbox', 'OrderingControl', 'RunnerAssignments', 'ServiceQueue'],
   endpoints: build => ({
+    myShift: build.query<Shift, string>({
+      query: shiftPath,
+      providesTags: (_result, _error, venue) => [{ type: 'Shift', id: venue }],
+      keepUnusedDataFor: 0,
+    }),
+    recordShift: build.mutation<Shift, { venue: string; version: number; clockedIn: boolean }>({
+      query: ({ venue, ...body }) => ({ url: shiftPath(venue), method: 'POST', body }),
+      invalidatesTags: (_result, _error, { venue }) => [{ type: 'Shift', id: venue }, directoryTag(venue)],
+    }),
     floorRequests: build.query<FloorRequests, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/requests`,
       keepUnusedDataFor: 0,

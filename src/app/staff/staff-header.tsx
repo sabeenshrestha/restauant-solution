@@ -105,6 +105,8 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
         </button>
         <div className="rs-staff-popover" id={`${panelId}-profile`} hidden={menu !== 'profile'}><strong>{profile.name || 'Staff profile'}</strong>
           <Link onNavigate={navigate} href="/staff/profile">Edit profile</Link>
+          {venues.map(row => <Link key={row.id} onNavigate={navigate}
+            href={`/staff/venues/${encodeURIComponent(row.id)}/shift`}>My shift · {row.name}</Link>)}
           <form action={signOutAction} onSubmit={navigate}><button className="rs-staff-sign-out" type="submit">Sign out</button></form>
         </div>
       </div>
