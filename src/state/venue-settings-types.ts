@@ -13,5 +13,6 @@ export type VenueSettingsInput = {
   tables: VenueTable[];
   stations: VenueStation[];
   feedbackRecipient: string;
+  acknowledgementWarningMinutes?: 2 | 5;
 };
 export type VenueSettings = VenueSettingsInput & { version: number };

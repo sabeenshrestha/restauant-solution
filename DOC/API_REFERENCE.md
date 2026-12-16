@@ -64,7 +64,7 @@ A table QR identifies the venue and table. The guest session grants access to th
 | One main cooking, two ready | 1 | 2 | 3 | 1 |
 | The runner serves both ready mains | 1 | 0 | 1 | 1 |
 
-Use `asOf` and station connectivity to show stale data. Connected foreground screens poll about every 10 seconds to meet the 30-second update target. A paid ticket that lacks acknowledgement after two minutes needs the shift manager’s attention.
+Use `asOf` and station connectivity to show stale data. Connected foreground screens poll about every 10 seconds to meet the 30-second update target. A paid ticket that lacks acknowledgement after the venue's configured two or five minutes needs the shift manager’s attention.
 
 The first online S19/S21/S26 implementation uses the existing staff session and venue scope. `GET /venues/{venueId}/service/queue` returns bounded, role-specific rows and an `asOf` timestamp. A paid order must have a persisted `paidAt`; drafts never contribute. Managers see stage counts from the snapshot, cooks see station components, and runners see assignment status without another runner's identity. Stale views are read-only. Each page contains up to 240 components. When `truncated` is true, pass the opaque `nextCursor` as the URL-encoded `cursor` query parameter on the same venue endpoint. An invalid cursor returns 400. Every page checks the current staff scope and permissions.
 
@@ -178,7 +178,7 @@ The same roles can PUT /venues/{venueId}/ordering from the configured origin wit
 
 ### Venue settings implementation (VEN-01)
 
-The management UI reads `GET /venues/{venueId}/settings` with a staff session. It returns `name`, `timeZone`, `serviceHours`, `floors`, `tables`, `stations`, `feedbackRecipient`, and `version`. A super admin sends the same settings fields, without `version`, in a same-origin JSON PUT and passes the quoted latest version via `If-Match`. A stale version returns 409; load the latest settings before retrying. A manager can read settings but cannot save them.
+The management UI reads `GET /venues/{venueId}/settings` with a staff session. It returns `name`, `timeZone`, `serviceHours`, `floors`, `tables`, `stations`, `feedbackRecipient`, `acknowledgementWarningMinutes`, and `version`. The warning accepts only numeric 2 or 5; existing venues without a setting use 2. A settings save without the field preserves the current value. The paid service queue returns the effective warning value and the ticket’s acknowledgement timestamp when present. A super admin sends the same settings fields, without `version`, in a same-origin JSON PUT and passes the quoted latest version via `If-Match`. A stale version returns 409; load the latest settings before retrying. A manager can read settings but cannot save them.
 
 Service windows use `{ day, opensAt, closesAt }`, where Monday is 0 and times are 24-hour venue-local strings. A closing time earlier than the opening time means the following day. Intervals cannot overlap. Floors use `{ id, name }`, tables `{ id, floorId, label }`, and stations `{ id, name, type }` with `kitchen` or `bar`. Edit existing rows by stable ID.
 

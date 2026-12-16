@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { acknowledgementWarningMinutes } from '../state/acknowledgement-warning.mjs';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 
 export class VenueSettingsError extends Error {
@@ -72,7 +73,12 @@ function serviceWindows(input) {
 }
 
 export function validateVenueSettings(input) {
-  record(input, ['name', 'timeZone', 'serviceHours', 'floors', 'tables', 'stations', 'feedbackRecipient'], 'venue settings');
+  const keys = ['name', 'timeZone', 'serviceHours', 'floors', 'tables', 'stations', 'feedbackRecipient'];
+  const configured = input && Object.hasOwn(input, 'acknowledgementWarningMinutes');
+  if (configured) keys.push('acknowledgementWarningMinutes');
+  record(input, keys, 'venue settings');
+  if (configured && input.acknowledgementWarningMinutes !== 2 && input.acknowledgementWarningMinutes !== 5)
+    fail(400, 'Choose 2 or 5 minutes for the kitchen acknowledgement warning.');
   const name = text(input.name, 100, 'venue name');
   let timeZone = text(input.timeZone, 100, 'time zone');
   if (!/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+)$/.test(timeZone))
@@ -112,11 +118,13 @@ export function validateVenueSettings(input) {
   });
   unique(stations, row => row.id, 'Station IDs must be unique.');
   unique(stations, row => compareName(row.name), 'Station names must be unique.');
-  return { name, timeZone, serviceHours: serviceWindows(input.serviceHours), floors, tables, stations, feedbackRecipient };
+  return { name, timeZone, serviceHours: serviceWindows(input.serviceHours), floors, tables, stations, feedbackRecipient,
+    ...(configured && { acknowledgementWarningMinutes: acknowledgementWarningMinutes(input.acknowledgementWarningMinutes) }) };
 }
 
 const projection = {
   timeZone: 1, serviceHours: 1, floors: 1, stations: 1, feedbackRecipient: 1, settingsVersion: 1, name: 1,
+  acknowledgementWarningMinutes: 1,
 };
 
 async function scopedVenue(db, identity, venuePublicId, session, fields = projection) {
@@ -142,6 +150,7 @@ function snapshot(venue, tables) {
     tables: tables.map(row => ({ id: tableId(row), floorId: row.floorId, label: row.label })),
     stations: venue.stations ?? [],
     feedbackRecipient: venue.feedbackRecipient ?? '',
+    acknowledgementWarningMinutes: acknowledgementWarningMinutes(venue.acknowledgementWarningMinutes),
     version: venue.settingsVersion ?? 0,
   };
 }
@@ -183,8 +192,9 @@ export async function readWorkspaceDestinations(db, identity, venuePublicId, wor
   });
 }
 
-function safeSettings({ name, timeZone, serviceHours, floors, tables, stations, version }) {
-  return { name, timeZone, serviceHours, floors, tables, stations, version };
+function safeSettings({ name, timeZone, serviceHours, floors, tables, stations, version, acknowledgementWarningMinutes: warning }) {
+  return { name, timeZone, serviceHours, floors, tables, stations, version,
+    acknowledgementWarningMinutes: acknowledgementWarningMinutes(warning) };
 }
 
 export async function saveVenueSettings(db, identity, venuePublicId, input, expectedVersion) {
@@ -250,7 +260,7 @@ export async function saveVenueSettings(db, identity, venuePublicId, input, expe
     }
     if (changes.length) await db.collection('diningTables').bulkWrite(changes, { session });
 
-    const after = { ...next, version: version + 1 };
+    const after = { ...next, acknowledgementWarningMinutes: next.acknowledgementWarningMinutes ?? before.acknowledgementWarningMinutes, version: version + 1 };
     await db.collection('auditEvents').insertOne({
       venueId, actorId: access.staffId, roleAtAction: access.role, resourceType: 'venue', resourceId: venueId,
       action: 'venue-settings-updated', at: now,

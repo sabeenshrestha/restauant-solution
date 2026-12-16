@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { staffVenueAccess } from './staff-access.mjs';
+import { acknowledgementWarningMinutes } from '../state/acknowledgement-warning.mjs';
 import { MAX_VENUE_TABLES } from './venue-settings.mjs';
 
 const accessRoles = ['manager', 'super_admin'];
@@ -24,7 +25,7 @@ const actions = new Map([
 const categories = new Set([...actions.values()].map(spec => spec.category));
 const pageSize = 20;
 const ref = value => value?._bsontype === 'ObjectId' ? value.toHexString() : '';
-const snapshotFields = ['name', 'timeZone', 'serviceHours.day', 'serviceHours.opensAt', 'serviceHours.closesAt',
+const snapshotFields = ['name', 'timeZone', 'acknowledgementWarningMinutes', 'serviceHours.day', 'serviceHours.opensAt', 'serviceHours.closesAt',
   'floors.id', 'floors.name', 'tables.id', 'tables.label', 'tables.floorId', 'stations.id', 'stations.name',
   'stations.type', 'role', 'active', 'pending'];
 const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourceType: 1, resourceId: 1,
@@ -178,6 +179,10 @@ export function auditChanges(action, safe, tableReference = '') {
   if (action === 'venue-settings-updated' || action === 'venue-created') {
     venueNameChange(details, before?.name, after?.name);
     change(details, 'Time zone', timeZone(before?.timeZone), timeZone(after?.timeZone));
+    if (after?.acknowledgementWarningMinutes === 2 || after?.acknowledgementWarningMinutes === 5)
+      change(details, 'Kitchen acknowledgement warning',
+        before ? `${acknowledgementWarningMinutes(before.acknowledgementWarningMinutes)} minutes` : '',
+        `${after.acknowledgementWarningMinutes} minutes`);
     change(details, 'Service hours', hours(before?.serviceHours), hours(after?.serviceHours));
     layoutChange(details, 'Floors', before?.floors, after?.floors, 'name');
     layoutChange(details, 'Tables', before?.tables, after?.tables, 'label', MAX_VENUE_TABLES);

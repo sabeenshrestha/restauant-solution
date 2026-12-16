@@ -80,8 +80,8 @@ export const staffApi = createApi({
           const next = await fetchPage({ url, params: { cursor } });
           if (next.error) return { error: next.error };
           page = next.data as ServiceQueue;
-          if (page.role !== snapshot.role)
-            return { error: { status: 409, data: { message: 'Service role changed' } } };
+          if (page.role !== snapshot.role || page.acknowledgementWarningMinutes !== snapshot.acknowledgementWarningMinutes)
+            return { error: { status: 409, data: { message: 'Service queue settings changed' } } };
           // A cook ticket can move from active to completed between requests.
           for (const row of page.rows) rows.set(row.ticketId, row);
         }
@@ -131,7 +131,7 @@ export const staffApi = createApi({
         url: `venues/${encodeURIComponent(venue)}/settings`, method: 'PUT', body,
         headers: { 'If-Match': `"${version}"` },
       }),
-      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }] : [],
+      invalidatesTags: (_result, error, { venue }) => !error ? [{ type: 'VenueSettings', id: venue }, { type: 'ServiceQueue', id: venue }] : [],
     }),
     runnerAssignments: build.query<VenueAssignments, string>({
       query: venue => `venues/${encodeURIComponent(venue)}/tables/assignments`,

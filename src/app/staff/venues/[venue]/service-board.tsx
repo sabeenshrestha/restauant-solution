@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { acknowledgementWarningMinutes } from '../../../../state/acknowledgement-warning.mjs';
 import { useServiceFilters } from './service-filters';
 import { staffApi } from '../../../../state/staff-api';
 import '../../service-board.css';
@@ -116,10 +117,61 @@ function orderGroups(rows: ServiceRow[]) {
   return [...groups.values()];
 }
 
+function StalledTicketDetail({ row, items, warning, now, stale, close }: {
+  row: ServiceRow | undefined; items: ServiceRow[]; warning: number; now: number; stale: boolean; close: () => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  const end = row?.acknowledgedAt ? Date.parse(row.acknowledgedAt) : now;
+  const seconds = row ? Math.max(0, Math.floor((end - Date.parse(row.paidAt)) / 1000)) : 0;
+  const elapsed = `${Math.floor(seconds / 60)} min ${seconds % 60} sec`;
+  return <section className="rs-stalled-detail" aria-labelledby="stalled-ticket-title">
+    <div className="service-board-heading">
+      <h3 id="stalled-ticket-title" tabIndex={-1} ref={heading}>Stalled ticket detail</h3>
+      <button type="button" onClick={close}>Back to queue</button>
+    </div>
+    {stale && <p className="service-warning" role="status">Last known view. Refresh to confirm the current ticket status.</p>}
+    {!row ? <p>{stale ? 'Ticket details are unavailable.' : 'This ticket is no longer in the active queue.'}</p> : <>
+      <p role="status" className={row.overdue ? 'service-warning' : 'service-badge'}>
+        {row.acknowledged ? stale ? 'Last known: acknowledged by kitchen.' : 'Stall resolved: acknowledged by kitchen.'
+          : row.overdue ? `Unacknowledged after ${warning} minutes. Check with the station.`
+          : `Awaiting acknowledgement. Current warning threshold: ${warning} minutes.`}
+      </p>
+      <dl className="rs-stalled-metadata">
+        <div><dt>Order</dt><dd>{row.reference}</dd></div>
+        <div><dt>Destination</dt><dd>{row.destination ? `${row.destination.floor} · ${row.destination.label}` : 'Table unavailable'}</dd></div>
+        <div><dt>Station</dt><dd>{row.station}</dd></div>
+        <div><dt>Paid at</dt><dd><time dateTime={row.paidAt}>{new Date(row.paidAt).toLocaleTimeString('en-AU')}</time></dd></div>
+        <div><dt>{row.acknowledgedAt ? 'Time to acknowledge' : 'Elapsed wait'}</dt><dd>{elapsed}</dd></div>
+        <div><dt>Station connection</dt><dd>Not monitored</dd></div>
+      </dl>
+      <h4>Outstanding dishes at this station</h4>
+      <ul className="rs-stalled-dishes">
+        {items.map(item => <li key={item.ticketId}><strong>{count(item)} × {item.name}</strong>
+          <p>{activeStages.filter(stage => item.quantities[stage] > 0)
+            .map(stage => `${item.quantities[stage]} ${names[stage]}`).join(' · ')}</p>
+          {item.modifiers.length > 0 && <p>{item.modifiers.join(' · ')}</p>}
+          {item.note && <p>Dish note: {item.note}</p>}
+        </li>)}
+      </ul>
+    </>}
+  </section>;
+}
+
 export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
   const { query, snapshot, stale, online, now } = useLiveServiceQueue(venue);
   const { floor, setFloor, station, setStation, completed, setCompleted } = useServiceFilters();
   const [filter, setFilter] = useState<ServiceStage | 'all'>('all');
+  const [ticket, setTicket] = useState<string>();
+  const warningHeading = useRef<HTMLHeadingElement>(null);
+  const queueHeading = useRef<HTMLHeadingElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!ticket && restoreFocus.current) {
+      (warningHeading.current ?? queueHeading.current)?.focus();
+      restoreFocus.current = false;
+    }
+  }, [ticket]);
   const title = mode === 'kitchen' ? 'Station board' : mode === 'runner' ? 'Runner deliveries' : 'Live kitchen queue';
   const rows = snapshot?.rows ?? [];
   const floors = [...new Set(rows.flatMap(row => row.destination ? [row.destination.floor] : []))].sort();
@@ -134,10 +186,15 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
     ? (!selectedStation || selectedStation === row.stationId) && (completed ? row.quantities.ready + row.quantities.cancelled > 0 : row.quantities.sent + row.quantities.preparing > 0)
     : mode === 'runner' ? (!selectedFloor || row.destination?.floor === selectedFloor) : filter === 'all' || row.quantities[filter] > 0);
   const groups = orderGroups(filtered);
+  const warning = acknowledgementWarningMinutes(snapshot?.acknowledgementWarningMinutes);
   const waiting = rows.filter(row => row.overdue);
+  const selected = mode === 'management' ? rows.find(row => row.ticketId === ticket) : undefined;
+  const detailItems = selected ? rows.filter(row =>
+    row.orderId === selected.orderId && row.stationId === selected.stationId && count(row) > 0) : [];
+  const detailOpen = mode === 'management' && !!ticket;
   return <section className="service-board" aria-label={title}>
     <div className="service-board-heading">
-      <div><p className="rs-eyebrow">Paid items only</p><h2>{title}</h2></div>
+      <div><p className="rs-eyebrow">Paid items only</p><h2 ref={queueHeading} tabIndex={-1}>{title}</h2></div>
       <button type="button" disabled={!online || query.isFetching} onClick={() => void query.refetch()}>Refresh queue</button>
     </div>
     {snapshot && <p role="status">{stale ? 'Last known view · actions unavailable' : 'Connected'} · Last update {new Date(snapshot.asOf).toLocaleTimeString('en-AU')}</p>}
@@ -147,7 +204,10 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
     {mode === 'runner' && <div className="service-controls" id="runner-floor-filter"><label>Filter by floor<select disabled={!snapshot} value={selectedFloor} onChange={event => setFloor(event.target.value)}>
         <option value="">All floors</option>{floors.map(f => <option key={f}>{f}</option>)}
       </select></label></div>}
-    {snapshot && <>
+    {detailOpen && <StalledTicketDetail row={selected} items={detailItems} warning={warning}
+      now={stale && snapshot ? Date.parse(snapshot.asOf) : now} stale={stale}
+      close={() => { restoreFocus.current = true; setTicket(undefined); }} />}
+    {snapshot && !detailOpen && <>
       {mode === 'kitchen' && <div className="service-controls">
         <label id="station-filter">Preparation station<select value={selectedStation} onChange={event => setStation(event.target.value)}>
           <option value="">All stations</option>{snapshot.stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -155,9 +215,14 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
         <button type="button" id="station-completed-filter" aria-pressed={completed} onClick={() => setCompleted(!completed)}>{completed ? 'Showing ready and cancelled' : 'Show ready and cancelled'}</button>
       </div>}
       {mode === 'management' && <>
-        {!stale && waiting.length > 0 && <div className="service-warning" role="status">
-          <strong>2+ minutes without kitchen acknowledgement</strong>
-          <p>{orderGroups(waiting).map(([row]) => row.reference).join(', ')}. Check with the station.</p>
+        {!stale && waiting.length > 0 && <div className="service-warning rs-stalled-alerts">
+          <h3 ref={warningHeading} tabIndex={-1}>{warning}+ minutes without kitchen acknowledgement</h3>
+          <p>Open a stalled ticket to check which dishes are waiting.</p>
+          <ul>{waiting.map(row => <li key={row.ticketId}>
+            <button type="button" onClick={() => setTicket(row.ticketId)}>
+              View stalled ticket: {row.reference} · {row.station} · {row.name}
+            </button>
+          </li>)}</ul>
         </div>}
         <fieldset className="service-controls"><legend>Queue stage</legend>
           {(['all', ...activeStages] as const).map(stage => {
@@ -182,7 +247,7 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
               <strong>{row.purchasedQty} × {row.name}</strong><span className="service-badge">{row.station}</span>
               <p className="service-summary">{Object.entries(row.quantities).filter(([, n]) => n > 0)
                 .map(([stage, n]) => `${n} ${names[stage as ServiceStage]}`).join(' · ')}</p>
-              {mode === 'kitchen' && <p className="service-summary">{row.acknowledged ? 'Acknowledged' : 'Not acknowledged'}{row.overdue ? ' · Waiting over 2 minutes' : ''}</p>}
+              {mode === 'kitchen' && <p className="service-summary">{row.acknowledged ? 'Acknowledged' : 'Not acknowledged'}{row.overdue ? ` · Waiting at least ${warning} minutes` : ''}</p>}
               {row.modifiers.length > 0 && <p>{row.modifiers.join(' · ')}</p>}{row.note && <p>Dish note: {row.note}</p>}
               <TicketActions venue={venue} mode={mode} row={row} stale={stale} startedAt={snapshot.startedAt} />
             </li>)}</ul>

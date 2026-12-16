@@ -163,3 +163,27 @@ test.each([-45000, 45000])('tablet clock skew of %i ms does not change freshness
   rerender(<ServiceBoard venue="bistro" mode="kitchen" />);
   expect(button).toBeEnabled();
 });
+
+test('manager can inspect a stalled ticket and see it resolve without writing', () => {
+  const stalled = { ...dish, acknowledged: false, overdue: true, quantities: { ...quantities, sent: 2, preparing: 0 } };
+  const unrelated = { ...dish, ticketId: 'ticket-2', stationId: 'bar', name: 'Lassi' };
+  const state = rows => set(rows, { currentData: { startedAt: performance.now(), asOf: new Date().toISOString(),
+    rows, stations: [], acknowledgementWarningMinutes: 5 } });
+  state([stalled, unrelated]);
+  const { rerender } = render(<ServiceBoard venue="bistro" mode="management" />);
+  expect(screen.getByText('5+ minutes without kitchen acknowledgement')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /View stalled ticket: ORD-12/ }));
+  expect(screen.getByRole('heading', { name: 'Stalled ticket detail' })).toHaveFocus();
+  expect(screen.getByText('Unacknowledged after 5 minutes. Check with the station.')).toBeVisible();
+  expect(screen.getByText('2 Sent to kitchen · 1 Ready at pass')).toBeVisible();
+  expect(screen.queryByText(/Lassi/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Acknowledge' })).not.toBeInTheDocument();
+  state([{ ...stalled, acknowledged: true, acknowledgedAt: '2026-12-15T00:04:00.000Z', overdue: false }, unrelated]);
+  rerender(<ServiceBoard venue="bistro" mode="management" />);
+  expect(screen.getByText('Stall resolved: acknowledged by kitchen.')).toBeVisible();
+  expect(screen.getByText('4 min 0 sec')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to queue' }));
+  expect(screen.queryByText('5+ minutes without kitchen acknowledgement')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Live kitchen queue' })).toHaveFocus();
+  expect(save).not.toHaveBeenCalled();
+});

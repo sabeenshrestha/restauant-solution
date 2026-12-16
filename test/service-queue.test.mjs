@@ -71,6 +71,15 @@ test('paid venue tickets advance partial quantities once and follow the current 
     assert.deepEqual(initial.rows[0].modifiers, ['Mild']);
     assert.equal(initial.rows[0].note, 'No chilli');
     assert.equal(initial.rows[0].overdue, true);
+    assert.equal(initial.acknowledgementWarningMinutes, 2);
+    const readAt = milliseconds => readServiceQueue(db, manager, 'bistro', new Date(paidAt.getTime() + milliseconds));
+    assert.equal((await readAt(119999)).rows[0].overdue, false);
+    assert.equal((await readAt(120000)).rows[0].overdue, true);
+    await db.collection('venues').updateOne({ _id: venue }, { $set: { acknowledgementWarningMinutes: 5 } });
+    assert.equal((await readAt(299999)).rows[0].overdue, false);
+    const five = await readAt(300000);
+    assert.equal(five.acknowledgementWarningMinutes, 5);
+    assert.equal(five.rows[0].overdue, true);
     await assert.rejects(write(cook, payload(unpaidTicket, 'acknowledge', 0, 0)), { status: 409 });
     await assert.rejects(write(manager, payload(t, 'acknowledge', 0, 0)), { status: 403 });
     await assert.rejects(write(cook, payload(t, 'start', 0, 1)), { status: 409 });
@@ -79,7 +88,8 @@ test('paid venue tickets advance partial quantities once and follow the current 
     assert.deepEqual(await write(cook, ack), { version: 1, replayed: false });
     assert.deepEqual(await write(cook, ack), { version: 1, replayed: true });
     await assert.rejects(write(cook, { ...ack, expectedVersion: 1 }), { status: 409 });
-    assert.equal((await read(manager)).rows[0].overdue, false);
+    assert.equal((await readAt(400000)).rows[0].overdue, false);
+    assert.equal((await readAt(400000)).rows[0].acknowledgedAt, now.toISOString());
     assert.equal((await write(cook, payload(t, 'start', 1, 3))).version, 2);
 
     const ready = await Promise.allSettled([write(cook, payload(t, 'ready', 2, 1)), write(cook, payload(t, 'ready', 2, 1))]);

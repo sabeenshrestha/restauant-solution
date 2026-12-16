@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ObjectId } from 'mongodb';
+import { acknowledgementWarningMinutes } from '../state/acknowledgement-warning.mjs';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 import { runnerCanDeliver } from './runner-assignments.mjs';
 
@@ -32,7 +33,7 @@ function balances(ticket) {
 
 async function grant(db, identity, publicId, session) {
   const venue = await db.collection('venues').findOne({ publicId, active: activeVenue },
-    { session, projection: { floors: 1, stations: 1 } });
+    { session, projection: { floors: 1, stations: 1, acknowledgementWarningMinutes: 1 } });
   const access = venue && await staffVenueAccess(db, identity, venue._id, session);
   if (!access) throw denied();
   // Pending and unclaimed staff cannot view service details or mutate tickets.
@@ -53,7 +54,7 @@ async function runnerForTable(db, table, session) {
   return member && (member.version ?? 0) === table.assignedRunnerMembershipVersion ? member.staffId : null;
 }
 
-function describeTicket(ticket, row, venue, access, assigned, now) {
+function describeTicket(ticket, row, venue, access, assigned, now, warning) {
   const quantities = balances(ticket);
   const station = venue.stations?.find(x => x.id === ticket.stationId);
   const line = Array.isArray(row.lines) && row.lines.find(x => x.id === ticket.lineId);
@@ -77,7 +78,8 @@ function describeTicket(ticket, row, venue, access, assigned, now) {
     note: !runner && typeof line?.note === 'string' ? line.note.slice(0, 160) : '',
     quantities, purchasedQty: ticket.purchasedQty, paidAt: row.paidAt.toISOString(),
     acknowledged: validDate(ticket.acknowledgedAt),
-    overdue: !validDate(ticket.acknowledgedAt) && quantities.sent > 0 && now - row.paidAt >= 120000,
+    ...(validDate(ticket.acknowledgedAt) && { acknowledgedAt: ticket.acknowledgedAt.toISOString() }),
+    overdue: !validDate(ticket.acknowledgedAt) && quantities.sent > 0 && now - row.paidAt >= warning * 60_000,
     ...(runner && { assignment: !assigned ? 'unassigned' : same(assigned, access.staffId) ? 'mine' : 'assigned' }),
   };
 }
@@ -103,6 +105,7 @@ export async function readServiceQueue(db, identity, publicId, now = new Date(),
   return run(db, async session => {
     const { venue, access } = await grant(db, identity, publicId, session);
     const role = access.role;
+    const warning = acknowledgementWarningMinutes(venue.acknowledgementWarningMinutes);
     const seek = afterTicket(cursor, role === 'cook');
     const selectedStages = role === 'cook' ? ['sent', 'preparing', 'ready', 'cancelled'] : outstanding;
     const rows = await db.collection('tickets').aggregate([
@@ -129,11 +132,11 @@ export async function readServiceQueue(db, identity, publicId, now = new Date(),
       const table = ticket.order.table;
       const key = hex(table?._id);
       if (role === 'runner' && key && !owners.has(key)) owners.set(key, await runnerForTable(db, table, session));
-      const row = describeTicket(ticket, ticket.order, venue, access, owners.get(key), now);
+      const row = describeTicket(ticket, ticket.order, venue, access, owners.get(key), now, warning);
       if (row) result.push(row);
     }
     const last = rows.length > cap ? rows[cap - 1] : null;
-    return { role, asOf: now.toISOString(), truncated: Boolean(last),
+    return { role, asOf: now.toISOString(), acknowledgementWarningMinutes: warning, truncated: Boolean(last),
       ...(last && { nextCursor: `${last.working ? 1 : 0}:${last.order.paidAt.getTime()}:${hex(last._id)}` }),
       stations: (venue.stations ?? []).map(({ id, name }) => ({ id, name })), rows: result };
   });
