@@ -4,3 +4,5 @@ export type AuditEvent = {
   changes: { label: string; before?: string; after: string }[];
 };
 export type AuditPage = { timeZone: string; nextCursor: string | null; events: AuditEvent[] };
+
+export type AuditFilters = { search?: string; from?: string; to?: string };

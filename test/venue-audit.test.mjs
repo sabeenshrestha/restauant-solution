@@ -214,3 +214,51 @@ test('saved large-venue configuration changes appear in the Manager settings his
     await client.close();
   }
 });
+
+test('audit searches older pages and matches only venue-local dates and safe fields', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`audit_search_${new ObjectId().toHexString()}`);
+  const venueId = new ObjectId(), staffId = new ObjectId();
+  const identity = { issuer: 'test', subject: 'audit-search-manager' };
+  const at = new Date('2026-10-03T14:00:00Z'); // Midnight in Sydney on the spring DST change.
+  const event = (action, resourceType, safeChange, when = at, otherVenue = venueId) => ({
+    venueId: otherVenue, actorId: staffId, roleAtAction: 'manager', resourceType, action,
+    resourceId: new ObjectId(), at: when, safeChange,
+  });
+  try {
+    await ensureVenueAuditIndex(db);
+    await db.collection('venues').insertOne({ _id: venueId, publicId: 'search', timeZone: 'Australia/Sydney' });
+    await db.collection('staffIdentities').insertOne({ _id: staffId,
+      identityIssuer: identity.issuer, identitySubject: identity.subject, displayName: 'Search Lead' });
+    await db.collection('memberships').insertOne({ venueId, staffId, active: true, role: 'manager' });
+    await db.collection('auditEvents').insertMany([
+      ...Array.from({ length: 201 }, () => event('ordering-paused', 'venue', {})),
+      event('table-ordering-qr-issued', 'table', { tableLabel: 'Garden #12 🪴', version: 1 }),
+      event('table-ordering-qr-issued', 'table', { tableLabel: 'Old date' }, new Date(+at - 1)),
+      event('table-ordering-qr-issued', 'table', { tableLabel: 'New date' }, new Date('2026-10-04T13:00:00Z')),
+      event('table-ordering-qr-issued', 'table', { tableLabel: 'hidden@example.test', token: 'unpublished secret' }),
+      event('table-ordering-qr-issued', 'table', { tableLabel: 'Unrelated venue' }, at, new ObjectId()),
+    ]);
+    await db.collection('auditEvents').updateMany({ action: 'ordering-paused' }, { $set: { at: new Date(+at + 1) } });
+    const filters = { search: 'gArDeN #12', from: '2026-10-04', to: '2026-10-04' };
+    const first = await readVenueAudit(db, identity, 'search', filters);
+    assert.equal(first.events.length, 0);
+    assert.ok(first.nextCursor);
+    const next = await readVenueAudit(db, identity, 'search', { ...filters, cursor: first.nextCursor });
+    assert.equal(next.events.length, 1);
+    assert.equal(next.nextCursor, null);
+    for (const search of ['Old date', 'New date', 'unrelated venue', 'hidden@example.test', 'unpublished secret']) {
+      const page = await readVenueAudit(db, identity, 'search', { ...filters, search, category: 'qr' });
+      assert.equal(page.events.length, 0, search);
+    }
+    const staff = await readVenueAudit(db, identity, 'search', { ...filters, search: 'search lead', category: 'qr' });
+    assert.equal(staff.events.length, 2);
+    await assert.rejects(readVenueAudit(db, identity, 'search', { from: '2026-02-30' }), { status: 400 });
+    await assert.rejects(readVenueAudit(db, identity, 'search', { from: '2026-10-05', to: '2026-10-04' }), { status: 400 });
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});

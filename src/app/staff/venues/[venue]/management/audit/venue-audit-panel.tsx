@@ -1,8 +1,9 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
-import type { AuditCategory } from '../../../../../../state/venue-audit-types';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { AuditCategory, AuditEvent } from '../../../../../../state/venue-audit-types';
 import { staffApi } from '../../../../../../state/staff-api';
+import { auditCsv } from '../../../../../../state/audit-csv.mjs';
 import './venue-audit.css';
 
 const categories = [
@@ -26,6 +27,13 @@ function message(error: unknown) {
 
 export function VenueAuditPanel({ venue }: { venue: string }) {
   const [category, setCategory] = useState<AuditCategory>('');
+  const [draft, setDraft] = useState({ search: '', from: '', to: '' });
+  const [filters, setFilters] = useState(draft);
+  const [exporting, setExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState('');
+  const exportJob = useRef<AbortController | null>(null);
+  const [fetchPage] = staffApi.useLazyVenueAuditQuery();
+  useEffect(() => () => exportJob.current?.abort(), []);
   const [pages, setPages] = useState(['']);
   const [selectedId, setSelectedId] = useState<string>();
   const detailHeading = useRef<HTMLHeadingElement>(null);
@@ -37,7 +45,7 @@ export function VenueAuditPanel({ venue }: { venue: string }) {
       detailHeading.current?.focus();
     }
   }, [selectedId]);
-  const query = staffApi.useVenueAuditQuery({ venue, category, cursor: pages.at(-1) ?? '' }, { refetchOnMountOrArgChange: true });
+  const query = staffApi.useVenueAuditQuery({ venue, category, ...filters, cursor: pages.at(-1) ?? '' }, { refetchOnMountOrArgChange: true });
   const data = !query.isError ? query.currentData : undefined;
   const older = data?.nextCursor;
   const pageNumber = pages.length;
@@ -52,6 +60,61 @@ export function VenueAuditPanel({ venue }: { venue: string }) {
     setSelectedId(undefined);
   }
 
+  function applyFilters(values: typeof draft) {
+    setFilters({ ...values, search: values.search.trim() });
+    setPages(['']);
+    setSelectedId(undefined);
+    setExportStatus('');
+  }
+
+  async function exportCsv() {
+    if (exportJob.current) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    exportJob.current = controller;
+    setExporting(true);
+    setExportStatus('');
+    const rows: AuditEvent[] = [];
+    try {
+      let cursor = '';
+      let timeZone = 'Australia/Sydney';
+      const seen = new Set<string>();
+      for (let page = 0; ; page++) {
+        if (signal.aborted) return;
+        if (page === 120 || rows.length > 2_000)
+          throw new Error('Too many events to export. Choose a narrower date range.');
+        const request = fetchPage({ venue, category, ...filters, cursor });
+        const abort = () => request.abort();
+        signal.addEventListener('abort', abort, { once: true });
+        let data: Awaited<ReturnType<typeof request.unwrap>>;
+        try { data = await request.unwrap(); }
+        finally { signal.removeEventListener('abort', abort); request.unsubscribe(); }
+        if (signal.aborted) return;
+        timeZone = data.timeZone;
+        rows.push(...data.events);
+        if (!data.nextCursor) break;
+        if (seen.has(data.nextCursor)) throw new Error('The export did not finish. Please try again.');
+        cursor = data.nextCursor;
+        seen.add(cursor);
+      }
+      if (!rows.length) { setExportStatus('No matching audit events to export.'); return; }
+      if (rows.length > 2_000) throw new Error('Too many events to export. Choose a narrower date range.');
+      const file = new Blob([auditCsv(rows, timeZone)], { type: 'text/csv;charset=utf-8' });
+      if (file.size > 8_000_000) throw new Error('This export is too large. Choose a narrower date range.');
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'venue-audit-history.csv';
+      try { link.click(); } finally { window.setTimeout(() => URL.revokeObjectURL(url), 15_000); }
+      setExportStatus('CSV downloaded.');
+    } catch (error) {
+      if (!signal.aborted) setExportStatus(error instanceof Error ? error.message : message(error));
+    } finally {
+      exportJob.current = null;
+      if (!signal.aborted) setExporting(false);
+    }
+  }
+
   function refreshLatest() {
     setSelectedId(undefined);
     if (pageNumber > 1) setPages(['']);
@@ -62,13 +125,34 @@ export function VenueAuditPanel({ venue }: { venue: string }) {
     <header className="s32-controls">
       <div><p className="rs-eyebrow">Venue service ledger</p>
         <p>Read-only history. Times are shown in the venue’s time zone.</p></div>
-      <button type="button" onClick={refreshLatest} disabled={query.isFetching}>Refresh latest events</button>
+      <div className="s32-heading-actions">
+        <button type="button" onClick={refreshLatest} disabled={query.isFetching || exporting}>Refresh latest events</button>
+        <button type="button" onClick={() => void exportCsv()} disabled={query.isFetching || exporting || !data}>
+          {exporting ? 'Exporting…' : 'Export CSV'}
+        </button>
+      </div>
     </header>
-    <label className="s32-category">Event type
-      <select value={category} onChange={event => updateCategory(event.target.value as AuditCategory)}>
-        {categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select>
-    </label>
+    <form className="s32-filters" aria-label="Audit log filters" onSubmit={event => {
+      event.preventDefault();
+      applyFilters(draft);
+    }}>
+      <div className="s32-filter-row">
+        <label className="s32-search">Search history
+          <input type="search" value={draft.search} maxLength={100} placeholder="Search by resource or staff…"
+            onChange={event => setDraft({ ...draft, search: event.target.value })} />
+        </label>
+        <label>From <input type="date" value={draft.from} max={draft.to || undefined}
+          onChange={event => setDraft({ ...draft, from: event.target.value })} /></label>
+        <label>To <input type="date" value={draft.to} min={draft.from || undefined}
+          onChange={event => setDraft({ ...draft, to: event.target.value })} /></label>
+        <button type="submit" disabled={exporting}>Apply filters</button>
+      </div>
+      <fieldset className="s32-pills"><legend>Event type</legend>
+        {categories.map(([value, label]) => <button type="button" key={value}
+          aria-pressed={value === category} disabled={exporting} onClick={() => updateCategory(value)}>{label}</button>)}
+      </fieldset>
+      {exportStatus && <p role="status">{exportStatus}</p>}
+    </form>
     <div className="s32-layout">
       <section className="s32-log" aria-labelledby="s32-log-title">
         <div className="s32-log-heading"><h2 id="s32-log-title" ref={listHeading} tabIndex={-1}>Chronological log</h2>
@@ -77,9 +161,15 @@ export function VenueAuditPanel({ venue }: { venue: string }) {
         {query.isFetching && !data && <p role="status">Loading audit events…</p>}
         {query.isError && <p role="alert">{message(query.error)}</p>}
         {data?.events.length === 0 && <div className="s32-empty">
-          <p><strong>No audit events match this filter.</strong></p>
-          {category ? <button type="button" onClick={() => updateCategory('')}>Clear event filter</button>
-            : <p>{pageNumber > 1 ? 'Go back to newer events or refresh the latest page.' : 'Recorded changes will appear here.'}</p>}
+          <p><strong>{older ? 'No matches in this part of history.' : 'No audit events match on this page.'}</strong></p>
+          {older && <p>Choose Older events to keep searching.</p>}
+          {(category || filters.search || filters.from || filters.to) ?
+            <button type="button" onClick={() => {
+              const empty = { search: '', from: '', to: '' };
+              setDraft(empty);
+              applyFilters(empty);
+              updateCategory('');
+            }}>Clear filters</button> : !older && <p>Recorded changes will appear here.</p>}
         </div>}
         {data && data.events.length > 0 && <ul className="s32-event-list">{data.events.map(event => <li key={event.id}>
           <button type="button" aria-pressed={selected?.id === event.id} aria-controls="s32-event-detail" onClick={() => {

@@ -22,6 +22,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ venueId:
     const query = new URL(req.url).searchParams;
     return Response.json(await readVenueAudit(await staffDatabase(), identity, venueId, {
       category: query.get('category') ?? '', cursor: query.get('cursor'),
+      search: query.get('search') ?? '', from: query.get('from') ?? '', to: query.get('to') ?? '',
     }), { headers });
   } catch (error) {
     const known = error instanceof VenueAuditError;

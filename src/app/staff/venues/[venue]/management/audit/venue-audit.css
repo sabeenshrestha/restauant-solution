@@ -24,3 +24,14 @@
   .s32-layout { grid-template-columns: minmax(0, 1fr); }
   .s32-detail { position: static; }
 }
+
+.s32-filters { display: grid; gap: .8rem; border: 1px solid var(--rs-line); border-radius: var(--rs-radius); padding: .85rem; background: var(--rs-surface); }
+.s32-filter-row, .s32-heading-actions, .s32-pills { display: flex; flex-wrap: wrap; gap: .55rem; }
+.s32-filter-row { align-items: end; }
+.s32-search { flex: 1 1 15rem; }
+.s32-filter-row input, .s32-filter-row button, .s32-heading-actions button, .s32-pills button { min-height: 44px; }
+.s32-pills button { border-radius: 999px; }
+.s32-pills button[aria-pressed="true"] { border-color: var(--rs-teal); background: var(--rs-teal-soft); color: var(--rs-teal-dark); }
+
+.s32-filters .s32-pills { border: 0; padding: 0; margin: 0; min-width: 0; }
+.s32-pills legend { margin-block-end: .3rem; }
