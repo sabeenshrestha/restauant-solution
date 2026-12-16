@@ -133,9 +133,10 @@ export function ConflictReview({ venue }: { venue: string }) {
         <span className="s25-chip s25-warm">Offline Report · {time(row.reportedAt, zone)}</span>
         <h2>Disputed Offline Report</h2>
         <dl>
-          <div><dt>Reporter</dt><dd>{row.reporter ?? row.role}</dd></div>
+          <div><dt>Reporter</dt><dd>{row.reporter ? `${row.reporter} (${row.role})` : row.role}</dd></div>
           <div className="s25-inset"><dt>Reported Action</dt><dd>{row.kind ? action[row.kind] : 'Offline report'}{row.dish ? ` · ${row.dish}` : ''}</dd></div>
-          <div><dt>Reported Quantity</dt><dd>{row.quantity}</dd></div>
+          <div className="s25-facts"><div><dt>Report Time</dt><dd>{time(row.reportedAt, zone)}</dd></div>
+            <div><dt>Reported Quantity</dt><dd>{row.quantity}</dd></div></div>
           <div><dt>Device / Session</dt><dd>Original signed-in staff device</dd></div>
         </dl>
       </section>
