@@ -1,6 +1,6 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { FloorRequests } from './floor-request-types';
-import { queueLifetime, type ExpediterOrder, type ServiceAction, type ServiceQueue } from './service-queue-types.ts';
+import { queueLifetime, type ExpediterOrder, type ServiceAction, type ServiceQueue, type TransferOrder, type TransferInput, type TransferResult } from './service-queue-types.ts';
 import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { OrderingControl } from './ordering-control-types';
 import type { FeedbackCaseUpdate, FeedbackInbox, FeedbackStateFilter } from './feedback-types';
@@ -93,6 +93,16 @@ export const staffApi = createApi({
     expediterOrder: build.query<ExpediterOrder, { venue: string; reference: string }>({
       query: ({ venue, reference }) => ({ url: `venues/${encodeURIComponent(venue)}/service/expediter`, params: { reference } }),
       keepUnusedDataFor: 0,
+    }),
+    orderTransfer: build.query<TransferOrder, { venue: string; reference: string }>({
+      query: ({ venue, reference }) => ({ url: `venues/${encodeURIComponent(venue)}/service/transfer`, params: { reference } }),
+      keepUnusedDataFor: 0,
+    }),
+    transferOrder: build.mutation<TransferResult, { venue: string; orderId: string; body: TransferInput }>({
+      query: ({ venue, orderId, body }) => ({
+        url: `venues/${encodeURIComponent(venue)}/orders/${encodeURIComponent(orderId)}/table`, method: 'PUT', body,
+      }),
+      invalidatesTags: (_result, _error, { venue }) => [{ type: 'ServiceQueue', id: venue }],
     }),
     reportStationHeartbeat: build.mutation<{ lastSeenAt: string }, { venue: string; stationId: string }>({
       query: ({ venue, stationId }) => ({

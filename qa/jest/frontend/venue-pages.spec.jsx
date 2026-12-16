@@ -312,9 +312,9 @@ test('the assignment editor only renders for venue managers with management acce
 
 
 test.each([
-  ['Manager', true, 16],
-  ['Super Admin', false, 19],
-  ['Super Admin', true, 20],
+  ['Manager', true, 17],
+  ['Super Admin', false, 20],
+  ['Super Admin', true, 21],
 ])('venue navigation renders one SVG per label for %s with feedback QR %s', (roleLabel, feedbackQr, count) => {
   render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel={roleLabel} feedbackQr={feedbackQr} current="settings" />);
   const nav = screen.getByRole('navigation', { name: 'Venue navigation' });
@@ -333,6 +333,9 @@ test.each([
   expect(nav.querySelector('[aria-current=location] svg')).toHaveAttribute('data-venue-icon', 'venue');
   expect(within(nav).getByRole('link', { name: 'Floors & tables' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#floors-tables');
   expect(within(nav).getByRole('link', { name: 'Feedback & alerts' })).toHaveAttribute('href', '/staff/venues/bistro/management/settings#feedback-settings');
+  const transfer = within(nav).getByRole('link', { name: 'Transfer one order' });
+  expect(transfer).toHaveAttribute('href', '/staff/venues/bistro/management/transfer-order');
+  expect(transfer.querySelector('svg')).toHaveAttribute('data-venue-icon', 'transfer');
   expect(within(nav).queryByRole('link', { name: 'Add venue' }) !== null).toBe(roleLabel === 'Super Admin');
   expect(within(nav).queryByRole('link', { name: 'Feedback QR code' }) !== null).toBe(roleLabel === 'Super Admin' && feedbackQr);
 });

@@ -1,0 +1,22 @@
+.rs-order-transfer .rs-transfer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.rs-order-transfer .rs-transfer-card {
+  min-width: 0;
+  border: 1px solid var(--rs-border, #cddfda);
+  background: var(--rs-surface, #fff);
+  padding: clamp(.85rem, 3vw, 1.4rem);
+  overflow-wrap: anywhere;
+}
+.rs-transfer-card h2 { margin: .35rem 0 .75rem; }
+.rs-transfer-card h3 { margin: 1rem 0 .45rem; }
+.rs-transfer-card p { margin: .65rem 0; }
+.rs-transfer-card select { display: block; width: 100%; min-height: 44px; margin: .4rem 0; }
+.rs-transfer-card .rs-transfer-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.rs-order-transfer button.rs-transfer-primary:not(:disabled) { background: #146b5f; color: #fff; border-color: #146b5f; }
+@media (max-width: 960px) {
+  .rs-order-transfer .rs-transfer-grid { grid-template-columns: minmax(0, 1fr); }
+}

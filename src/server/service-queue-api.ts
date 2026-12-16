@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { staffScope } from './staff-scope.mjs';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
-import { applyServiceAction, readExpediterOrder, readServiceQueue, reportStationHeartbeat, ServiceQueueError } from './service-queue.mjs';
+import { applyServiceAction, readExpediterOrder, readServiceQueue, reportStationHeartbeat, readOrderTransfer, transferOrder, ServiceQueueError } from './service-queue.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
@@ -30,7 +30,7 @@ async function bodyOf(req: Request) {
   } finally { reader.releaseLock(); }
 }
 
-export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } = false) {
+export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } | { transfer: true } | { orderId: string } = false) {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new ServiceQueueError(401, 'Sign in to continue.');
@@ -45,12 +45,16 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
       const reference = new URL(req.url).searchParams.get('reference');
       return Response.json(await readExpediterOrder(await staffDatabase(), identity, venue, reference), { headers });
     }
+    if (typeof write === 'object' && 'transfer' in write) {
+      const reference = new URL(req.url).searchParams.get('reference');
+      return Response.json(await readOrderTransfer(await staffDatabase(), identity, venue, reference), { headers });
+    }
     if (!write) {
       const cursor = new URL(req.url).searchParams.get('cursor');
       return Response.json(await readServiceQueue(await staffDatabase(), identity, venue, new Date(), cursor), { headers });
     }
     if (req.headers.get('origin') !== config.origin) throw new ServiceQueueError(403, 'A same-origin request is required.');
-    if (typeof write === 'object') {
+    if (typeof write === 'object' && 'stationId' in write) {
       // Proxies may represent an empty POST as a stream rather than null.
       const reader = req.body?.getReader();
       if (reader) {
@@ -70,6 +74,8 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new ServiceQueueError(400, 'Send a JSON service action.');
     const body = await bodyOf(req);
+    if (typeof write === 'object' && 'orderId' in write)
+      return Response.json(await transferOrder(await staffDatabase(), identity, venue, write.orderId, body), { headers });
     return Response.json(await applyServiceAction(await staffDatabase(), identity, venue, body), { headers });
   } catch (error) {
     const known = error instanceof ServiceQueueError;
