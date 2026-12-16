@@ -1,6 +1,6 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { FloorRequests } from './floor-request-types';
-import { queueLifetime, type ServiceAction, type ServiceQueue } from './service-queue-types.ts';
+import { queueLifetime, type ExpediterOrder, type ServiceAction, type ServiceQueue } from './service-queue-types.ts';
 import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { OrderingControl } from './ordering-control-types';
 import type { FeedbackCaseUpdate, FeedbackInbox, FeedbackStateFilter } from './feedback-types';
@@ -88,6 +88,10 @@ export const staffApi = createApi({
         return { data: { ...snapshot, startedAt, rows: [...rows.values()], truncated: false, nextCursor: undefined } };
       },
       providesTags: (_result, _error, venue) => [{ type: 'ServiceQueue', id: venue }],
+      keepUnusedDataFor: 0,
+    }),
+    expediterOrder: build.query<ExpediterOrder, { venue: string; reference: string }>({
+      query: ({ venue, reference }) => ({ url: `venues/${encodeURIComponent(venue)}/service/expediter`, params: { reference } }),
       keepUnusedDataFor: 0,
     }),
     reportStationHeartbeat: build.mutation<{ lastSeenAt: string }, { venue: string; stationId: string }>({

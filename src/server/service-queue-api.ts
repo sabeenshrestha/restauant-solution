@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { staffScope } from './staff-scope.mjs';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
-import { applyServiceAction, readServiceQueue, reportStationHeartbeat, ServiceQueueError } from './service-queue.mjs';
+import { applyServiceAction, readExpediterOrder, readServiceQueue, reportStationHeartbeat, ServiceQueueError } from './service-queue.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
@@ -30,7 +30,7 @@ async function bodyOf(req: Request) {
   } finally { reader.releaseLock(); }
 }
 
-export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } = false) {
+export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } = false) {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new ServiceQueueError(401, 'Sign in to continue.');
@@ -40,6 +40,10 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
     if (req.headers.get('X-Staff-Scope') !== staffScope(identity, venue)) {
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
+    }
+    if (typeof write === 'object' && 'expediter' in write) {
+      const reference = new URL(req.url).searchParams.get('reference');
+      return Response.json(await readExpediterOrder(await staffDatabase(), identity, venue, reference), { headers });
     }
     if (!write) {
       const cursor = new URL(req.url).searchParams.get('cursor');

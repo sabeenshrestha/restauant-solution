@@ -192,6 +192,7 @@ Staff invitations create an inactive, pending venue entry. With staff invitation
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |
 |---|---|---|---:|---|---|
+| `GET /venues/{venueId}/service/expediter?reference={reference}` | `readExpediterOrder` | Manager or Super Admin | 200 | — | KIT-03 |
 | `GET /venues/{venueId}/service/queue` | `readServiceQueue` | authorised venue staff | 200 | — | KIT-01, KIT-02, KIT-03, RUN-01, RUN-02, QUE-01, QUE-02, QUE-03, QUE-04 |
 | `POST /venues/{venueId}/stations/{stationId}/heartbeat` | `reportStationHeartbeat` | cook | 200 | — | QUE-04 |
 | `PUT /venues/{venueId}/tables/{tableId}/assignment` | `setRunnerAssignment` | manager or super admin | 200 | — | RUN-01 |
@@ -202,6 +203,10 @@ Staff invitations create an inactive, pending venue entry. With staff invitation
 | `GET /venues/{venueId}/requests` | `readFloorRequests` | authorised venue staff | 200 | — | RUN-04 |
 | `PATCH /venues/{venueId}/requests/{requestId}` | `advanceFloorRequest` | authorised venue staff | 200 | — | RUN-04 |
 | `POST /venues/{venueId}/service/conflicts/import` | `importOfflineReport` | manager or super admin | 200 | Yes | KIT-04, KIT-05 |
+
+### Whole-order expediter (KIT-03)
+
+Looks up one exact paid order reference inside the signed-in Manager or Super Admin's venue. Returns the current table destination, paid time and quantity balances grouped by station, including served and cancelled components that may no longer appear in the active queue. No guest, order note or payment details are returned. An unmatched or unpaid reference returns 404, ambiguous or incomplete ticket data returns 409. A paid order with no station tickets returns an empty view, not a completion. Read-only; stations and runners retain their existing workflow.
 
 ### Station check-ins (QUE-04)
 

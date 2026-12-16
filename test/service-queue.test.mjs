@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { parseServiceAction, readServiceQueue, applyServiceAction, reportStationHeartbeat } from '../src/server/service-queue.mjs';
+import { parseServiceAction, readServiceQueue, applyServiceAction, reportStationHeartbeat, readExpediterOrder } from '../src/server/service-queue.mjs';
 import { updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
 
 const payload = (ticket, kind, expectedVersion, quantity, extra = {}) => ({
@@ -65,6 +65,21 @@ test('paid venue tickets advance partial quantities once and follow the current 
 
     await assert.rejects(read(foreign), { status: 403 });
     const initial = await read(cook);
+    const view = actor => readExpediterOrder(db, actor, 'bistro', 'ORD-QA', now);
+    for (const actor of [cook, runner, foreign]) await assert.rejects(view(actor), { status: 403 });
+    await assert.rejects(readExpediterOrder(db, manager, 'bistro', 'not a ref', now), { status: 400 });
+    await assert.rejects(readExpediterOrder(db, manager, 'bistro', 'MISSING', now), { status: 404 });
+    const otherDish = await db.collection('tickets').insertOne({ ...ticket, orderId: order,
+      stationId: 'bar', version: 1, purchasedQty: 1, stages: { served: 1 } });
+    const wrongVenueDish = await db.collection('tickets').insertOne({ ...ticket, venueId: outside, orderId: order });
+    const exp = await view(manager);
+    assert.deepEqual(exp.destination, { floor: 'Upstairs', label: 'Table 12' });
+    assert.deepEqual(exp.rows.map(x => [x.stationId, x.quantities.sent, x.quantities.served]), [['bar', 0, 1], ['grill', 3, 0]]);
+    assert.equal(exp.rows.some(row => 'note' in row || 'tableId' in row), false);
+    await db.collection('tickets').deleteMany({ _id: { $in: [otherDish.insertedId, wrongVenueDish.insertedId] } });
+    const clash = await db.collection('orders').insertOne({ venueId: venue, reference: 'ORD-QA', paidAt, paymentState: 'paid' });
+    await assert.rejects(view(manager), { status: 409 });
+    await db.collection('orders').deleteOne({ _id: clash.insertedId });
     assert.equal(initial.rows.length, 1);
     assert.equal(initial.stations[0].lastSeenAt, undefined);
     assert.equal((await read(manager)).stations[0].lastSeenAt, null);
