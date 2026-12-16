@@ -1,9 +1,11 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import type { FloorRequest } from '../../../../state/floor-request-types';
 import { staffApi } from '../../../../state/staff-api';
 
 const filters = [['all', 'All open'], ['open', 'Unclaimed'], ['mine', 'Claimed by me']] as const;
+const kindLabel = { water: 'Water', clearing: 'Clearing' } as const;
 const date = new Intl.DateTimeFormat('en-AU', { timeStyle: 'short', dateStyle: 'short' });
 
 export function FloorRequestsPanel({ venue, pageHeading = false }: { venue: string; pageHeading?: boolean }) {
@@ -17,14 +19,15 @@ export function FloorRequestsPanel({ venue, pageHeading = false }: { venue: stri
   const data = query.currentData;
   const visible = data?.rows.filter(row => filter === 'all' || (filter === 'open' ? row.state === 'open' : row.mine)) ?? [];
 
-  async function act(id: string, action: 'claim' | 'complete') {
+  async function act(row: FloorRequest, action: 'claim' | 'complete') {
+    const { id, kind } = row;
     if (lock.current || query.isError) return;
     lock.current = true;
     setBusy(id);
     setNotice('');
     try {
       await advance({ venue, id, action }).unwrap();
-      setNotice(action === 'claim' ? 'Water request claimed.' : 'Water request completed.');
+      setNotice(`${kindLabel[kind]} request ${action === 'claim' ? 'claimed' : 'completed'}.`);
     } catch (error) {
       setNotice(error && typeof error === 'object' && 'status' in error && error.status === 409
         ? 'Another staff member updated this request. Check the latest queue.'
@@ -56,15 +59,15 @@ export function FloorRequestsPanel({ venue, pageHeading = false }: { venue: stri
         {visible.map(row => <li key={row.id}>
           <div>
             <h3>{row.floorName} · {row.tableLabel}</h3>
-            <p><strong>Water</strong> · {row.state === 'open' ? 'Open · Unclaimed' : row.mine ? 'Claimed by you' : 'Claimed by another staff member'}</p>
+            <p><strong>{kindLabel[row.kind]}</strong> · {row.state === 'open' ? 'Open · Unclaimed' : row.mine ? 'Claimed by you' : 'Claimed by another staff member'}</p>
             <p>Requested <time dateTime={row.createdAt}>{date.format(new Date(row.createdAt))}</time></p>
-            {row.state === 'open' && <p>Any staff member can fulfil water.</p>}
+            {row.state === 'open' && row.kind === 'water' && <p>Any staff member can fulfil water.</p>}
           </div>
           {(row.state === 'open' || row.mine || data.canManage) && <button type="button"
             disabled={!!busy || query.isError}
-            aria-label={`${row.state === 'open' ? 'Claim water for' : 'Complete water for'} ${row.floorName} · ${row.tableLabel}`}
-            onClick={() => void act(row.id, row.state === 'open' ? 'claim' : 'complete')}>
-            {busy === row.id ? 'Updating…' : row.state === 'open' ? 'Claim water' : 'Complete request'}
+            aria-label={`${row.state === 'open' ? 'Claim' : 'Complete'} ${row.kind} for ${row.floorName} · ${row.tableLabel}`}
+            onClick={() => void act(row, row.state === 'open' ? 'claim' : 'complete')}>
+            {busy === row.id ? 'Updating…' : row.state === 'open' ? `Claim ${row.kind}` : 'Complete request'}
           </button>}
         </li>)}
       </ul> : <p>No requests in this view.</p>}

@@ -28,14 +28,14 @@ Baseline tested on [develop at 788c384](https://github.com/sabeenshrestha/restau
 | S13 Guest payment handoff | **Pending** | — | End-to-end workflow |
 | S14 Payment return and recovery | **Pending** | — | End-to-end workflow |
 | S15 Receipt and another round | **Pending** | — | End-to-end workflow |
-| S16 Immediate table help | **Water slice** | Table destination, Request water, confirmation and retry with in-person fallback. | Clearing, other help, and push notifications are out of this slice. |
+| S16 Immediate table help | **Water and clearing** | Table destination, Request water and Clear plates, separate confirmations and retry with in-person fallback. | General help and push notifications are out of scope. |
 | S17 Guest feedback | **Passed** — Validation, retry and case reference | Phone-oriented category cards, field and summary validation, optional table/order disclosure, and a separate confirmation with category and copyable case reference. Table help gives in-person directions. | No immediate staff alert, guest contact collection or FB-04 privacy sign-off; live feedback stays gated. |
 | S18 Assisted ordering and guest link | **Pending** | — | End-to-end workflow |
 | S19 Station board | **Passed** — Partial preparation, station navigation, clock skew and stale action rejection | Paid station work, acknowledgement, partial or full preparation/ready actions, and read-only stale views. | No offline action queue or production payment dispatch. |
 | S20 Whole-order expediter | **Pending** | — | End-to-end workflow |
 | S21 Runner deliveries | **Passed** — Ready quantities, assignment checks and floor reset after delivery | Floor filtering, ready and outstanding quantities, and partial serving guarded by live assignment, destination and ticket revisions. | No offline replay or cancellation writer. |
 | S22 Runner handover | **Passed** — Handover confirmation and stale revisions | Floor filter and explicit handover confirmation with the latest outstanding work. | Does not move an order or mark a dish served. |
-| S23 Floor requests and claims | **Water slice** | Active queue, filters, one claimant, completion and Manager visibility. | Reassignment, turnover handoff and offline work remain separate. |
+| S23 Floor requests and claims | **Water and clearing** | Active queue, filters, one claimant per request, independent completion and Manager visibility. | Reassignment, turnover handoff and offline work remain separate. |
 | S24 Offline work and reconnect | **Pending** | Guest drafts survive disconnection and service boards restrict stale writes. | Queued offline actions and replay on reconnect |
 | S25 Manager conflict review | **Pending** | — | End-to-end workflow |
 | S26 Live kitchen queue | **Passed** — Multi-page order counts and overdue warnings | Distinct order counts, stage dish counts, elapsed waits, stale views and a two-minute unacknowledged warning. | No station heartbeat, push paging or manager acknowledgement override. |

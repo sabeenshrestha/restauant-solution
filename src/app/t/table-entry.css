@@ -104,5 +104,5 @@
 
 .rs-table-help-panel { display: grid; gap: .65rem; margin-top: .75rem; }
 .rs-table-help-panel :is(h2, p) { margin: 0; }
-.rs-water-option { display: grid; gap: .25rem; padding: .75rem; border: 1px solid currentColor; }
+.rs-table-help-option { display: grid; gap: .25rem; padding: .75rem; border: 1px solid currentColor; }
 .rs-table-help-panel button { min-height: 44px; }

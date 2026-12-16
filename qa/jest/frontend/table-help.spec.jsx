@@ -31,3 +31,19 @@ test('offline guests get the in-person fallback, not a queued write', () => {
   expect(screen.getByText(/you’re offline/i)).toBeInTheDocument();
   expect(global.fetch).not.toHaveBeenCalled();
 });
+
+test('water and clearing at one table use separate keys and independent confirmations', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ received: true }) });
+  render(<TableHelp {...props} />);
+  fireEvent.click(screen.getByText('Need table help?'));
+  fireEvent.click(screen.getByRole('button', { name: 'Clear plates' }));
+  await screen.findByText('Clearing request received.');
+  expect(button()).toBeEnabled();
+  fireEvent.click(button());
+  await screen.findByText('Water request received.');
+  expect(screen.getByText('Clearing request received.')).toBeInTheDocument();
+  const [clearing, water] = global.fetch.mock.calls.map(call => call[1]);
+  expect(JSON.parse(clearing.body)).toEqual({ kind: 'clearing' });
+  expect(JSON.parse(water.body)).toEqual({ kind: 'water' });
+  expect(clearing.headers['Idempotency-Key']).not.toBe(water.headers['Idempotency-Key']);
+});
