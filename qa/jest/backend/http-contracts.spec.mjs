@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { cancelUnserved, readOrderCancellation } from '../../../src/server/order-cancellation.mjs';
+import { POST as submitCancellation } from '../../../src/app/api/v1/venues/[venueId]/orders/[orderId]/cancellations/route';
+import { GET as prepareCancellation } from '../../../src/app/api/v1/venues/[venueId]/service/cancellation/route';
 import { readOrderLookup, OrderLookupError } from '../../../src/server/order-lookup.mjs';
 import { GET as lookupOrders } from '../../../src/app/api/v1/venues/[venueId]/orders/route';
 import { reportStationHeartbeat, readOrderTransfer, transferOrder } from '../../../src/server/service-queue.mjs';
@@ -43,6 +46,7 @@ jest.mock('../../../src/server/order-lookup.mjs', () => ({
     constructor(status, message) { super(message); this.status = status; }
   },
 }));
+jest.mock('../../../src/server/order-cancellation.mjs', () => ({ cancelUnserved: jest.fn(), readOrderCancellation: jest.fn() }));
 jest.mock('../../../src/server/service-queue.mjs', () => ({ reportStationHeartbeat: jest.fn(), readOrderTransfer: jest.fn(), transferOrder: jest.fn(), ServiceQueueError: class extends Error { constructor(status, message) { super(message); this.status = status; } } }));
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
@@ -448,4 +452,23 @@ test('order lookup requires a current staff scope and returns only a private rea
   await response(lookupOrders, request(), 403);
   const unavailable = await response(lookupOrders, request(), 503);
   expect(await unavailable.text()).not.toContain('private connector detail');
+});
+
+test('cancellation lookup is private and cancellation POST requires the same origin and staff scope', async () => {
+  const orderId = '1'.repeat(24);
+  const token = '00000000-0000-4000-8000-000000000001';
+  const input = { ticketId: '2'.repeat(24), expectedVersion: 1, quantity: 1, sourceStage: 'ready', reason: 'guest' };
+  const headers = { 'Idempotency-Key': token };
+  const post = overrides => submitCancellation(request('POST', { ...headers, ...overrides }, JSON.stringify(input)), context({ orderId }));
+  readOrderCancellation.mockResolvedValueOnce({ reference: 'QA-CANCEL' });
+  await response(prepareCancellation, request('GET', {}, undefined, '?reference=QA-CANCEL'), 200);
+  expect(readOrderCancellation).toHaveBeenCalledWith(db, identity, 'bistro', 'QA-CANCEL');
+  expect((await post({ origin: 'https://other.example.test' })).status).toBe(403);
+  expect((await post({ 'X-Staff-Scope': 'old' })).status).toBe(409);
+  expect(cancelUnserved).not.toHaveBeenCalled();
+  cancelUnserved.mockResolvedValueOnce({ refundState: 'awaiting_decision' });
+  const done = await post({});
+  expect(done.status).toBe(200);
+  expect(done.headers.get('cache-control')).toBe('private, no-store');
+  expect(cancelUnserved).toHaveBeenCalledWith(db, identity, 'bistro', orderId, token, input);
 });

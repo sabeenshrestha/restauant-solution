@@ -14,6 +14,7 @@ const categories = [
   ['ordering', 'Ordering controls'],
   ['assignments', 'Runner assignments'],
   ['orders', 'Order transfers'],
+  ['cancellations', 'Order cancellations'],
 ] as const;
 
 function message(error: unknown) {

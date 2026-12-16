@@ -98,7 +98,7 @@ export function StaffWorkspaceFrame({ navigation, children, mode = 'sidebar' }: 
 export function ManagementFrame({ children, ...props }: Omit<NavigationProps, 'current'> & { children: ReactNode }) {
   const page = useSelectedLayoutSegment();
   // The menu editor supplies the same frame with its unsaved-draft guard.
-  if (page === 'menu') return children;
+  if (page === 'menu' || page === 'cancel-quantity') return children;
   return <StaffWorkspaceFrame navigation={<VenueNavigation {...props} current={page ?? ''} />}>
     {children}
   </StaffWorkspaceFrame>;

@@ -4,6 +4,8 @@ import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { applyServiceAction, readExpediterOrder, readServiceQueue, reportStationHeartbeat, readOrderTransfer, transferOrder, ServiceQueueError } from './service-queue.mjs';
 
+import { cancelUnserved, readOrderCancellation } from './order-cancellation.mjs';
+
 const headers = { 'Cache-Control': 'private, no-store' };
 
 async function bodyOf(req: Request) {
@@ -30,7 +32,7 @@ async function bodyOf(req: Request) {
   } finally { reader.releaseLock(); }
 }
 
-export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } | { transfer: true } | { orderId: string } = false) {
+export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } | { transfer: true } | { cancellation: true } | { cancelOrderId: string } | { orderId: string } = false) {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new ServiceQueueError(401, 'Sign in to continue.');
@@ -48,6 +50,10 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
     if (typeof write === 'object' && 'transfer' in write) {
       const reference = new URL(req.url).searchParams.get('reference');
       return Response.json(await readOrderTransfer(await staffDatabase(), identity, venue, reference), { headers });
+    }
+    if (typeof write === 'object' && 'cancellation' in write) {
+      const reference = new URL(req.url).searchParams.get('reference');
+      return Response.json(await readOrderCancellation(await staffDatabase(), identity, venue, reference), { headers });
     }
     if (!write) {
       const cursor = new URL(req.url).searchParams.get('cursor');
@@ -74,6 +80,9 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new ServiceQueueError(400, 'Send a JSON service action.');
     const body = await bodyOf(req);
+    if (typeof write === 'object' && 'cancelOrderId' in write)
+      return Response.json(await cancelUnserved(await staffDatabase(), identity, venue, write.cancelOrderId,
+        req.headers.get('Idempotency-Key'), body), { headers });
     if (typeof write === 'object' && 'orderId' in write)
       return Response.json(await transferOrder(await staffDatabase(), identity, venue, write.orderId, body), { headers });
     return Response.json(await applyServiceAction(await staffDatabase(), identity, venue, body), { headers });
