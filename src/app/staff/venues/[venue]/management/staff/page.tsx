@@ -1,4 +1,6 @@
-import { VenueLabel } from '../venue-icon';
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/plus-jakarta-sans/wght.css';
+import './directory.css';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireIdentity } from '../../../../access';
@@ -24,9 +26,10 @@ export default async function StaffDirectory({
       <Link href={`/staff/venues/${encodeURIComponent(venue)}/management`}>
         Back to venue queue
       </Link>
-      <h1><VenueLabel icon="staff">Staff directory</VenueLabel></h1>
-      <p>{grant.name}</p>
       <Directory
+        key={venue}
+        venueName={grant.name}
+        timeZone={grant.timeZone}
         venue={venue}
         roles={assignableRoles(grant.role)}
       />

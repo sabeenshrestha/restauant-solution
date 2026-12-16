@@ -87,7 +87,7 @@ jest.mock('../../../src/app/staff/venues/[venue]/management/feedback-qr/feedback
 jest.mock('../../../src/app/staff/venues/[venue]/management/settings/venue-settings-editor', () => ({ __esModule: true,
   default: ({ editable }) => <p>{editable ? 'Can edit settings' : 'Read only settings'}</p>,
 }));
-jest.mock('../../../src/app/staff/venues/[venue]/management/staff/directory', () => () => null);
+jest.mock('../../../src/app/staff/venues/[venue]/management/staff/directory', () => ({ venueName, roles }) => <p>{venueName} directory for {roles.join(', ')}</p>);
 
 const ctx = (fields = {}) => ({ params: Promise.resolve({ venue:'bistro', ...fields }) });
 const cookieJar = { get: jest.fn(), set: jest.fn(), delete: jest.fn() };
@@ -257,7 +257,7 @@ test('venue settings distinguishes Manager read-only access from Super Admin edi
   v.rerender(await SettingsPage(ctx()));
   expect(screen.getByText('Can edit settings')).toBeVisible();
   v.rerender(await DirectoryPage(ctx()));
-  expect(screen.getByRole('heading',{name:'Staff directory'})).toBeVisible();
+  expect(screen.getByText(/Bistro directory for/)).toBeVisible();
 });
 
 test('public table and feedback pages render valid entries, not-found and retry states', async () => {

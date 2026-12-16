@@ -23,12 +23,12 @@ beforeEach(() => {
 
 test('selects a staff detail, keeps role restrictions, and confirms the exact selected deactivation', async () => {
   render(<Directory venue="bistro" roles={['cook', 'runner']} />);
-  expect(screen.queryByRole('button', { name: 'Edit access for Venue Lead' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit Role for Venue Lead' })).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search staff' }), { target: { value: 'runner' } });
   expect(screen.queryByRole('button', { name: /Venue Lead/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Floor Runner runner/ }));
   expect(screen.getByRole('heading', { name: 'Floor Runner' })).toHaveFocus();
-  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Floor Runner' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Role for Floor Runner' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Enable venue access' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   let drawer = screen.getByRole('dialog', { name: 'Confirm access change' });
@@ -65,7 +65,7 @@ test.each(['runner', 'no-one-matches'])('filtering an edited cook by "%s" closes
   staffApi.useDirectoryQuery.mockReturnValue({ currentData: [cook, ...members], refetch: jest.fn() });
   render(directory());
   fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Line Cook' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Role for Line Cook' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Enable venue access' }));
   const search = screen.getByRole('searchbox', { name: 'Search staff' });
   fireEvent.change(search, { target: { value: query } });
@@ -76,7 +76,7 @@ test.each(['runner', 'no-one-matches'])('filtering an edited cook by "%s" closes
   fireEvent.change(search, { target: { value: '' } });
   expect(screen.queryByRole('heading', { name: 'Line Cook' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Line Cook' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Role for Line Cook' }));
   expect(screen.getByRole('checkbox', { name: 'Enable venue access' })).toBeChecked();
   expect(change).not.toHaveBeenCalled();
 });
@@ -85,7 +85,7 @@ test('an edit remains open when the selected person still matches a narrower sea
   staffApi.useDirectoryQuery.mockReturnValue({ currentData: [cook, ...members], refetch: jest.fn() });
   render(directory());
   fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Line Cook' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Role for Line Cook' }));
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search staff' }), { target: { value: 'LINE' } });
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeVisible();
 });
@@ -98,7 +98,7 @@ test.each([
   staffApi.useDirectoryQuery.mockReturnValue({ currentData: [cook, ...members], refetch: jest.fn() });
   const view = render(directory());
   fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Line Cook' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Role for Line Cook' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Enable venue access' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   expect(screen.getByRole('dialog', { name: 'Confirm access change' })).toBeVisible();
@@ -131,7 +131,7 @@ test('an open replacement review is dismissed if its source invitation revision 
 test('status and role filters combine without restoring hidden staff edits', () => {
   render(<Directory venue="bistro" roles={['cook', 'runner']} />);
   fireEvent.click(screen.getByRole('button', { name: /Floor Runner runner/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Floor Runner' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Role for Floor Runner' }));
   fireEvent.change(screen.getByLabelText('Filter by role'), { target: { value: 'manager' } });
   expect(screen.queryByRole('button', { name: /Floor Runner runner/ })).toBeNull();
   expect(screen.getByRole('button', { name: /Venue Lead manager/ })).toBeVisible();
@@ -141,4 +141,27 @@ test('status and role filters combine without restoring hidden staff edits', () 
   fireEvent.change(screen.getByLabelText('Filter by role'), { target: { value: '' } });
   expect(screen.getByRole('button', { name: /Floor Runner runner/ })).toHaveAttribute('aria-pressed', 'false');
   expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+});
+
+test('S03 opens an editable profile, scopes history to selection and confirms direct deactivation', async () => {
+  staffApi.useDirectoryQuery.mockReturnValue({ currentData: [members[0], { ...cook,
+    recentActions: [{ title: 'Ticket Marked Ready', at: '2024-06-01T08:52:00Z', icon: 'check' }],
+  }], refetch: jest.fn() });
+  render(<Directory venue="bistro" venueName="Test Bistro" roles={['cook', 'runner']} timeZone="Australia/Sydney" />);
+  expect(screen.getByRole('heading', { name: 'Staff Directory & Invitations' })).toBeVisible();
+  expect(screen.getByText(/personnel for Test Bistro/)).toBeVisible();
+  expect(screen.getByText('Assigned Role: Cook')).toBeVisible();
+  expect(screen.getAllByText('LC')).toHaveLength(2);
+  expect(screen.getByText('Ticket Marked Ready')).toBeVisible();
+  expect(screen.getByText(/18:52/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Venue Lead manager/ }));
+  expect(screen.queryByText('Ticket Marked Ready')).toBeNull();
+  expect(screen.queryByText('Deactivate')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Line Cook cook/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }));
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Deactivate access' }));
+  expect(await screen.findByText('Venue access updated.')).toBeVisible();
+  expect(change).toHaveBeenCalledWith({ venue: 'bistro', staffId: 'cook', version: 4,
+    payload: JSON.stringify({ active: false, role: 'cook' }) });
 });

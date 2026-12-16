@@ -14,6 +14,7 @@ import type { MenuEditorData, MenuInput } from './menu-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
 export type Member = {
+  recentActions?: { title: string; at: string; icon: 'flame' | 'check' | 'clock' }[];
   staffId: string;
   role: string;
   status: string;
