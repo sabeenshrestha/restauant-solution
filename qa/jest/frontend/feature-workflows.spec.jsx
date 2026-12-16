@@ -7,9 +7,11 @@ import { staffApi } from '../../../src/state/staff-api';
 
 jest.mock('../../../src/state/staff-api', () => ({
   staffApi: {
-    usePublishMenuMutation: jest.fn(), useLazyMenuEditorQuery: jest.fn(), useVenueAuditQuery: jest.fn(),
+    usePublishMenuMutation: jest.fn(), useLazyMenuEditorQuery: jest.fn(), useVenueAuditQuery: jest.fn(), useLazyVenueAuditQuery: jest.fn(),
   },
 }));
+
+beforeEach(() => staffApi.useLazyVenueAuditQuery.mockReturnValue([jest.fn()]));
 
 const unwrap = value => ({ unwrap: async () => value });
 const reject = error => ({ unwrap: async () => { throw error; } });
@@ -142,7 +144,7 @@ test('audit pagination resets on filter changes and errors clear previously rend
   expect(pagination.getByRole('button', { name: 'Newer events' })).toBeDisabled();
   expect(screen.getByText('$18.50 → $20.00')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Older events' }));
-  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toEqual({ venue: 'bistro', category: '', cursor: 'older' });
+  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toMatchObject({ venue: 'bistro', category: '', cursor: 'older' });
   expect(pagination.getByText('2')).toBeVisible();
   expect(pagination.getByRole('button', { name: 'Older events' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Newer events' }));
@@ -150,16 +152,15 @@ test('audit pagination resets on filter changes and errors clear previously rend
   fireEvent.click(screen.getByRole('button', { name: 'Refresh latest events' }));
   expect(refetch).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole('button', { name: 'Older events' }));
-  expect(screen.getByRole('option', { name: 'QR codes' })).toHaveValue('qr');
-  fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'qr' } });
-  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toEqual({ venue: 'bistro', category: 'qr', cursor: '' });
-  expect(screen.getByText('No audit events match this filter.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'QR codes' }));
+  expect(screen.getByRole('button', { name: 'QR codes' })).toHaveAttribute('aria-pressed', 'true');
+  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toMatchObject({ venue: 'bistro', category: 'qr', cursor: '' });
+  expect(screen.getByText('No audit events match on this page.')).toBeVisible();
   expect(pagination.getByText('1')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Clear event filter' }));
-  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toEqual({ venue: 'bistro', category: '', cursor: '' });
-  expect(screen.getByRole('option', { name: 'Ordering controls' })).toHaveValue('ordering');
-  fireEvent.change(screen.getByLabelText('Event type'), { target: { value: 'ordering' } });
-  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toEqual({ venue: 'bistro', category: 'ordering', cursor: '' });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toMatchObject({ venue: 'bistro', category: '', cursor: '' });
+  fireEvent.click(screen.getByRole('button', { name: 'Ordering controls' }));
+  expect(staffApi.useVenueAuditQuery.mock.calls.at(-1)[0]).toMatchObject({ venue: 'bistro', category: 'ordering', cursor: '' });
   staffApi.useVenueAuditQuery.mockReturnValue({ isError: true, error: { data: { message: 'Access changed.' } },
     currentData: { events: [event] } });
   view.rerender(<VenueAuditPanel venue="bistro" />);
@@ -191,4 +192,43 @@ test('changing the selected audit entry updates focus and later pages show only 
   fireEvent.click(screen.getByRole('button', { name: 'Refresh latest events' }));
   expect(within(screen.getByRole('navigation', { name: 'Audit pages' })).getByText('1')).toBeVisible();
   expect(screen.getByRole('region', { name: 'Menu published' })).toBeVisible();
+});
+
+test('audit exports all filtered pages, including an empty continuation, and never downloads a failed export', async () => {
+  const event = { id: 'old', at: '2026-12-11T12:00:00Z', action: 'QR issued', actor: 'Shift Lead',
+    role: 'Manager', changes: [{ label: 'Table', after: 'Everest #12' }] };
+  const fetchPage = jest.fn()
+    .mockReturnValueOnce({ ...unwrap({ timeZone: 'Australia/Sydney', events: [], nextCursor: 'older' }),
+      unsubscribe: jest.fn(), abort: jest.fn() })
+    .mockReturnValueOnce({ ...unwrap({ timeZone: 'Australia/Sydney', events: [event], nextCursor: null }),
+      unsubscribe: jest.fn(), abort: jest.fn() })
+    .mockReturnValueOnce({ ...reject({ data: { message: 'Access changed.' } }),
+      unsubscribe: jest.fn(), abort: jest.fn() });
+  staffApi.useLazyVenueAuditQuery.mockReturnValue([fetchPage]);
+  staffApi.useVenueAuditQuery.mockReturnValue({ isFetching: false, isError: false, refetch: jest.fn(),
+    currentData: { timeZone: 'Australia/Sydney', events: [event], nextCursor: null } });
+  const previousCreate = URL.createObjectURL, previousRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:csv');
+  URL.revokeObjectURL = jest.fn();
+  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  try {
+    render(<VenueAuditPanel venue="bistro" />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Everest' } });
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-11' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(await screen.findByText('CSV downloaded.')).toBeVisible();
+    expect(fetchPage.mock.calls.map(([args]) => args)).toEqual([
+      { venue: 'bistro', category: '', search: 'Everest', from: '2026-12-11', to: '', cursor: '' },
+      { venue: 'bistro', category: '', search: 'Everest', from: '2026-12-11', to: '', cursor: 'older' },
+    ]);
+    expect(click).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(await screen.findByText('Access changed.')).toBeVisible();
+    expect(click).toHaveBeenCalledTimes(1);
+  } finally {
+    click.mockRestore();
+    URL.createObjectURL = previousCreate;
+    URL.revokeObjectURL = previousRevoke;
+  }
 });

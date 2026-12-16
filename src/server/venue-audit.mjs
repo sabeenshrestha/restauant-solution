@@ -299,22 +299,55 @@ function staffLabel(member, identities) {
   return `${label ? `${label} · ` : ''}Staff ref ${reference}`;
 }
 
-/** @param {{ category?: string, cursor?: string | null }} [options] */
+function auditDate(value) {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value))
+    throw new VenueAuditError(400, 'Enter a valid audit date.');
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (!Number.isFinite(+date) || date.toISOString().slice(0, 10) !== value)
+    throw new VenueAuditError(400, 'Enter a valid audit date.');
+  return value;
+}
+
+function normalizedSearch(value) {
+  return value.normalize('NFC').toLocaleLowerCase('en-AU').trim();
+}
+
+/** @param {{ category?: string, cursor?: string | null, search?: string, from?: string, to?: string }} [options] */
 export async function readVenueAudit(db, identity, publicId, options = {}) {
-  const { category = '', cursor } = options;
+  const { category = '', cursor, search = '' } = options;
+  if (typeof search !== 'string' || search.length > 100 || /\p{Cc}/u.test(search))
+    throw new VenueAuditError(400, 'Enter up to 100 characters to search audit history.');
+  const term = normalizedSearch(search);
+  const from = auditDate(options.from), to = auditDate(options.to);
+  if (from && to && from > to) throw new VenueAuditError(400, 'The start date must be on or before the end date.');
+  const filtered = Boolean(term || from || to);
+  // Bound work per request, not the searchable history. Continuation preserves the last scanned row.
+  const scanLimit = filtered ? 200 : pageSize;
   if (category !== '' && !categories.has(category)) throw new VenueAuditError(400, 'Unknown audit category.');
   const page = cursorFilter(cursor);
   return run(db, async session => {
     const venue = await auditVenue(db, identity, publicId, session);
     const match = [...actions].flatMap(([action, spec]) => (!category || category === spec.category)
       ? [{ action, resourceType: spec.resource }] : []);
+    const zone = timeZone(venue.timeZone) || 'Australia/Sydney';
+    const calendar = new Intl.DateTimeFormat('en-CA', { timeZone: zone,
+      year: 'numeric', month: '2-digit', day: '2-digit' });
+    const day = value => {
+      const parts = Object.fromEntries(calendar.formatToParts(value).map(part => [part.type, part.value]));
+      return `${parts.year}-${parts.month}-${parts.day}`;
+    };
+    const dayMs = 86_400_000;
+    // Coarse indexed bounds include every possible venue-local time. Below, verify exact local dates.
+    const bounds = { $type: 'date',
+      ...(from && { $gte: new Date(Date.parse(from) - dayMs) }),
+      ...(to && { $lt: new Date(Date.parse(to) + 2 * dayMs) }) };
     const results = await db.collection('auditEvents').find(
-      { venueId: venue._id, at: { $type: 'date' }, _id: { $type: 'objectId' },
+      { venueId: venue._id, at: bounds, _id: { $type: 'objectId' },
         $and: [{ $or: match }, page] },
       { session, projection: eventProjection },
-    ).sort({ at: -1, _id: -1 }).limit(pageSize + 1).toArray();
-    const hasMore = results.length > pageSize;
-    const rows = results.slice(0, pageSize);
+    ).sort({ at: -1, _id: -1 }).limit(scanLimit + 1).toArray();
+    const rows = results.slice(0, scanLimit);
     const staffIds = rows.map(row => row.actorId).filter(x => ref(x));
     const membershipIds = rows.filter(row => row.resourceType === 'membership').map(row => row.resourceId).filter(x => ref(x));
     const members = await db.collection('memberships').find({ venueId: venue._id,
@@ -325,18 +358,31 @@ export async function readVenueAudit(db, identity, publicId, options = {}) {
     const identities = new Map(roster.map(row => [ref(row._id), visibleName(row.displayName)]));
     const actors = new Map(members.map(row => [ref(row.staffId), row]));
     const targets = new Map(members.map(row => [ref(row._id), row]));
-    const last = rows.at(-1);
-    return {
-      timeZone: timeZone(venue.timeZone) || 'Australia/Sydney',
-      nextCursor: hasMore ? Buffer.from(JSON.stringify([last.at.toISOString(), ref(last._id)])).toString('base64url') : null,
-      events: rows.map(row => ({
+    const events = [];
+    let scanned = 0;
+    for (const row of rows) {
+      scanned += 1;
+      if (from || to) {
+        const date = day(row.at);
+        if ((from && date < from) || (to && date > to)) continue;
+      }
+      const entry = {
         id: ref(row._id), at: row.at.toISOString(), action: actionTitle(row.action, row.safeChange),
         actor: row.roleAtAction === 'system' ? 'Assignment repair' : staffLabel(actors.get(ref(row.actorId)), identities),
         role: row.roleAtAction === 'system' ? 'System' : role(row.roleAtAction) || 'Role unavailable',
         ...(row.resourceType === 'membership' && { target: staffLabel(targets.get(ref(row.resourceId)), identities) }),
         changes: auditChanges(row.action, row.safeChange,
           row.resourceType === 'table' ? tableDisplayRef(venue._id, row.resourceId) : '', venue._id),
-      })),
-    };
+      };
+      if (term && ![entry.action, entry.actor, entry.role, entry.target ?? '',
+        ...entry.changes.flatMap(change => [change.label, change.before ?? '', change.after])]
+        .some(value => normalizedSearch(value).includes(term))) continue;
+      events.push(entry);
+      if (events.length === pageSize) break;
+    }
+    const last = rows[scanned - 1];
+    return { timeZone: zone, events,
+      nextCursor: last && scanned < results.length
+        ? Buffer.from(JSON.stringify([last.at.toISOString(), ref(last._id)])).toString('base64url') : null };
   });
 }

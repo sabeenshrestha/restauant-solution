@@ -200,10 +200,11 @@ test.each([
   expect(save).toHaveBeenCalledWith(db, identity, 'bistro', { name: 'Bistro' }, 2);
 });
 
-test('audit forwards category and cursor but hides internal errors', async () => {
+test('audit forwards filters and cursor but hides internal errors', async () => {
   audit.readVenueAudit.mockResolvedValue({ events: [], nextCursor: null });
-  await response(getAudit, request('GET', {}, undefined, '?category=menu&cursor=page-2'), 200);
-  expect(audit.readVenueAudit).toHaveBeenCalledWith(db, identity, 'bistro', { category: 'menu', cursor: 'page-2' });
+  await response(getAudit, request('GET', {}, undefined, '?category=menu&cursor=page-2&search=Everest+%2312&from=2026-12-10&to=2026-12-12'), 200);
+  expect(audit.readVenueAudit).toHaveBeenCalledWith(db, identity, 'bistro', { category: 'menu', cursor: 'page-2',
+    search: 'Everest #12', from: '2026-12-10', to: '2026-12-12' });
   audit.readVenueAudit.mockRejectedValueOnce(new audit.VenueAuditError(403, 'Access denied.'));
   await response(getAudit, request(), 403);
   audit.readVenueAudit.mockRejectedValueOnce(new Error('internal diagnostic'));

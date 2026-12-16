@@ -8,7 +8,7 @@ import { queueLifetime, type ExpediterOrder, type ServiceAction, type ServiceQue
 import type { AssignmentInput, VenueAssignments } from './runner-assignment-types';
 import type { OrderingControl } from './ordering-control-types';
 import type { FeedbackCaseUpdate, FeedbackInbox, FeedbackStateFilter } from './feedback-types';
-import type { AuditCategory, AuditPage } from './venue-audit-types';
+import type { AuditCategory, AuditFilters, AuditPage } from './venue-audit-types';
 import type { MenuEditorData, MenuInput } from './menu-types';
 import type { VenueSettings, VenueSettingsInput } from './venue-settings-types';
 
@@ -244,9 +244,9 @@ export const staffApi = createApi({
         headers: { 'If-Match': `"${revision}"` },
       }),
     }),
-    venueAudit: build.query<AuditPage, { venue: string; category: AuditCategory; cursor: string }>({
-      query: ({ venue, category, cursor }) => ({
-        url: `venues/${encodeURIComponent(venue)}/audit`, params: { category, cursor },
+    venueAudit: build.query<AuditPage, { venue: string; category: AuditCategory; cursor: string } & AuditFilters>({
+      query: ({ venue, category, cursor, search, from, to }) => ({
+        url: `venues/${encodeURIComponent(venue)}/audit`, params: { category, cursor, search, from, to },
       }),
       keepUnusedDataFor: 0,
     }),
