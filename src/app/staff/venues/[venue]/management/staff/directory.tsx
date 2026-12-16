@@ -76,7 +76,10 @@ export default function Directory({
   const focusDetails = useRef(false);
   const [editing, setEditing] = useState<MemberTarget | null>(null);
   const retry = useRef({ payload: '', key: '' });
-  const matching = members?.filter(row => matchesSearch(row, search)) ?? [];
+  const [status, setStatus] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const matching = members?.filter(row => (!status || row.status === status) &&
+    (!roleFilter || row.role === roleFilter) && matchesSearch(row, search)) ?? [];
   const member = matching.find(row => row.staffId === selected);
   const canEdit = Boolean(member && !member.superseded && roles.includes(member.role));
   const sameVersion = (target: MemberTarget) => canEdit && member?.staffId === target.staffId && member.version === target.version;
@@ -204,6 +207,19 @@ export default function Directory({
     </div>
     {!modal && message && <p role="status">{message}</p>}
     {!modal && message.startsWith('Invitation saved') && <a href="/staff">Staff sign-in link</a>}
+    <div className="s03-filters">
+      <fieldset aria-label="Filter by status">
+        {['', 'Active', 'Invited', 'Inactive'].map(value =>
+          <button key={value} type="button" aria-pressed={status === value} onClick={() => setStatus(value)}>
+            {value === 'Inactive' ? 'Deactivated' : value || 'All'}
+          </button>)}
+      </fieldset>
+      <label>Filter by role <select value={roleFilter} onChange={event => setRoleFilter(event.target.value)}>
+        <option value="">All roles</option>
+        {[...new Set(members.map(row => row.role))].sort().map(role =>
+          <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>)}
+      </select></label>
+    </div>
     <div className="s03-panes">
       <section className="s03-pane" aria-labelledby="s03-list-title">
         <h2 id="s03-list-title"><VenueLabel icon="staff">People</VenueLabel></h2>

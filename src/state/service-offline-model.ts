@@ -5,6 +5,18 @@ const movement: Record<'start' | 'ready' | 'serve', [ServiceStage, ServiceStage]
   start: ['sent', 'preparing'], ready: ['preparing', 'ready'], serve: ['ready', 'served'],
 };
 export const maxOfflineAge = 2 * 60 * 60 * 1000;
+export const validOfflineAge = (age: number) => age >= -300000 && age < maxOfflineAge;
+
+// Keep deliverable dishes ahead of work still in preparation when device space is limited.
+export function cacheRows(rows: ServiceRow[], role: OfflineRole) {
+  const eligible = role === 'runner'
+    ? rows.filter(row => row.assignment === 'mine' || row.assignment === 'unassigned')
+    : rows;
+  if (role === 'runner' && eligible.length > 240)
+    eligible.sort((a, b) => Number(b.quantities.ready > 0) - Number(a.quantities.ready > 0));
+  return { limited: eligible.length > 240, rows: eligible.slice(0, 240) };
+}
+
 export const maxReplayAge = 7 * 86400000;
 export const monotonicStamp = (value: string) => Date.parse(value);
 
@@ -33,7 +45,7 @@ export function appendOfflineEdit(state: OfflineState, role: OfflineRole, ticket
   kind: ServiceAction['kind'], size: number, actionId: string, time: number): OfflineState {
   const row = currentOfflineRows(state).find(item => item.ticketId === ticketId);
   const asOf = state.snapshot && monotonicStamp(state.snapshot.asOf);
-  if (!row || row.version !== expectedVersion || !asOf || time - asOf >= maxOfflineAge || asOf - time > 300000)
+  if (!row || row.version !== expectedVersion || !asOf || !validOfflineAge(time - asOf))
     throw Error('Cached work changed or is too old. Refresh online or coordinate manually.');
   if (state.edits.some(edit => edit.body.ticketId === ticketId && (edit.status === 'conflict' || edit.status === 'blocked')))
     throw Error('This ticket needs manager review before more offline changes can be saved.');

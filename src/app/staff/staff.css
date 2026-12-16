@@ -238,14 +238,15 @@ body:has(.staff-shell) {
     box-sizing: border-box;
     width: min(100%, 46rem);
     justify-self: center;
-    padding-block-end: calc(5.25rem + env(safe-area-inset-bottom));
+    padding-block-end: calc(6rem + env(safe-area-inset-bottom));
   }
   .rs-runner-nav {
     position: fixed;
     z-index: 5;
     inset: auto 0 0;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(3.65rem, 1fr));
+    overflow-x: auto;
     align-items: stretch;
     background: var(--rs-surface);
     border-block-start: 1px solid var(--rs-line);
@@ -257,7 +258,9 @@ body:has(.staff-shell) {
     min-height: 44px;
     text-align: center;
     text-decoration: none;
-    font-size: .8rem;
+    font-size: clamp(.75rem, 3vw, .85rem);
+    padding: .25rem .1rem;
+    line-height: 1.2;
   }
   .rs-runner-nav .venue-label { flex-direction: column; gap: .15rem; }
   .rs-workspace-bottom [id] { scroll-margin-block: .75rem 5rem; }
@@ -427,3 +430,27 @@ body:has(.staff-shell) {
 .rs-floor-request-list { list-style: none; padding: 0; }
 .rs-floor-request-list li { border-block-end: 1px solid #d5e3e2; padding: .75rem 0; }
 .rs-floor-request-list :is(h3, p) { margin: .25rem 0; }
+
+.s03-filters, .s03-filters fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.s03-filters fieldset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.s03-filters { justify-content: space-between; }
+.staff-card .s03-filters label { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.staff-card .s03-filters select { text-transform: capitalize; width: auto; }
+.staff-card :is(.s03-filters, .rs-floor-request-filters, .service-controls, .s33-filters) button[aria-pressed] {
+  border-radius: 1.5rem;
+  padding-inline: .9rem;
+  min-height: 44px;
+  border: 1px solid var(--rs-teal-dark);
+  background: var(--rs-teal-dark);
+  color: white;
+}
+.staff-card :is(.s03-filters, .rs-floor-request-filters, .service-controls, .s33-filters, .s32-event-list) button[aria-pressed="false"]:not(:hover) {
+  border: 1px solid var(--rs-line);
+  background: var(--rs-surface);
+  color: var(--rs-ink);
+}
+.staff-card .s32-event-list button[aria-pressed="true"]:not(:hover) { background: var(--rs-teal-soft); color: var(--rs-teal-dark); }
+.staff-card .service-controls { min-width: 0; }
+.rs-stalled-alerts ul { max-height: 30vh; overflow: auto; padding: .4rem; }
+.s24-main > label { display: grid; gap: .3rem; }
+.s24-main > label select { min-width: 0; max-width: 100%; min-height: 44px; }

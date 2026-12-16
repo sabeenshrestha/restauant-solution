@@ -1,13 +1,13 @@
 :root {
-  --rs-paper: #faf8f5;
+  --rs-paper: #fbf9f6;
   --rs-surface: #fff;
-  --rs-muted: #f1efea;
-  --rs-ink: #1f2421;
-  --rs-secondary: #465650;
+  --rs-muted: #f5f3f0;
+  --rs-ink: #1b1c1a;
+  --rs-secondary: #3f4947;
   --rs-teal: #0f5c58;
   --rs-teal-dark: #004340;
   --rs-teal-soft: #d8f1ed;
-  --rs-line: #c8d3cf;
+  --rs-line: #bec9c7;
   --rs-danger: #852619;
   --rs-focus: #216b8e;
   --rs-radius: .75rem;

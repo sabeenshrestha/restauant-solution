@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { currentOfflineRows, maxOfflineAge } from '../../../../state/service-offline-model';
+import { currentOfflineRows, validOfflineAge } from '../../../../state/service-offline-model';
 import type { OfflineEdit, OfflineRole } from '../../../../state/service-offline-types';
 import type { ServiceAction, ServiceRow } from '../../../../state/service-queue-types';
 import type { useOfflineService } from './use-offline-service';
@@ -80,14 +80,17 @@ function ActionRow({ edit, syncing }: { edit: OfflineEdit; syncing: boolean }) {
       edit.status === 'blocked' && <p>Not applied. Refresh the ticket or check access with a manager.</p>}
   </li>;
 }
-export function OfflineServiceBoard({ mode: role, model, connected, station, completed, floor, retry, close }: {
+export function OfflineServiceBoard({ mode: role, model, connected, station: requestedStation, setStation, completed, floor: requestedFloor, setFloor, retry, close }: {
   mode: OfflineRole; model: ReturnType<typeof useOfflineService>; connected: boolean;
-  station: string; completed: boolean; floor: string; retry(): void; close(): void;
+  station: string; setStation(value: string): void; completed: boolean; floor: string; setFloor(value: string): void; retry(): void; close(): void;
 }) {
   const now = Date.now();
   const cached = model.state?.snapshot;
   const edits = model.state?.edits ?? [];
   const rows = model.state ? currentOfflineRows(model.state) : [];
+  const floors = [...new Set(rows.flatMap(row => row.destination ? [row.destination.floor] : []))].sort();
+  const floor = floors.includes(requestedFloor) ? requestedFloor : '';
+  const station = cached?.stations.some(s => s.id === requestedStation) ? requestedStation : '';
   const filtered = rows.filter(row => role === 'kitchen' ? (!station || row.stationId === station) &&
     (completed ? row.quantities.ready + row.quantities.cancelled > 0 : row.quantities.sent + row.quantities.preparing + row.quantities.ready > 0)
     : (!floor || row.destination?.floor === floor));
@@ -97,7 +100,7 @@ export function OfflineServiceBoard({ mode: role, model, connected, station, com
   const resolved = edits.filter(edit => edit.status !== 'pending');
   const age = cached ? now - Date.parse(cached.asOf) : Infinity;
   const outage = !connected && age >= 15 * 60000;
-  const canEdit = !connected && !model.replaying && age < maxOfflineAge;
+  const canEdit = !connected && !model.replaying && validOfflineAge(age);
   const stamp = cached ? new Date(cached.asOf).toLocaleTimeString('en-AU') : 'Not yet available';
   const title = role === 'runner' ? 'Runner Deliveries' : cached?.stations.find(row => row.id === station)?.name ?? 'Kitchen Display';
   const state = !connected ? (outage ? 'Offline • Prolonged Outage' : 'Offline • Cached Mode') : model.replaying ? 'Reconnecting…' :
@@ -116,6 +119,17 @@ export function OfflineServiceBoard({ mode: role, model, connected, station, com
         <div className="s24-spread"><h3>{completed ? 'Completed Cached Tickets' : 'Active Cached Tickets'}</h3>
           <span className="s24-pill">{tickets.length} {tickets.length === 1 ? 'Ticket' : 'Tickets'}</span></div>
         <p>{connected ? 'Live tickets are refreshed as the device reconnects.' : 'Changes are saved on this device until they sync.'}</p>
+        {role === 'runner' ? <label id="runner-floor-filter">Filter by floor
+          <select value={floor} onChange={event => setFloor(event.target.value)}>
+            <option value="">All floors</option>
+            {floors.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label> : <label>Filter by station
+          <select value={station} onChange={event => setStation(event.target.value)}>
+            <option value="">All stations</option>
+            {cached?.stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </label>}
         {model.state?.limited && <p>Showing up to 240 cached ticket components.</p>}
         {!cached && <p>No verified ticket cache yet. Connect and open this workspace before working offline.</p>}
         {!!cached && !connected && !canEdit && <p>This cache is read-only. Reconnect or coordinate with the pass.</p>}

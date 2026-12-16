@@ -127,3 +127,18 @@ test('an open replacement review is dismissed if its source invitation revision 
   expect(change).not.toHaveBeenCalled();
   expect(invite).not.toHaveBeenCalled();
 });
+
+test('status and role filters combine without restoring hidden staff edits', () => {
+  render(<Directory venue="bistro" roles={['cook', 'runner']} />);
+  fireEvent.click(screen.getByRole('button', { name: /Floor Runner runner/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit access for Floor Runner' }));
+  fireEvent.change(screen.getByLabelText('Filter by role'), { target: { value: 'manager' } });
+  expect(screen.queryByRole('button', { name: /Floor Runner runner/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /Venue Lead manager/ })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Deactivated' }));
+  expect(screen.getByText('0 people')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Active' }));
+  fireEvent.change(screen.getByLabelText('Filter by role'), { target: { value: '' } });
+  expect(screen.getByRole('button', { name: /Floor Runner runner/ })).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+});

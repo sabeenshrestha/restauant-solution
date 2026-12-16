@@ -35,6 +35,20 @@ export function VenueRailIdentity({ venueName, roleLabel }: { venueName: string;
   </div>;
 }
 
+// Reveal the active link inside its own scroll container without moving the page.
+function revealActiveLink(item: HTMLElement | null) {
+  const nav = item?.parentElement;
+  const aside = nav?.parentElement;
+  if (!item || !nav || !aside) return;
+  const rect = item.getBoundingClientRect();
+  const vertical = aside.getBoundingClientRect();
+  const horizontal = nav.getBoundingClientRect();
+  if (rect.bottom > vertical.bottom || rect.top < vertical.top)
+    aside.scrollTop += rect.top - vertical.top - (aside.clientHeight - rect.height) / 2;
+  if (rect.right > horizontal.right || rect.left < horizontal.left)
+    nav.scrollLeft += rect.left - horizontal.left - (nav.clientWidth - rect.width) / 2;
+}
+
 export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, current, beforeNavigate }: NavigationProps) {
   const base = `/staff/venues/${encodeURIComponent(venue)}/management`;
   const admin = roleLabel === 'Super Admin';
@@ -71,13 +85,13 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
         if (current === 'settings' && (path === 'settings' || path.startsWith('settings#'))) {
           const selected = path === activeSection;
           // Native fragment links scroll and update browser history without remounting the editor.
-          return <a key={path} href={`${base}/${path === 'settings' ? 'settings#venue-identity' : path}`}
+          return <a key={path} ref={selected ? revealActiveLink : undefined} href={`${base}/${path === 'settings' ? 'settings#venue-identity' : path}`}
             className={selected ? 's08-current' : undefined} aria-current={selected ? 'location' : undefined}>
             <VenueLabel icon={icon}>{label}</VenueLabel>
           </a>;
         }
         return current === path
-          ? <span key={path} className={path ? 's08-current' : 's08-current rs-workspace-more'} aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
+          ? <span key={path} ref={revealActiveLink} className={path ? 's08-current' : 's08-current rs-workspace-more'} aria-current="page"><VenueLabel icon={icon}>{label}</VenueLabel></span>
           : <Link key={path} href={path === 'browse' ? `/staff/venues/${encodeURIComponent(venue)}/menu` : path ? `${base}/${path}` : base} className={path ? undefined : 'rs-workspace-more'} prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon={icon}>{label}</VenueLabel></Link>;
       })}
       <Link href="/staff/venues" prefetch={false} onNavigate={beforeNavigate}><VenueLabel icon="access">Venue access</VenueLabel></Link>

@@ -4,7 +4,7 @@
 .s32-category { width: min(100%, 24rem); }
 .s32-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: .85rem; align-items: start; }
 .s32-log, .s32-detail { padding: .8rem; border: 1px solid var(--rs-line); border-radius: var(--rs-radius); background: var(--rs-surface); min-width: 0; }
-.s32-detail { position: sticky; inset-block-start: 1rem; overflow-wrap: anywhere; }
+.s32-detail { position: sticky; inset-block-start: calc(var(--rs-staff-header-height, 0px) + 1rem); overflow-wrap: anywhere; }
 .s32-counter, .s32-privacy { color: var(--rs-secondary); font-size: .875rem; }
 .s32-log .s32-event-list { display: grid; gap: .42rem; padding: 0; margin-block: .8rem; list-style: none; }
 .s32-event-list li { padding: 0; margin: 0; }
