@@ -6,9 +6,11 @@ import { applyServiceAction, readExpediterOrder, readServiceQueue, reportStation
 
 import { cancelUnserved, readOrderCancellation } from './order-cancellation.mjs';
 
+import { replayOfflineActions } from './offline-replay.mjs';
+
 const headers = { 'Cache-Control': 'private, no-store' };
 
-export async function bodyOf(req: Request) {
+export async function bodyOf(req: Request, limit = 2048) {
   const reader = req.body?.getReader();
   if (!reader) throw new ServiceQueueError(400, 'Send a JSON service action.');
   let bytes = 0;
@@ -19,7 +21,7 @@ export async function bodyOf(req: Request) {
       const next = await reader.read();
       if (next.done) break;
       bytes += next.value.byteLength;
-      if (bytes > 2048) {
+      if (bytes > limit) {
         await reader.cancel().catch(() => {});
         throw new ServiceQueueError(413, 'Service action is too large.');
       }
@@ -32,7 +34,7 @@ export async function bodyOf(req: Request) {
   } finally { reader.releaseLock(); }
 }
 
-export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } | { transfer: true } | { cancellation: true } | { cancelOrderId: string } | { orderId: string } = false) {
+export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } | { transfer: true } | { cancellation: true } | { cancelOrderId: string } | { replay: true } | { orderId: string } = false) {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new ServiceQueueError(401, 'Sign in to continue.');
@@ -79,6 +81,10 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
     }
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new ServiceQueueError(400, 'Send a JSON service action.');
+    if (typeof write === 'object' && 'replay' in write) {
+      const batch = await bodyOf(req, 9500);
+      return Response.json(await replayOfflineActions(await staffDatabase(), identity, venue, batch), { headers });
+    }
     const body = await bodyOf(req);
     if (typeof write === 'object' && 'cancelOrderId' in write)
       return Response.json(await cancelUnserved(await staffDatabase(), identity, venue, write.cancelOrderId,

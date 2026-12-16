@@ -1,0 +1,58 @@
+import type { OfflineEdit, OfflineRole, OfflineState } from './service-offline-types';
+import type { ServiceAction, ServiceRow, ServiceStage } from './service-queue-types';
+
+const movement: Record<'start' | 'ready' | 'serve', [ServiceStage, ServiceStage]> = {
+  start: ['sent', 'preparing'], ready: ['preparing', 'ready'], serve: ['ready', 'served'],
+};
+export const maxOfflineAge = 2 * 60 * 60 * 1000;
+export const maxReplayAge = 7 * 86400000;
+export const monotonicStamp = (value: string) => Date.parse(value);
+
+export function applyLocal(row: ServiceRow, edit: OfflineEdit) {
+  const { body } = edit;
+  if (row.version !== body.expectedVersion || row.ticketId !== body.ticketId ||
+      (edit.status !== 'pending' && edit.status !== 'applied')) return row;
+  if (body.kind === 'acknowledge') return { ...row, version: row.version + 1, acknowledged: true };
+  const [from, to] = movement[body.kind];
+  if (row.quantities[from] < body.quantity) return row;
+  return { ...row, version: row.version + 1, quantities: {
+    ...row.quantities, [from]: row.quantities[from] - body.quantity, [to]: row.quantities[to] + body.quantity,
+  } };
+}
+
+export function currentOfflineRows(state: OfflineState) {
+  const rows = new Map(state.snapshot?.rows.map(row => [row.ticketId, row]));
+  for (const edit of state.edits) {
+    const row = rows.get(edit.body.ticketId);
+    if (row) rows.set(row.ticketId, applyLocal(row, edit));
+  }
+  return [...rows.values()];
+}
+
+export function appendOfflineEdit(state: OfflineState, role: OfflineRole, ticketId: string, expectedVersion: number,
+  kind: ServiceAction['kind'], size: number, actionId: string, time: number): OfflineState {
+  const row = currentOfflineRows(state).find(item => item.ticketId === ticketId);
+  const asOf = state.snapshot && monotonicStamp(state.snapshot.asOf);
+  if (!row || row.version !== expectedVersion || !asOf || time - asOf >= maxOfflineAge || asOf - time > 300000)
+    throw Error('Cached work changed or is too old. Refresh online or coordinate manually.');
+  if (state.edits.some(edit => edit.body.ticketId === ticketId && (edit.status === 'conflict' || edit.status === 'blocked')))
+    throw Error('This ticket needs manager review before more offline changes can be saved.');
+  if (state.edits.filter(edit => edit.status !== 'applied').length >= 80)
+    throw Error('The local queue is full. Reconnect before saving another change.');
+  if (role === 'runner' ? kind !== 'serve' || !row.destination || !row.assignment || row.assignment === 'assigned' :
+      kind === 'serve' || !row.stationAvailable) throw Error('This action is not available for the cached ticket.');
+  if (kind === 'acknowledge' ? size !== 0 || row.acknowledged || row.quantities.sent < 1 :
+      !Number.isSafeInteger(size) || size < 1 || size > row.quantities[movement[kind][0]] ||
+      (kind === 'start' && !row.acknowledged)) throw Error('That quantity is no longer available in the cached ticket.');
+  const body: ServiceAction = { actionId, ticketId, expectedVersion, quantity: size,
+    ...(kind === 'serve' && row.destination ? { kind, tableId: row.destination.id, assignmentVersion: row.destination.assignmentVersion } :
+      { kind: kind === 'serve' ? 'acknowledge' : kind }) };
+  const prior = state.edits.findLast(edit => edit.status === 'pending' &&
+    edit.body.ticketId === ticketId && edit.body.expectedVersion + 1 === expectedVersion);
+  const active = state.edits.filter(edit => edit.status !== 'applied');
+  const recent = state.edits.filter(edit => edit.status === 'applied').slice(-20);
+  const retained = state.edits.filter(edit => active.includes(edit) || recent.includes(edit));
+  return { ...state, edits: [...retained, { body, status: 'pending',
+    occurredAt: new Date(time).toISOString(), reference: row.reference, table: row.destination?.label ?? 'Table unavailable',
+    name: row.name, ...(prior && { dependsOn: prior.body.actionId }) }] };
+}

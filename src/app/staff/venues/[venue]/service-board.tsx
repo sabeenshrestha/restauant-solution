@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { acknowledgementWarningMinutes } from '../../../../state/acknowledgement-warning.mjs';
 import { StationCheckIns, StationPresence } from './station-check-ins';
+import { useOfflineService } from './use-offline-service';
+import { OfflineServiceBoard } from './offline-service-board';
 import { useServiceFilters } from './service-filters';
 import { staffApi } from '../../../../state/staff-api';
 import '../../service-board.css';
@@ -162,7 +164,19 @@ function StalledTicketDetail({ row, items, warning, now, stale, lastSeenAt, clos
 
 export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
   const { query, snapshot, stale, online, now } = useLiveServiceQueue(venue);
-  const { floor, setFloor, station, setStation, completed, setCompleted } = useServiceFilters();
+  const { floor, setFloor, station, setStation, completed, setCompleted, showOffline, setShowOffline } = useServiceFilters();
+  const status = query.error && 'status' in query.error ? query.error.status : undefined;
+  const accessDenied = status === 401 || status === 403 || status === 409 ||
+    !!(snapshot && (mode === 'kitchen' && snapshot.role !== 'cook' || mode === 'runner' && snapshot.role !== 'runner') && snapshot.role);
+  const [dismissed, setDismissed] = useState<string>();
+  const unreachable = !online || status === 'FETCH_ERROR' || status === 'TIMEOUT_ERROR' ||
+    (typeof status === 'number' && status >= 500);
+  const offline = useOfflineService({ venue, role: mode === 'management' ? null : mode,
+    snapshot, fresh: !stale && !query.isFetching, connected: !unreachable, denied: accessDenied });
+  const lastTerminal = offline.state?.edits.findLast(edit => edit.status !== 'pending');
+  const shownResult = lastTerminal && dismissed !== lastTerminal.body.actionId;
+  const showCache = mode !== 'management' && !!offline.state &&
+    (unreachable || showOffline || offline.replaying || shownResult || offline.state.edits.some(edit => edit.status === 'pending'));
   const [filter, setFilter] = useState<ServiceStage | 'all'>('all');
   const [ticket, setTicket] = useState<string>();
   const warningHeading = useRef<HTMLHeadingElement>(null);
@@ -195,14 +209,23 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
     row.orderId === selected.orderId && row.stationId === selected.stationId && count(row) > 0) : [];
   const detailOpen = mode === 'management' && !!ticket;
   const stationCheckIn = snapshot?.stations.find(station => station.id === selected?.stationId)?.lastSeenAt;
+  if (showCache) {
+    function retry() { offline.retry(); if (online) void query.refetch(); }
+    return <OfflineServiceBoard mode={mode} model={offline} connected={!unreachable}
+      station={station} completed={completed} floor={floor} retry={retry} close={() => {
+        setDismissed(lastTerminal?.body.actionId); setShowOffline(false); retry();
+      }} />;
+  }
   return <section className="service-board" aria-label={title}>
     <div className="service-board-heading">
       <div><p className="rs-eyebrow">Paid items only</p><h2 ref={queueHeading} tabIndex={-1}>{title}</h2></div>
       <button type="button" disabled={!online || query.isFetching} onClick={() => void query.refetch()}>Refresh queue</button>
     </div>
     {snapshot && <p role="status">{stale ? 'Last known view · actions unavailable' : 'Connected'} · Last update {new Date(snapshot.asOf).toLocaleTimeString('en-AU')}</p>}
+    {mode !== 'management' && offline.state && <button type="button" onClick={() => setShowOffline(true)}>Offline Cache
+      {offline.state.edits.length > 0 && ' · Sync results'}</button>}
     {query.isLoading && <p role="status">Loading paid work…</p>}
-    {!online && <p className="service-warning">Offline. The last loaded view is read-only; actions aren’t queued on this device.</p>}
+    {!online && <p className="service-warning">Offline. The last loaded view is read-only; a verified device cache is not available.</p>}
     {query.isError && <p className="service-warning" role="alert">{snapshot ? 'The queue couldn’t refresh. Check the connection before acting.' : 'The service queue is unavailable.'}</p>}
     {mode === 'runner' && <div className="service-controls" id="runner-floor-filter"><label>Filter by floor<select disabled={!snapshot} value={selectedFloor} onChange={event => setFloor(event.target.value)}>
         <option value="">All floors</option>{floors.map(f => <option key={f}>{f}</option>)}

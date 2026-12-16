@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { replayOfflineActions } from '../../../src/server/offline-replay.mjs';
+import { POST as submitOfflineReplay } from '../../../src/app/api/v1/venues/[venueId]/service/replay/route';
 import { actOnRefundDecision, readRefundDecisions, RefundDecisionError } from '../../../src/server/refund-decisions.mjs';
 import { GET as listRefundDecisions } from '../../../src/app/api/v1/venues/[venueId]/refund-decisions/route';
 import { POST as saveRefundDecision } from '../../../src/app/api/v1/venues/[venueId]/refund-decisions/[decisionId]/route';
@@ -54,6 +56,7 @@ jest.mock('../../../src/server/refund-decisions.mjs', () => ({
   RefundDecisionError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
 }));
 jest.mock('../../../src/server/order-cancellation.mjs', () => ({ cancelUnserved: jest.fn(), readOrderCancellation: jest.fn() }));
+jest.mock('../../../src/server/offline-replay.mjs', () => ({ replayOfflineActions: jest.fn() }));
 jest.mock('../../../src/server/service-queue.mjs', () => ({ reportStationHeartbeat: jest.fn(), readOrderTransfer: jest.fn(), transferOrder: jest.fn(), ServiceQueueError: class extends Error { constructor(status, message) { super(message); this.status = status; } } }));
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
@@ -501,4 +504,21 @@ test('refund ledger reads are private and writes require the same origin and sta
   const result = await post({});
   expect(result.status).toBe(200);
   expect(result.headers.get('cache-control')).toBe('private, no-store');
+});
+
+test('offline replay requires a current staff session and a same-origin bounded JSON request', async () => {
+  const input = { deviceId: 'test-device', actions: [] };
+  const run = overrides => submitOfflineReplay(request('POST', overrides, JSON.stringify(input)), context());
+  cookies.mockResolvedValueOnce({ get: () => undefined });
+  expect((await run({})).status).toBe(401);
+  expect((await run({ origin: 'https://other.example.test' })).status).toBe(403);
+  expect((await run({ 'X-Staff-Scope': 'old-scope' })).status).toBe(409);
+  expect(replayOfflineActions).not.toHaveBeenCalled();
+  const large = await submitOfflineReplay(request('POST', {}, JSON.stringify({ data: 'x'.repeat(9500) })), context());
+  expect(large.status).toBe(413);
+  replayOfflineActions.mockResolvedValueOnce({ results: [] });
+  const reply = await run({});
+  expect(reply.status).toBe(200);
+  expect(reply.headers.get('cache-control')).toBe('private, no-store');
+  expect(replayOfflineActions).toHaveBeenCalledWith(db, identity, 'bistro', input);
 });

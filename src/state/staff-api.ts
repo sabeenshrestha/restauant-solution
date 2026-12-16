@@ -1,3 +1,4 @@
+import type { OfflineEdit, OfflineResult } from './service-offline-types';
 import type { RefundAction, RefundLedger, RefundState } from './refund-decision-types';
 import type { CancellationInput, CancellationOrder, CancellationResult } from './service-queue-types';
 import type { LookupFilters, LookupOptions, LookupResults } from './order-lookup-types';
@@ -69,7 +70,7 @@ export const staffApi = createApi({
         // Measure elapsed time on this device, including all pages and network delay.
         const startedAt = performance.now();
         const url = `venues/${encodeURIComponent(venue)}/service/queue`;
-        const first = await fetchPage(url);
+        const first = await fetchPage({ url, timeout: 6500 });
         if (first.error) return { error: first.error };
         const snapshot = first.data as ServiceQueue;
         let page = snapshot;
@@ -80,7 +81,7 @@ export const staffApi = createApi({
           if (!cursor || seen.has(cursor) || api.signal.aborted || performance.now() - startedAt >= queueLifetime)
             return { error: { status: 'CUSTOM_ERROR', error: 'Incomplete service queue' } };
           seen.add(cursor);
-          const next = await fetchPage({ url, params: { cursor } });
+          const next = await fetchPage({ url, params: { cursor }, timeout: 6500 });
           if (next.error) return { error: next.error };
           page = next.data as ServiceQueue;
           if (page.role !== snapshot.role || page.acknowledgementWarningMinutes !== snapshot.acknowledgementWarningMinutes)
@@ -139,6 +140,12 @@ export const staffApi = createApi({
         url: `venues/${encodeURIComponent(venue)}/stations/${encodeURIComponent(stationId)}/heartbeat`, method: 'POST',
       }),
     }),
+    replayOfflineService: build.mutation<{ results: OfflineResult[] },
+      { venue: string; deviceId: string; actions: Pick<OfflineEdit, 'body' | 'occurredAt' | 'dependsOn'>[] }>({
+        query: ({ venue, ...body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/replay`,
+          method: 'POST', body, timeout: 10000 }),
+        invalidatesTags: (_result, _error, { venue }) => [{ type: 'ServiceQueue', id: venue }],
+      }),
     submitServiceAction: build.mutation<{ version: number; replayed: boolean }, { venue: string; body: ServiceAction }>({
       query: ({ venue, body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/actions`, method: 'POST', body }),
       invalidatesTags: (_result, _error, { venue }) => [{ type: 'ServiceQueue', id: venue }],

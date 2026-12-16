@@ -232,7 +232,8 @@ export function parseServiceAction(input) {
     ...(kind === 'serve' && { tableId: input.tableId, assignmentVersion: input.assignmentVersion }) };
 }
 
-export async function applyServiceAction(db, identity, publicId, input, now = new Date()) {
+/** @param {{deviceId: string, occurredAt: string, dependsOn?: string} | undefined} [offline] */
+export async function applyServiceAction(db, identity, publicId, input, now = new Date(), offline = undefined) {
   const data = parseServiceAction(input);
   return run(db, async session => {
     const { venue, access, member } = await grant(db, identity, publicId, session);
@@ -247,29 +248,60 @@ export async function applyServiceAction(db, identity, publicId, input, now = ne
     const log = db.collection('serviceActions');
     const key = createHash('sha256').update(`${hex(venueId)}:${data.actionId}`).digest('hex');
     const fingerprint = JSON.stringify(data);
+    const conflicts = db.collection('syncConflicts');
+    const previousConflict = await conflicts.findOne({ _id: key, venueId }, { session });
+    const reportFingerprint = offline && JSON.stringify([data, offline]);
+    if (previousConflict) {
+      if (!offline || !same(previousConflict.originalActorId, access.staffId) ||
+          previousConflict.reportFingerprint !== reportFingerprint) throw stale();
+      return { status: previousConflict.outcome, conflictId: key, replayed: true };
+    }
     const prior = await log.findOne({ _id: key }, { session });
     if (prior) {
-      if (!same(prior.actorId, access.staffId) || prior.fingerprint !== fingerprint) throw stale();
+      if (!same(prior.actorId, access.staffId) || prior.fingerprint !== fingerprint ||
+          (prior.reportFingerprint && prior.reportFingerprint !== reportFingerprint)) throw stale();
       return { version: prior.version, replayed: true };
     }
+    async function conflict(reason, outcome = 'conflict', observed = null) {
+      if (!offline) throw stale();
+      await conflicts.insertOne({ _id: key, venueId, actionId: data.actionId, ticketId: new ObjectId(data.ticketId),
+        originalActorId: access.staffId, roleAtReport: access.role, deviceId: offline.deviceId,
+        occurredAt: new Date(offline.occurredAt), receivedAt: now, createdAt: now,
+        state: 'open', outcome, reason, reportFingerprint,
+        reportedFacts: { ...data, ...(offline.dependsOn && { dependsOn: offline.dependsOn }) },
+        observedFacts: observed }, { session });
+      return { status: outcome, conflictId: key, replayed: false };
+    }
+    if (offline?.dependsOn) {
+      const dependency = createHash('sha256').update(`${hex(venueId)}:${offline.dependsOn}`).digest('hex');
+      const accepted = await log.findOne({ _id: dependency, venueId, actorId: access.staffId,
+        ticketId: new ObjectId(data.ticketId), version: data.expectedVersion }, { session, projection: { _id: 1 } });
+      if (!accepted) return conflict('Earlier offline change did not apply.', 'blocked');
+    }
     const tickets = db.collection('tickets');
-    const ticket = await tickets.findOne({ _id: new ObjectId(data.ticketId), venueId, version: data.expectedVersion }, { session });
-    if (!ticket) throw stale();
-    const quantities = balances(ticket);
-    if (!quantities) throw stale();
+    const ticket = await tickets.findOne({ _id: new ObjectId(data.ticketId), venueId }, { session });
+    const quantities = ticket && balances(ticket);
+    const observed = ticket ? { version: ticket.version, quantities, acknowledged: validDate(ticket.acknowledgedAt) } : null;
+    if (!ticket || !quantities || ticket.version !== data.expectedVersion)
+      return conflict('Ticket quantities or version changed.', 'conflict', observed);
     const orders = db.collection('orders');
     const order = await orders.findOne({ _id: ticket.orderId, venueId, ...paid }, { session, projection: { tableId: 1 } });
-    if (!order) throw stale();
+    if (!order) return conflict('Paid order is no longer available.', 'conflict', observed);
     if (data.kind === 'serve') {
       const tables = db.collection('diningTables');
       const table = await tables.findOne({ _id: order.tableId, venueId, active: activeVenue }, { session });
       if (!table || !venue.floors?.some(x => x.id === table.floorId) || (table.publicId ?? hex(table._id)) !== data.tableId ||
-          (table.assignmentVersion ?? 0) !== data.assignmentVersion) throw stale();
-      if (!runnerCanDeliver(access.staffId, await runnerForTable(db, table, session))) throw denied();
+          (table.assignmentVersion ?? 0) !== data.assignmentVersion)
+        return conflict('Table destination or assignment changed.', 'conflict', observed);
+      if (!runnerCanDeliver(access.staffId, await runnerForTable(db, table, session))) {
+        if (!offline) throw denied();
+        return conflict('Delivery now belongs to another runner.', 'conflict', observed);
+      }
       const locked = await tables.updateOne({ _id: table._id, venueId, active: activeVenue,
         assignmentVersion: table.assignmentVersion ?? { $exists: false } }, { $inc: { serviceSequence: 1 } }, { session });
       if (!locked.matchedCount) throw stale();
-    } else if (!venue.stations?.some(x => x.id === ticket.stationId)) throw stale();
+    } else if (!venue.stations?.some(x => x.id === ticket.stationId))
+      return conflict('Station is no longer available.', 'conflict', observed);
     // A destination change contends on the same order before the quantities commit.
     const lockedOrder = await orders.updateOne({ _id: order._id, venueId, ...paid, tableId: order.tableId },
       { $inc: { serviceSequence: 1 } }, { session });
@@ -278,11 +310,13 @@ export async function applyServiceAction(db, identity, publicId, input, now = ne
     const update = { $inc: { version: 1 } };
     if (transition) {
       const [from, to] = transition;
-      if (quantities[from] < data.quantity || (data.kind === 'start' && !validDate(ticket.acknowledgedAt))) throw stale();
+      if (quantities[from] < data.quantity || (data.kind === 'start' && !validDate(ticket.acknowledgedAt)))
+        return conflict('There are no longer enough units in that stage.', 'conflict', observed);
       update.$inc[`stages.${from}`] = -data.quantity;
       update.$inc[`stages.${to}`] = data.quantity;
     } else {
-      if (validDate(ticket.acknowledgedAt) || quantities.sent === 0) throw stale();
+      if (validDate(ticket.acknowledgedAt) || quantities.sent === 0)
+        return conflict('Acknowledgement is no longer available.', 'conflict', observed);
       update.$set = { acknowledgedAt: now };
     }
     const result = await tickets.updateOne({ _id: ticket._id, venueId, version: data.expectedVersion }, update, { session });
@@ -290,7 +324,9 @@ export async function applyServiceAction(db, identity, publicId, input, now = ne
     const version = data.expectedVersion + 1;
     await log.insertOne({ _id: key, venueId, actionId: data.actionId, actorId: access.staffId,
       roleAtAction: access.role, ticketId: ticket._id, kind: data.kind, quantity: data.quantity,
-      expectedVersion: data.expectedVersion, version, fingerprint, receivedAt: now }, { session });
+      expectedVersion: data.expectedVersion, version, fingerprint, receivedAt: now,
+      ...(offline && { reportFingerprint, occurredAt: new Date(offline.occurredAt), deviceId: offline.deviceId,
+        ...(offline.dependsOn && { dependsOn: offline.dependsOn }) }) }, { session });
     return { version, replayed: false };
   });
 }

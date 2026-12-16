@@ -133,6 +133,8 @@ S31 adds manager history and close-with-reason over `refundDecisions`. Changes w
 
 Persist an offline report in IndexedDB before acknowledging it locally. Partition by staff identity and venue. On return, recheck authenticated identity, current authorisation, table assignment, ticket version and quantity. Deduplicate by action ID and payload. Commit each independent result and stage transition together. A conflict stores both the reported action and observed state. Block dependent actions while allowing independent siblings to succeed.
 
+S24 stores a bounded work snapshot and an IndexedDB action queue partitioned by authenticated staff scope, venue and role. Staff-session changes hide the old queue; it can be recovered by the original staff member after signing back in. Free-text dish notes are not stored in the cache. Cached edits are limited to a two-hour snapshot age; the client preserves and flags unsent reports older than seven days rather than deleting them. A cold offline launch is not supported: open the staff board online before disconnecting, and reopen online after closing the app. No payment or refund action enters this queue.
+
 If the original runner signs out, hide their pending work from the next user. A manager who takes over recovery on the same device explicitly imports the stranded report as a reconciliation case under their own authenticated session. Retain the original reporter and the resolving manager separately. The server cannot list a report that exists only on a disconnected device. Data lost before upload is a manual reconciliation case.
 
 ### Standalone feedback QR and intake (FB-01)
