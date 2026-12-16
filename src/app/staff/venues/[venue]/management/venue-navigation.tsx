@@ -48,7 +48,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Feedback & alerts', 'settings#feedback-settings', 'mail'],
     ['Overview', '', 'overview'],
     ['Whole-order expediter', 'expediter', 'expediter'],
-    ['Transfer one order', 'transfer-order', 'tables'],
+    ['Transfer one order', 'transfer-order', 'transfer'],
     ...(admin ? [['Add venue', 'add-venue', 'addVenue'] as const] : []),
     ['Staff directory', 'staff', 'staff'],
     ['Floor requests', 'floor-requests', 'water'],

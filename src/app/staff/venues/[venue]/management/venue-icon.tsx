@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 // Local outline artwork: no icon font, image requests or third-party package.
 const outline = {
+  transfer: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
   expediter: 'M3 16h18M5 14a7 7 0 0 1 14 0M12 7V5m-8 14h16',
   overview: 'M3 4h7v7H3zM14 4h7v4h-7zM14 12h7v8h-7zM3 15h7v5H3z',
   addVenue: 'M4 21V4h10v17M2 21h14M7 8h4m-4 4h4m-4 4h4m8-8v8m-4-4h8',
