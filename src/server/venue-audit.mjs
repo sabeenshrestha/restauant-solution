@@ -1,3 +1,4 @@
+import { syncModes, syncReasons } from '../state/sync-conflict-reasons.mjs';
 import { closeReasons, refundStates } from '../state/refund-decision-rules.mjs';
 import { createHash } from 'node:crypto';
 import { cancellationReasons } from '../state/cancellation-reasons.mjs';
@@ -22,6 +23,7 @@ const actions = new Map([
   ['menu-published', { category: 'menu', resource: 'menu', title: 'Menu published' }],
   ['refund-decision-updated', { category: 'refunds', resource: 'order', title: 'Refund decision updated' }],
   ['unserved-quantity-cancelled', { category: 'cancellations', resource: 'order', title: 'Unserved quantity cancelled' }],
+  ['offline-conflict-resolved', { category: 'orders', resource: 'ticket', title: 'Offline conflict resolved' }],
   ['order-transferred', { category: 'orders', resource: 'order', title: 'Order transferred' }],
   ['runner-assignment-changed', { category: 'assignments', resource: 'table', title: 'Runner assignment changed' }],
   ['feedback-qr-issued', { category: 'qr', resource: 'venue', title: 'Feedback QR issued or replaced' }],
@@ -42,7 +44,7 @@ const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourc
   'safeChange.tableFloorName': 1, 'safeChange.tableFloorNumber': 1,
   'safeChange.orderReference': 1, 'safeChange.cancelledQuantity': 1, 'safeChange.cancellationReason': 1,
   'safeChange.refundDecisionState': 1, 'safeChange.refundDecisionCents': 1,
-  'safeChange.refundCloseReason': 1, 'safeChange.refundSimulation': 1,
+  'safeChange.refundCloseReason': 1, 'safeChange.conflictResolution': 1, 'safeChange.conflictReason': 1, 'safeChange.correctedQuantity': 1, 'safeChange.refundSimulation': 1,
   ...Object.fromEntries(['fromTable', 'toTable'].flatMap(side =>
     ['id', 'tableLabel', 'tableFloorName', 'tableFloorNumber'].map(field => [`safeChange.${side}.${field}`, 1]))),
   'safeChange.feedbackRecipientChanged': 1, 'safeChange.previousVersion': 1, 'safeChange.version': 1, 'safeChange.role': 1,
@@ -234,6 +236,16 @@ export function auditChanges(action, safe, tableReference = '', venueId = undefi
       details.push({ label: 'Unserved quantity cancelled', after: String(safe.cancelledQuantity) });
     if (typeof safe?.cancellationReason === 'string' && Object.hasOwn(cancellationReasons, safe.cancellationReason))
       details.push({ label: 'Reason', after: cancellationReasons[safe.cancellationReason] });
+  } else if (action === 'offline-conflict-resolved') {
+    const reference = safe?.orderReference;
+    if (typeof reference === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(reference))
+      details.push({ label: 'Order reference', after: reference });
+    if (Object.hasOwn(syncModes, safe?.conflictResolution))
+      details.push({ label: 'Resolution', after: syncModes[safe.conflictResolution] });
+    if (Object.hasOwn(syncReasons, safe?.conflictReason))
+      details.push({ label: 'Resolution reason', after: syncReasons[safe.conflictReason] });
+    if (validInt(safe?.correctedQuantity) && safe.correctedQuantity > 0)
+      details.push({ label: 'Confirmed served quantity', after: String(safe.correctedQuantity) });
   } else if (action === 'order-transferred') {
     const reference = safe?.orderReference;
     if (typeof reference === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(reference))

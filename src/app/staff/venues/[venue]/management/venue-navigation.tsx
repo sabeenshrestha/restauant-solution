@@ -76,6 +76,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ...(admin ? [['Table ordering QR codes', 'table-qr', 'qr'] as const] : []),
     ...(admin && feedbackQr ? [['Feedback QR code', 'feedback-qr', 'feedbackQr'] as const] : []),
     ['Feedback inbox', 'feedback', 'feedback'],
+    ['Offline conflict review', 'conflict-review', 'conflict'],
     ['Audit history', 'audit', 'audit'],
   ];
   return <aside className="s08-sidebar">
@@ -113,7 +114,7 @@ export function StaffWorkspaceFrame({ navigation, children, mode = 'sidebar' }: 
 export function ManagementFrame({ children, ...props }: Omit<NavigationProps, 'current'> & { children: ReactNode }) {
   const page = useSelectedLayoutSegment();
   // The menu editor supplies the same frame with its unsaved-draft guard.
-  if (page === 'menu' || page === 'cancel-quantity') return children;
+  if (page === 'menu' || page === 'cancel-quantity' || page === 'conflict-review') return children;
   return <StaffWorkspaceFrame navigation={<VenueNavigation {...props} current={page ?? ''} />}>
     {children}
   </StaffWorkspaceFrame>;
