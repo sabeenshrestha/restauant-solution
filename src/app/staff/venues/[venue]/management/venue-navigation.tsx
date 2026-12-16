@@ -76,7 +76,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ...(admin ? [['Table ordering QR codes', 'table-qr', 'qr'] as const] : []),
     ...(admin && feedbackQr ? [['Feedback QR code', 'feedback-qr', 'feedbackQr'] as const] : []),
     ['Feedback inbox', 'feedback', 'feedback'],
-    ['Offline conflict review', 'conflict-review', 'audit'],
+    ['Offline conflict review', 'conflict-review', 'conflict'],
     ['Audit history', 'audit', 'audit'],
   ];
   return <aside className="s08-sidebar">
