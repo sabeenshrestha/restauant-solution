@@ -32,7 +32,7 @@
 }
 .s28-search label { display: grid; min-width: 0; gap: .4rem; color: var(--s28-muted); font-size: .85rem; font-weight: 650; }
 .s28 .s28-search :is(input,select) {
-  width: 100%; min-width: 0; min-height: 3rem; margin: 0; border: 1px solid var(--s28-line);
+  box-sizing: border-box; width: 100%; min-width: 0; height: 3rem; min-height: 3rem; margin: 0; border: 1px solid var(--s28-line);
   border-radius: .5rem; padding: .55rem .8rem; color: var(--s28-text); background: #fff; font: inherit; font-weight: 400;
 }
 .s28 .s28-input { position: relative; display: block; }
