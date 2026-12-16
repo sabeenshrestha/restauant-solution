@@ -50,6 +50,8 @@ test('cook can mark one of three ready and won’t submit again against a stale 
 test('runner selection submits only the ready quantity with the displayed destination revision', async () => {
   set([{ ...dish, assignment: 'mine', quantities: { ...quantities, preparing: 1, ready: 2 } }]);
   render(<ServiceBoard venue="bistro" mode="runner" />);
+  expect(screen.getByText('2 ready')).toBeVisible();
+  expect(screen.getByText('1 still cooking')).toBeVisible();
   fireEvent.change(screen.getByRole('spinbutton', { name: /Deliver quantity/ }), { target: { value: '2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm served (2)' }));
   expect(save).toHaveBeenCalledWith({ venue: 'bistro', body: expect.objectContaining({
@@ -229,4 +231,15 @@ test('Manager station status distinguishes recent, late, unreported and stale qu
   rerender(<ServiceBoard venue="bistro" mode="management" />);
   expect(screen.getAllByText(/Last known check-in/)).toHaveLength(2);
   expect(screen.queryByText(/Checked in recently/)).not.toBeInTheDocument();
+});
+
+test('a role switch removes the previous workspace and its actions', () => {
+  const { rerender } = render(<ServiceBoard mode="kitchen" venue="bistro" />);
+  expect(screen.getByRole('button', { name: 'Mark 1 ready' })).toBeVisible();
+  staffApi.useServiceQueueQuery.mockReturnValue({
+    currentData: { role: 'runner', rows: [dish], stations: [], asOf: new Date().toISOString(), startedAt: performance.now() },
+  });
+  rerender(<ServiceBoard mode="kitchen" venue="bistro" />);
+  expect(screen.getByRole('link', { name: 'Return to venue access' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Mark 1 ready' })).toBeNull();
 });

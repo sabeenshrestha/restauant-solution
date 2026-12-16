@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useStaffScope } from '../../../../state/staff-provider';
 import { currentStaffRevision } from '../../../../state/staff-session-revision';
 import { staffApi } from '../../../../state/staff-api';
-import { maxReplayAge, appendOfflineEdit } from '../../../../state/service-offline-model';
+import { cacheRows, maxReplayAge, appendOfflineEdit } from '../../../../state/service-offline-model';
 import { offlineTransaction } from '../../../../state/service-offline-store';
 import type { OfflineRole, OfflineState } from '../../../../state/service-offline-types';
 import type { ServiceAction, ServiceQueue, ServiceRow } from '../../../../state/service-queue-types';
@@ -76,14 +76,14 @@ export function useOfflineService({ venue, role, snapshot, fresh, connected, den
 
   useEffect(() => {
     const roleMatches = role === 'kitchen' ? snapshot?.role === 'cook' : snapshot?.role === 'runner';
-    if (!active || !fresh || !snapshot || !roleMatches || !stillCurrent()) return;
+    if (!active || !role || !fresh || !snapshot || !roleMatches || !stillCurrent()) return;
     void offlineTransaction(key, stored => {
       if (!stillCurrent() || (stored.snapshot && stored.snapshot.asOf >= snapshot.asOf)) return stored;
-      const rows = snapshot.rows.filter(row => role !== 'runner' || row.assignment === 'mine' || row.assignment === 'unassigned');
+      const { rows, limited } = cacheRows(snapshot.rows, role);
       // Do not persist guest notes, presence information, or details outside this role's current work queue.
-      const trimmed = rows.slice(0, 240).map(row => ({ ...row,
+      const trimmed = rows.map(row => ({ ...row,
         note: row.note ? 'A dish note is not cached. Check the original ticket with the pass.' : '' }));
-      return { ...stored, limited: rows.length > trimmed.length,
+      return { ...stored, limited,
         snapshot: { asOf: snapshot.asOf, acknowledgementWarningMinutes: snapshot.acknowledgementWarningMinutes,
           role: snapshot.role, truncated: false, stations: snapshot.stations.map(({ id, name }) => ({ id, name })), rows: trimmed } };
     }).then(next => { if (alive.current && stillCurrent()) setState(next); })
@@ -103,6 +103,8 @@ export function useOfflineService({ venue, role, snapshot, fresh, connected, den
         timer = window.setTimeout(() => setRetry(n => n + 1), delay.current - Date.now());
         return;
       }
+      // An expired backoff must not suppress the next batch after a successful retry.
+      delay.current = 0;
       running.current = true;
       setReplaying(true);
       try {

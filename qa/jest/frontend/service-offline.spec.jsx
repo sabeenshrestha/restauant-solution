@@ -1,7 +1,7 @@
 import { expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { OfflineServiceBoard } from '../../../src/app/staff/venues/[venue]/offline-service-board';
-import { appendOfflineEdit, currentOfflineRows } from '../../../src/state/service-offline-model';
+import { appendOfflineEdit, cacheRows, currentOfflineRows } from '../../../src/state/service-offline-model';
 
 const fixed = Date.now();
 const ticket = { ticketId: 'ticket', version: 1, orderId: 'A', reference: 'ORD-1',
@@ -47,4 +47,29 @@ test('results distinguish applied, conflict and blocked, and prolonged outage sh
   const older = { ...model, state: { ...model.state, snapshot: { ...state.snapshot, asOf: new Date(fixed - 1.1e6).toISOString() } } };
   view.rerender(<OfflineServiceBoard {...props} model={older} connected={false} />);
   expect(screen.getByText('Manual Coordination Guidance')).toBeVisible();
+});
+
+test('a full runner cache prioritises ready work and excludes other assignments', () => {
+  const waiting = { ...ticket, quantities: { ...ticket.quantities, ready: 0 } };
+  const rows = [...Array(240).fill(waiting), { ...ticket, assignment: 'assigned' }, ticket];
+  const cache = cacheRows(rows, 'runner');
+  expect(cache.limited).toBe(true);
+  expect(cache.rows).toHaveLength(240);
+  expect(cache.rows[0]).toBe(ticket);
+  expect(cache.rows.some(row => row.assignment === 'assigned')).toBe(false);
+  expect(rows[0]).toBe(waiting);
+});
+
+test('a missing floor falls back to all cached floors and a future cache is read-only', () => {
+  const setFloor = jest.fn();
+  const snapshot = { ...state.snapshot, role: 'runner', asOf: new Date(Date.now() + 600000).toISOString() };
+  const model = { state: { ...state, snapshot }, problem: '', paused: false, replaying: false, queue: jest.fn() };
+  render(<OfflineServiceBoard mode="runner" model={model} connected={false} setFloor={setFloor}
+    station="" completed={false} floor="Missing" retry={jest.fn()} close={jest.fn()} />);
+  const floor = screen.getByLabelText('Filter by floor');
+  expect(floor).toHaveValue('');
+  expect(screen.getByText('#ORD-1')).toBeVisible();
+  expect(screen.getByText(/cache is read-only/)).toBeVisible();
+  fireEvent.change(floor, { target: { value: 'Upstairs' } });
+  expect(setFloor).toHaveBeenCalledWith('Upstairs');
 });

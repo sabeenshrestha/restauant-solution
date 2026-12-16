@@ -83,7 +83,7 @@ export function StaffHeader({ profile, venues, children, signOutAction }: { prof
   return <StaffNavigationGuardContext.Provider value={registerGuard}>
     <StaffSaveContext.Provider value={registerSave}>
     <header className="rs-staff-header" ref={header}>
-      <Link className="rs-staff-home" onNavigate={navigate} href="/staff/venues"><span><Icon name="utensils" /></span>Restaurant Solution</Link>
+      <Link className="rs-staff-home" aria-label="Restaurant Solution" onNavigate={navigate} href="/staff/venues"><span><Icon name="utensils" /></span><strong>Restaurant Solution</strong></Link>
       <div className="rs-staff-tools" ref={tools}>
         <button {...toggle('notifications')} className="rs-staff-tool" aria-label="Notifications"><Icon name="bell" /></button>
         <div className="rs-staff-popover" id={`${panelId}-notifications`} hidden={menu !== 'notifications'}><strong>Notifications</strong>

@@ -38,3 +38,7 @@
 .rs-expediter-search label { flex: 1 1 15rem; min-width: 0; }
 .rs-expediter-search input { min-width: 0; }
 .rs-expediter-station { display: grid; align-content: start; gap: .45rem; }
+
+.delivery-summary { display: flex; flex-wrap: wrap; gap: .5rem; padding-bottom: .5rem; font-size: .875rem; font-weight: 700; }
+.service-order .delivery-summary span { padding: .2rem .65rem; border-radius: 1rem; background: var(--rs-teal-soft); color: var(--rs-teal-dark); }
+.service-order .delivery-summary span + span { color: #6c3922; background: #f8e8df; }

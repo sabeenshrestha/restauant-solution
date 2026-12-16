@@ -32,6 +32,8 @@ export default async function Workspace({
     <div className="staff-workspace">
       <h1>{workspace === 'management' ? <VenueLabel icon="overview">{workspaceLabels[workspace]}</VenueLabel> : workspaceLabels[workspace]}</h1>
       <p>{authorised.name}</p>
+      {(workspace === 'kitchen' || workspace === 'runner' || workspace === 'management') &&
+        <div id="work-queue"><ServiceBoard venue={venue} mode={workspace} /></div>}
       {workspace !== 'runner' && (
         <section id="preparation-stations" aria-label="Preparation stations">
           <h2><VenueLabel icon="stations">Preparation stations</VenueLabel></h2>
@@ -39,8 +41,6 @@ export default async function Workspace({
             <li key={row.id}>{row.name} ({row.type})</li>)}</ul> : <p>No stations configured.</p>}
         </section>
       )}
-      {(workspace === 'kitchen' || workspace === 'runner' || workspace === 'management') &&
-        <div id="work-queue"><ServiceBoard venue={venue} mode={workspace} /></div>}
       {workspace === 'runner' && <div id="runner-tables"><RunnerAssignmentPanel venue={venue} manage={false} /></div>}
       {workspace === 'management' && (
         <section aria-label="Table destinations">

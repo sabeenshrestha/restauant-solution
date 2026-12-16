@@ -111,6 +111,15 @@ function TicketActions({ venue, row, mode, stale, startedAt }: { venue: string; 
   </div>;
 }
 
+function DeliverySummary({ items }: { items: ServiceRow[] }) {
+  const ready = items.reduce((total, row) => total + row.quantities.ready, 0);
+  const cooking = items.reduce((total, row) => total + row.quantities.preparing, 0);
+  return <p className="delivery-summary">
+    <span>{ready} ready</span>
+    {cooking > 0 && <span>{cooking} still cooking</span>}
+  </p>;
+}
+
 function orderGroups(rows: ServiceRow[]) {
   const groups = new Map<string, ServiceRow[]>();
   for (const row of rows) {
@@ -163,11 +172,14 @@ function StalledTicketDetail({ row, items, warning, now, stale, lastSeenAt, clos
 }
 
 export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
-  const { query, snapshot, stale, online, now } = useLiveServiceQueue(venue);
+  const { query, snapshot: live, stale, online, now } = useLiveServiceQueue(venue);
+  const roleChanged = live?.role && (mode === 'management'
+    ? live.role !== 'manager' && live.role !== 'super_admin'
+    : live.role !== (mode === 'kitchen' ? 'cook' : 'runner'));
+  const snapshot = roleChanged ? undefined : live;
   const { floor, setFloor, station, setStation, completed, setCompleted, showOffline, setShowOffline } = useServiceFilters();
   const status = query.error && 'status' in query.error ? query.error.status : undefined;
-  const accessDenied = status === 401 || status === 403 || status === 409 ||
-    !!(snapshot && (mode === 'kitchen' && snapshot.role !== 'cook' || mode === 'runner' && snapshot.role !== 'runner') && snapshot.role);
+  const accessDenied = status === 401 || status === 403 || status === 409 || !!roleChanged;
   const [dismissed, setDismissed] = useState<string>();
   const unreachable = !online || status === 'FETCH_ERROR' || status === 'TIMEOUT_ERROR' ||
     (typeof status === 'number' && status >= 500);
@@ -212,7 +224,7 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
   if (showCache) {
     function retry() { offline.retry(); if (online) void query.refetch(); }
     return <OfflineServiceBoard mode={mode} model={offline} connected={!unreachable}
-      station={station} completed={completed} floor={floor} retry={retry} close={() => {
+      station={station} setStation={setStation} completed={completed} floor={floor} setFloor={setFloor} retry={retry} close={() => {
         setDismissed(lastTerminal?.body.actionId); setShowOffline(false); retry();
       }} />;
   }
@@ -222,7 +234,11 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
       <button type="button" disabled={!online || query.isFetching} onClick={() => void query.refetch()}>Refresh queue</button>
     </div>
     {snapshot && <p role="status">{stale ? 'Last known view · actions unavailable' : 'Connected'} · Last update {new Date(snapshot.asOf).toLocaleTimeString('en-AU')}</p>}
-    {mode !== 'management' && offline.state && <button type="button" onClick={() => setShowOffline(true)}>Offline Cache
+    {roleChanged && <p role="alert">Your venue role changed. <Link href="/staff/venues">Return to venue access</Link></p>}
+    {offline.problem && <p role="alert" className="service-warning">{offline.problem}</p>}
+    {showOffline && !offline.state && !offline.problem && !accessDenied &&
+      <p role="status">No verified offline cache available yet. Connect to refresh the board.</p>}
+    {mode !== 'management' && offline.state && (mode === 'runner' || offline.state.edits.length > 0) && <button type="button" onClick={() => setShowOffline(true)}>Offline Cache
       {offline.state.edits.length > 0 && ' · Sync results'}</button>}
     {query.isLoading && <p role="status">Loading paid work…</p>}
     {!online && <p className="service-warning">Offline. The last loaded view is read-only; a verified device cache is not available.</p>}
@@ -243,6 +259,16 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
       {mode === 'kitchen' && selectedStation && <StationCheckIns key={`${venue}:${selectedStation}`}
         venue={venue} stationId={selectedStation} online={online} />}
       {mode === 'management' && <>
+        <fieldset className="service-controls"><legend>Queue stage</legend>
+          {(['all', ...activeStages] as const).map(stage => {
+            const relevant = rows.filter(row => stage === 'all' ? count(row) : row.quantities[stage]);
+            const orderCount = orderGroups(relevant).length;
+            const dishCount = relevant.reduce((n, row) => n + (stage === 'all' ? count(row) : row.quantities[stage]), 0);
+            return <button key={stage} type="button" aria-pressed={stage === filter} onClick={() => setFilter(stage)}>
+              {stage === 'all' ? 'All active' : names[stage]} · {orderCount} {orderCount === 1 ? 'order' : 'orders'} / {dishCount} {dishCount === 1 ? 'dish' : 'dishes'}
+            </button>;
+          })}
+        </fieldset>
         {snapshot.stations.length > 0 && <section className="rs-station-presence" aria-label="Station check-ins">
           <h3>Station check-ins</h3>
           <ul>{snapshot.stations.map(station => <li key={station.id}><strong>{station.name}</strong>
@@ -257,22 +283,13 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
             </button>
           </li>)}</ul>
         </div>}
-        <fieldset className="service-controls"><legend>Queue stage</legend>
-          {(['all', ...activeStages] as const).map(stage => {
-            const relevant = rows.filter(row => stage === 'all' ? count(row) : row.quantities[stage]);
-            const orderCount = orderGroups(relevant).length;
-            const dishCount = relevant.reduce((n, row) => n + (stage === 'all' ? count(row) : row.quantities[stage]), 0);
-            return <button key={stage} type="button" aria-pressed={stage === filter} onClick={() => setFilter(stage)}>
-              {stage === 'all' ? 'All active' : names[stage]} · {orderCount} {orderCount === 1 ? 'order' : 'orders'} / {dishCount} {dishCount === 1 ? 'dish' : 'dishes'}
-            </button>;
-          })}
-        </fieldset>
       </>}
       {groups.length === 0 && <p>No {mode === 'kitchen' && completed ? 'ready or cancelled items' : 'paid work'} in this view.</p>}
       <div className="service-orders">
         {groups.map(items => {
           const first = items[0];
           return <article className="rs-guest-card service-order" key={first.orderId}>
+            {mode === 'runner' && <DeliverySummary items={items} />}
             <h3>{first.reference} · {first.destination ? `${first.destination.floor} · ${first.destination.label}` : 'Table unavailable'}</h3>
             <p className="service-summary">Paid · waiting {Math.max(0, Math.floor(((stale ? Date.parse(snapshot.asOf) : now) - Date.parse(first.paidAt)) / 60000))} min{mode === 'runner' && first.assignment !== 'assigned'
               ? (first.assignment === 'mine' ? ' · Assigned to you' : ' · Unassigned') : ''}</p>
