@@ -305,7 +305,7 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
               Cancel unserved quantity
             </Link>}
             <ul>{items.map(row => <li key={row.ticketId}>
-              <strong>{row.purchasedQty} × {row.name}</strong><span className="service-badge">{row.station}</span>
+              <strong>{row.purchasedQty} × {row.name}</strong>{row.ticketNumber && <small> Ticket #{row.ticketNumber}</small>}<span className="service-badge">{row.station}</span>
               <p className="service-summary">{Object.entries(row.quantities).filter(([, n]) => n > 0)
                 .map(([stage, n]) => `${n} ${names[stage as ServiceStage]}`).join(' · ')}</p>
               {mode === 'kitchen' && <p className="service-summary">{row.acknowledged ? 'Acknowledged' : 'Not acknowledged'}{row.overdue ? ` · Waiting at least ${warning} minutes` : ''}</p>}

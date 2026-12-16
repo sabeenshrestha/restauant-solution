@@ -1,3 +1,4 @@
+import { staffShift } from './staff-shift.mjs';
 import { cookies } from 'next/headers';
 import { staffScope } from './staff-scope.mjs';
 import { staffDatabase } from './staff-db.mjs';
@@ -34,7 +35,7 @@ export async function bodyOf(req: Request, limit = 2048) {
   } finally { reader.releaseLock(); }
 }
 
-export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } | { expediter: true } | { transfer: true } | { cancellation: true } | { cancelOrderId: string } | { replay: true } | { orderId: string } = false) {
+export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { shift: true } | { stationId: string } | { expediter: true } | { transfer: true } | { cancellation: true } | { cancelOrderId: string } | { replay: true } | { orderId: string } = false) {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new ServiceQueueError(401, 'Sign in to continue.');
@@ -57,6 +58,8 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
       const reference = new URL(req.url).searchParams.get('reference');
       return Response.json(await readOrderCancellation(await staffDatabase(), identity, venue, reference), { headers });
     }
+    if (typeof write === 'object' && 'shift' in write && req.method === 'GET')
+      return Response.json(await staffShift(await staffDatabase(), identity, venue), { headers });
     if (!write) {
       const cursor = new URL(req.url).searchParams.get('cursor');
       return Response.json(await readServiceQueue(await staffDatabase(), identity, venue, new Date(), cursor), { headers });
@@ -86,6 +89,8 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
       return Response.json(await replayOfflineActions(await staffDatabase(), identity, venue, batch), { headers });
     }
     const body = await bodyOf(req);
+    if (typeof write === 'object' && 'shift' in write)
+      return Response.json(await staffShift(await staffDatabase(), identity, venue, body), { headers });
     if (typeof write === 'object' && 'cancelOrderId' in write)
       return Response.json(await cancelUnserved(await staffDatabase(), identity, venue, write.cancelOrderId,
         req.headers.get('Idempotency-Key'), body), { headers });

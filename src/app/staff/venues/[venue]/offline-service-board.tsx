@@ -43,7 +43,7 @@ function TicketCard({ items, role, edits, canEdit, queue, now }: {
     </header>
     <ul className="s24-dishes">{items.map(row => {
       const pendingEdit = edits.some(a => a.status === 'pending' && a.body.ticketId === row.ticketId);
-      return <li key={row.ticketId}><strong>{row.purchasedQty}× {row.name}</strong>
+      return <li key={row.ticketId}><strong>{row.purchasedQty}× {row.name}</strong>{row.ticketNumber && <small> Ticket #{row.ticketNumber}</small>}
         {!!row.modifiers.length && <p>{row.modifiers.join(' · ')}</p>}
         {row.note && <p>{row.note}</p>}
         <p className={pendingEdit ? 's24-pill s24-applied' : ''}>

@@ -1,7 +1,7 @@
 export const queueLifetime = 30_000;
 export type ServiceStage = 'awaitingDispatch' | 'sent' | 'preparing' | 'ready' | 'served' | 'cancelled';
 export type ServiceRow = {
-  ticketId: string; version: number; orderId: string; reference: string;
+  ticketId: string; ticketNumber?: number; version: number; orderId: string; reference: string;
   destination: { id: string; floor: string; label: string; assignmentVersion: number } | null;
   stationId: string; station: string; stationAvailable: boolean; name: string; modifiers: string[]; note: string;
   quantities: Record<ServiceStage, number>; purchasedQty: number; paidAt: string; acknowledged: boolean; acknowledgedAt?: string; overdue: boolean;

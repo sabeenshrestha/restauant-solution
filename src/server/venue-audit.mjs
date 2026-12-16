@@ -9,6 +9,10 @@ import { MAX_VENUE_TABLES } from './venue-settings.mjs';
 const accessRoles = ['manager', 'super_admin'];
 const labels = { manager: 'Manager', super_admin: 'Super Admin', cook: 'Cook', runner: 'Runner' };
 const actions = new Map([
+  ['shift-in', { category: 'staff', resource: 'membership', title: 'Shift Clock-In Logged' }],
+  ['shift-out', { category: 'staff', resource: 'membership', title: 'Shift Clock-Out Logged' }],
+  ['shift-ended', { category: 'staff', resource: 'membership', title: 'Shift ended on deactivation' }],
+  ['directory-renamed', { category: 'staff', resource: 'membership', title: 'Venue directory name updated' }],
   ['venue-created', { category: 'settings', resource: 'venue', title: 'Venue created' }],
   ['venue-settings-updated', { category: 'settings', resource: 'venue', title: 'Venue settings updated' }],
   ['ordering-paused', { category: 'ordering', resource: 'venue', title: 'Ordering paused' }],

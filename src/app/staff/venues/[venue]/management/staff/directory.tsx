@@ -91,7 +91,7 @@ function History({ member, timeZone }: { member: Member; timeZone: string }) {
   </div>;
 }
 
-type MemberTarget = Pick<Member, 'staffId' | 'version'>;
+type MemberTarget = Pick<Member, 'staffId' | 'version' | 'nameVersion'>;
 const matchesSearch = (member: Member, query: string) => [member.displayLabel, member.role, roleName(member.role), member.status, memberState(member)]
   .some(text => text.toLowerCase().includes(query.trim().toLowerCase()));
 
@@ -116,6 +116,7 @@ export default function Directory({
     email: string;
     role: string;
     candidates: Member[];
+    directoryName?: string;
     review?: Review;
     source?: MemberTarget;
   } | null>(null);
@@ -125,6 +126,7 @@ export default function Directory({
   const [confirmation, setConfirmation] = useState<{ fields: FormData; member: Member; review?: Review }>();
   const details = useRef<HTMLHeadingElement>(null);
   const focusDetails = useRef(false);
+  const [renaming, setRenaming] = useState<MemberTarget | null>(null);
   const [editing, setEditing] = useState<MemberTarget | null>(null);
   const retry = useRef({ payload: '', key: '' });
   const [status, setStatus] = useState('');
@@ -139,7 +141,11 @@ export default function Directory({
   }, [members, roles, selected]);
   const member = matching.find(row => row.staffId === selected);
   const canEdit = Boolean(member && !member.superseded && roles.includes(member.role));
-  const sameVersion = (target: MemberTarget) => canEdit && member?.staffId === target.staffId && member.version === target.version;
+  const unchanged = (target: MemberTarget) => member?.staffId === target.staffId &&
+    member.version === target.version && member.nameVersion === target.nameVersion;
+  const sameVersion = (target: MemberTarget) => canEdit && unchanged(target);
+  const renameCurrent = renaming && unchanged(renaming) && (canEdit || member?.ownMembership);
+  const staleName = Boolean(renaming && !renameCurrent);
   const editingCurrent = editing && sameVersion(editing);
   const currentConfirmation = confirmation && sameVersion(confirmation.member) ? confirmation : undefined;
   const currentChoice = choice && (!choice.source || sameVersion(choice.source)) ? choice : null;
@@ -148,13 +154,14 @@ export default function Directory({
   const staleConfirmation = Boolean(confirmation && !currentConfirmation);
   const staleChoice = Boolean(choice?.source && !currentChoice);
   useEffect(() => {
+    if (staleName) setRenaming(null);
     if (selectionHidden) setSelected(null);
     if (selectionHidden || staleEdit) setEditing(null);
     if (staleConfirmation) setConfirmation(undefined);
     if (staleChoice) setChoice(null);
-    if (staleEdit || staleConfirmation || staleChoice)
+    if (staleName || staleEdit || staleConfirmation || staleChoice)
       setMessage('Staff access changed. Review the latest details before making changes.');
-  }, [selectionHidden, staleEdit, staleConfirmation, staleChoice]);
+  }, [selectionHidden, staleName, staleEdit, staleConfirmation, staleChoice]);
   useEffect(() => {
     if (!member?.staffId || !focusDetails.current) return;
     focusDetails.current = false;
@@ -179,6 +186,7 @@ export default function Directory({
   }
   function closeDrawer() {
     setInviting(false);
+    setRenaming(null);
     setChoice(null);
     setConfirmation(undefined);
     setMessage('');
@@ -188,10 +196,25 @@ export default function Directory({
     setMessage('');
     try {
       const result = await reviewInvitation({ venue, staffId: member.staffId, version: member.version }).unwrap();
-      setChoice({ email: result.email, role: result.role, review: result.review, candidates: candidates(result.returningMembers), source: { staffId: member.staffId, version: member.version } });
+      setChoice({ email: result.email, role: result.role, review: result.review, candidates: candidates(result.returningMembers), source: member });
     } catch (error) {
       setMessage(errorDetails(error).message || 'Could not load the invitation. Try again.');
       void refetch();
+    }
+  }
+  async function rename(member: Member, fields: FormData) {
+    const payload = JSON.stringify({ directoryName: fields.get('directoryName'), nameVersion: member.nameVersion ?? 0 });
+    try {
+      await changeMember({ venue, staffId: member.staffId, version: member.version, payload }).unwrap();
+      setRenaming(null);
+      setMessage('Venue staff name updated.');
+    } catch (error) {
+      const result = errorDetails(error);
+      setMessage(result.message || 'Could not save the staff name.');
+      if (result.status === 409) {
+        setRenaming(null);
+        void refetch();
+      }
     }
   }
   async function submit(
@@ -201,11 +224,13 @@ export default function Directory({
     review?: Review,
     confirmed = false,
   ) {
+    const directoryName = String(fields.get('directoryName') ?? '').trim();
     const payload = JSON.stringify(
       member
-        ? { active: fields.get('enabled') === 'on', role: fields.get('role'), review, ...(fields.get('formerStaffId') && fields.has('enabled') ? { formerStaffId: fields.get('formerStaffId') } : {}) }
+        ? { ...(member.nameVersion && { nameVersion: member.nameVersion }), active: fields.get('enabled') === 'on', role: fields.get('role'), review, ...(fields.get('formerStaffId') && fields.has('enabled') ? { formerStaffId: fields.get('formerStaffId') } : {}) }
         : {
             email: fields.get('email'),
+            ...(directoryName && { directoryName }),
             role: fields.get('role'),
             review,
             ...(replacement ? { replacement: true } : {}),
@@ -239,7 +264,7 @@ export default function Directory({
       const result = errorDetails(error);
       setMessage(result.message || 'Could not confirm the change. Try again.');
       if (result.code === 'return_or_replacement' && result.returningMembers) {
-        setChoice({ email: String(fields.get('email')), role: String(fields.get('role')),
+        setChoice({ directoryName, email: String(fields.get('email')), role: String(fields.get('role')),
           candidates: candidates(result.returningMembers), review: result.review });
       } else if (result.status === 409) {
         setChoice(null);
@@ -256,7 +281,9 @@ export default function Directory({
   </section>;
   if (!members) return <p role="status">Loading staff directory…</p>;
   const options = roles.map((role) => <option key={role}>{role}</option>);
-  const modal = inviting || Boolean(currentChoice) || Boolean(currentConfirmation);
+  const canRename = member && (canEdit || member.ownMembership) && !editingCurrent;
+  const needsName = member?.name?.startsWith('Venue staff ref ') || member?.name?.includes('@');
+  const modal = Boolean(renameCurrent) || inviting || Boolean(currentChoice) || Boolean(currentConfirmation);
   return <section className="directory s03-directory" aria-label="Staff directory">
     <div className="s03-toolbar">
       <div>
@@ -311,12 +338,20 @@ export default function Directory({
         <div className="s03-profile">
           {member && <Initials member={member} />}
           <div className="s03-identity">
-            <h2 id="s03-person-title" ref={details} tabIndex={-1}>{member?.displayLabel ?? 'Staff details'}</h2>
+            <h2 id="s03-person-title" ref={details} tabIndex={-1}>{member && canRename && !needsName
+              ? <button type="button" className="s03-rename" title="Edit staff name" disabled={busy}
+                onClick={() => { setMessage(''); setRenaming(member); }}>{member.displayLabel}</button>
+              : member?.displayLabel ?? 'Staff details'}</h2>
             {member && <p>Assigned Role: {roleName(member.role)}</p>}
           </div>
           {member && <Badge member={member} />}
         </div>
         {member ? <div className="s03-access" key={member.staffId}>
+            {member.invitationAddress && member.invitationAddress !== member.name && <p>Invitation for {member.invitationAddress}</p>}
+            {canRename && needsName && <button type="button" disabled={busy}
+              className="s03-name" onClick={() => { setMessage(''); setRenaming(member); }}>
+              Add staff name
+            </button>}
             <div className="s03-info"><Icon name="info" />
               <p>Managers manage cooks and runners. Super admins provision managers for authorised venues.</p>
             </div>
@@ -388,7 +423,7 @@ export default function Directory({
                   type="button"
                   disabled={busy}
                   aria-label={`${member.status === 'Active' ? 'Edit Role' : 'Edit Access'} for ${member.displayLabel}`}
-                  onClick={() => setEditing({ staffId: member.staffId, version: member.version })}
+                  onClick={() => setEditing(member)}
                 >
                   {member.status === 'Active' ? 'Edit Role' : 'Edit Access'}
                 </button>
@@ -405,10 +440,19 @@ export default function Directory({
         </div> : <p>Select a person from the results to view their access.</p>}
       </section>
     </div>
-    {modal && <StaffDrawer title={currentConfirmation ? 'Confirm access change' : inviting ? 'Invite staff' : 'Review invitation'}
+    {modal && <StaffDrawer title={renameCurrent ? 'Venue staff name' : currentConfirmation ? 'Confirm access change' : inviting ? 'Invite staff' : 'Review invitation'}
       busy={busy} onDismiss={closeDrawer}>
       {message && <p role="status">{message}</p>}
-      {currentConfirmation ? <>
+      {renameCurrent && member ? <form onSubmit={event => {
+        event.preventDefault();
+        void rename(member, new FormData(event.currentTarget));
+      }}>
+        <p>{member.displayLabel}</p>
+        <label>Staff name<input name="directoryName" data-drawer-focus required maxLength={80} disabled={busy}
+          defaultValue={needsName ? '' : member.name} /></label>
+        <p>This name appears in this venue’s directory. It won’t change sign-in details, access or assignments.</p>
+        <button type="submit" disabled={busy}>Save name</button>
+      </form> : currentConfirmation ? <>
         <p>{currentConfirmation.member.pendingReplacement ? 'Cancel the replacement invitation for ' : 'Deactivate venue access for '}
           <strong>{currentConfirmation.member.displayLabel}</strong>?</p>
         <p>Their historical actions stay in the venue’s records.</p>
@@ -431,6 +475,7 @@ export default function Directory({
           <label>
             Email <input type="email" name="email" data-drawer-focus disabled={busy} required maxLength={254} />
           </label>
+          <label>Staff name (optional)<input name="directoryName" maxLength={80} disabled={busy} /></label>
           <label>
             Venue role <select name="role" disabled={busy}>{options}</select>
           </label>
@@ -464,6 +509,7 @@ export default function Directory({
             onClick={() => {
               const fields = new FormData();
               fields.set('email', currentChoice.email);
+              if (currentChoice.directoryName && !currentChoice.review) fields.set('directoryName', currentChoice.directoryName);
               fields.set('role', currentChoice.role);
               void submit(fields, undefined, true, currentChoice.review);
             }}
