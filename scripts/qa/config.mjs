@@ -61,5 +61,7 @@ export function appEnvironment({ origin, mode, uri, database, issuer, key }) {
   return { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, NODE_ENV: mode, NEXT_TELEMETRY_DISABLED: '1',
     STAFF_APP_URL: origin, STAFF_ISSUER: issuer, STAFF_CLIENT_ID: 'fixture-only',
     STAFF_CLIENT_SECRET: 'fixture-only', STAFF_SESSION_KEY: key, MONGODB_URI: uri, MONGODB_DATABASE: database,
-    FEEDBACK_QR_ENABLED: 'true', FEEDBACK_EMAIL_ENABLED: 'false' };
+    FEEDBACK_QR_ENABLED: 'true', FEEDBACK_EMAIL_ENABLED: 'false',
+    ...(mode === 'development' && /^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(origin) &&
+      database === 'restaurant_qa' && issuer === 'https://qa-identity.example.invalid' && { STAFF_REFUND_SIMULATION: '1' }) };
 }

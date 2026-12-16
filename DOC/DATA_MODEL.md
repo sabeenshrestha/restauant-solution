@@ -126,6 +126,9 @@ For a $25 burger-and-drink deal, save 2000 cents against the burger and 500 agai
 
 Use a stable Stripe idempotency key per refund. Confirmed success moves reserved cents to refunded cents once. Keep the reservation while the provider outcome is uncertain. Release it on a confirmed terminal failure and record the outcome. A cancellation followed by two simultaneous confirmation clicks must produce one intended refund.
 
+S31 adds manager history and close-with-reason over `refundDecisions`. Changes write one versioned decision and one audit record; actor-scoped successful requests replay through the venue-scoped `refundDecisionActions` primary key. Disposable QA can reserve and settle simulated `refunds` against a synthetic confirmed AUD attempt. Decisions hold the lesser of the paid allocation and available payment balance, keep the reservation while pending, and release it only on confirmed simulated failure or settlement. No guest receipt, external provider call or live refund job is implemented by this slice. Served history remains read-only.
+
+
 ### Offline replay and shared tablets
 
 Persist an offline report in IndexedDB before acknowledging it locally. Partition by staff identity and venue. On return, recheck authenticated identity, current authorisation, table assignment, ticket version and quantity. Deduplicate by action ID and payload. Commit each independent result and stage transition together. A conflict stores both the reported action and observed state. Block dependent actions while allowing independent siblings to succeed.

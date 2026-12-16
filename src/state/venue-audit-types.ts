@@ -1,4 +1,4 @@
-export type AuditCategory = '' | 'settings' | 'staff' | 'qr' | 'menu' | 'ordering' | 'assignments' | 'orders' | 'cancellations';
+export type AuditCategory = '' | 'settings' | 'staff' | 'qr' | 'menu' | 'ordering' | 'assignments' | 'orders' | 'cancellations' | 'refunds';
 export type AuditEvent = {
   id: string; at: string; action: string; actor: string; role: string; target?: string;
   changes: { label: string; before?: string; after: string }[];
