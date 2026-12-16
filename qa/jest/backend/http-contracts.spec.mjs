@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
-import { reportStationHeartbeat } from '../../../src/server/service-queue.mjs';
+import { reportStationHeartbeat, readOrderTransfer, transferOrder } from '../../../src/server/service-queue.mjs';
+import { GET as prepareTransfer } from '../../../src/app/api/v1/venues/[venueId]/service/transfer/route';
+import { PUT as confirmTransfer } from '../../../src/app/api/v1/venues/[venueId]/orders/[orderId]/table/route';
 import { POST as stationHeartbeat } from '../../../src/app/api/v1/venues/[venueId]/stations/[stationId]/heartbeat/route';
 import { cookies } from 'next/headers';
 import * as directory from '../../../src/server/staff-directory.mjs';
@@ -34,7 +36,7 @@ import { GET as guestTable } from '../../../src/app/api/v1/tables/[tableToken]/r
 import { POST as guestCartReview } from '../../../src/app/api/v1/tables/[tableToken]/cart-review/route';
 import { GET as guestMenu } from '../../../src/app/api/v1/tables/[tableToken]/menu/route';
 
-jest.mock('../../../src/server/service-queue.mjs', () => ({ reportStationHeartbeat: jest.fn(), ServiceQueueError: class extends Error { constructor(status, message) { super(message); this.status = status; } } }));
+jest.mock('../../../src/server/service-queue.mjs', () => ({ reportStationHeartbeat: jest.fn(), readOrderTransfer: jest.fn(), transferOrder: jest.fn(), ServiceQueueError: class extends Error { constructor(status, message) { super(message); this.status = status; } } }));
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
   readIdentity: jest.fn(), settings: () => ({ origin: 'https://bistro.example.test' }), sessionCookie: 'test-session',
@@ -400,4 +402,27 @@ test('station check-ins accept a streamed empty POST but reject body bytes or a 
   expect((await stationHeartbeat(request('POST', {}, '{}'), params)).status).toBe(400);
   expect((await stationHeartbeat(request('POST', { origin: 'https://other.example.test' }), params)).status).toBe(403);
   expect(reportStationHeartbeat).toHaveBeenCalledTimes(1);
+});
+
+test('order transfer uses the exact venue scope and same origin; loading never moves an order', async () => {
+  const input = { from: 'a'.repeat(24), to: 'b'.repeat(24), version: 0, settingsVersion: 2 };
+  const orderId = 'c'.repeat(24);
+  const runPut = (headers, body = JSON.stringify(input)) => confirmTransfer(request('PUT', headers, body), context({ orderId }));
+  readOrderTransfer.mockResolvedValueOnce({ reference: 'QA-MOVE' });
+  const get = await response(prepareTransfer, request('GET', {}, undefined, '?reference=QA-MOVE'), 200);
+  expect(await get.json()).toEqual({ reference: 'QA-MOVE' });
+  expect(readOrderTransfer).toHaveBeenCalledWith(db, identity, 'bistro', 'QA-MOVE');
+  expect(transferOrder).not.toHaveBeenCalled();
+  expect((await runPut({ origin: 'https://other.example.test' })).status).toBe(403);
+  const stale = await runPut({ 'X-Staff-Scope': 'old-venue-scope' });
+  expect(stale.status).toBe(409);
+  expect(stale.headers.get('X-Staff-Scope-Changed')).toBe('1');
+  expect((await runPut({ 'Content-Type': 'text/plain' })).status).toBe(400);
+  expect((await runPut({}, '{broken')).status).toBe(400);
+  expect(transferOrder).not.toHaveBeenCalled();
+  transferOrder.mockResolvedValueOnce({ reference: 'QA-MOVE' });
+  const ok = await runPut({});
+  expect(ok.status).toBe(200);
+  expect(ok.headers.get('cache-control')).toBe('private, no-store');
+  expect(transferOrder).toHaveBeenCalledWith(db, identity, 'bistro', orderId, input);
 });

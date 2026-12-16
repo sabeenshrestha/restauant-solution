@@ -1,0 +1,6 @@
+import { serviceQueueRequest } from '../../../../../../../../server/service-queue-api';
+
+export async function PUT(request: Request, { params }: { params: Promise<{ venueId: string; orderId: string }> }) {
+  const { venueId, orderId } = await params;
+  return serviceQueueRequest(request, venueId, { orderId });
+}

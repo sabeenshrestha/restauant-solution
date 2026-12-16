@@ -256,6 +256,10 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
             {mode === 'management' && <Link prefetch={false} href={`/staff/venues/${encodeURIComponent(venue)}/management/expediter?reference=${encodeURIComponent(first.reference)}`}>
               View order across stations
             </Link>}
+            {mode === 'management' && <Link prefetch={false}
+              href={`/staff/venues/${encodeURIComponent(venue)}/management/transfer-order?reference=${encodeURIComponent(first.reference)}`}>
+              Transfer order
+            </Link>}
             <ul>{items.map(row => <li key={row.ticketId}>
               <strong>{row.purchasedQty} × {row.name}</strong><span className="service-badge">{row.station}</span>
               <p className="service-summary">{Object.entries(row.quantities).filter(([, n]) => n > 0)

@@ -3,6 +3,8 @@ import { ObjectId } from 'mongodb';
 import { acknowledgementWarningMinutes } from '../state/acknowledgement-warning.mjs';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 import { runnerCanDeliver } from './runner-assignments.mjs';
+import { tableAuditLocation } from './table-audit-location.mjs';
+import { MAX_VENUE_TABLES } from './venue-settings.mjs';
 
 const stages = ['awaitingDispatch', 'sent', 'preparing', 'ready', 'served', 'cancelled'];
 const outstanding = stages.slice(0, 4);
@@ -33,7 +35,7 @@ function balances(ticket) {
 
 async function grant(db, identity, publicId, session) {
   const venue = await db.collection('venues').findOne({ publicId, active: activeVenue },
-    { session, projection: { floors: 1, stations: 1, acknowledgementWarningMinutes: 1 } });
+    { session, projection: { floors: 1, stations: 1, acknowledgementWarningMinutes: 1, settingsVersion: 1 } });
   const access = venue && await staffVenueAccess(db, identity, venue._id, session);
   if (!access) throw denied();
   // Pending and unclaimed staff cannot view service details or mutate tickets.
@@ -176,17 +178,24 @@ export async function readServiceQueue(db, identity, publicId, now = new Date(),
 
 const expediterLimit = 1200; // 150 cart lines times the maximum of 8 components per fixed deal.
 
-export async function readExpediterOrder(db, identity, publicId, reference, now = new Date()) {
-  if (typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(reference))
+const exactReference = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+async function orderByReference(db, venueId, reference, session) {
+  if (typeof reference !== 'string' || !exactReference.test(reference))
     throw new ServiceQueueError(400, 'Enter the exact order reference.');
+  const matches = await db.collection('orders').find({ venueId, reference, ...paid },
+    { session, projection: { reference: 1, tableId: 1, originalTableId: 1, originalTableLocation: 1,
+      transferVersion: 1, paidAt: 1, lines: 1 } }).limit(2).toArray();
+  if (!matches.length) throw new ServiceQueueError(404, 'No paid order with that reference in this venue.');
+  if (matches.length !== 1) throw new ServiceQueueError(409, 'This reference matches more than one order. Check with support.');
+  return matches[0];
+}
+
+export async function readExpediterOrder(db, identity, publicId, reference, now = new Date()) {
   return run(db, async session => {
     const { venue, access } = await grant(db, identity, publicId, session);
     if (access.role !== 'manager' && access.role !== 'super_admin') throw denied();
-    const matches = await db.collection('orders').find({ venueId: venue._id, reference, ...paid },
-      { session, projection: { reference: 1, tableId: 1, paidAt: 1, lines: 1 } }).limit(2).toArray();
-    if (!matches.length) throw new ServiceQueueError(404, 'No paid order with that reference in this venue.');
-    if (matches.length !== 1) throw new ServiceQueueError(409, 'This reference matches more than one order. Check with support.');
-    const order = matches[0];
+    const order = await orderByReference(db, venue._id, reference, session);
     const table = order.tableId?._bsontype === 'ObjectId' ? await db.collection('diningTables').findOne(
       { _id: order.tableId, venueId: venue._id, active: activeVenue }, { session, projection: { floorId: 1, label: 1 } }) : null;
     const floor = table && venue.floors?.find(row => row.id === table.floorId);
@@ -283,5 +292,113 @@ export async function applyServiceAction(db, identity, publicId, input, now = ne
       roleAtAction: access.role, ticketId: ticket._id, kind: data.kind, quantity: data.quantity,
       expectedVersion: data.expectedVersion, version, fingerprint, receivedAt: now }, { session });
     return { version, replayed: false };
+  });
+}
+
+const transferConflict = () => new ServiceQueueError(409, 'The order or venue layout changed. Reload the order before confirming.');
+const tableView = (venue, table) => ({ id: hex(table._id), label: table.label,
+  floor: venue.floors?.find(floor => floor.id === table.floorId)?.name ?? 'Previous floor' });
+
+async function transferableTickets(db, venueId, orderId, session) {
+  const tickets = await db.collection('tickets').find({ venueId, orderId },
+    { session, projection: { stages: 1, version: 1, purchasedQty: 1, stationId: 1, lineId: 1, componentId: 1 } })
+    .limit(expediterLimit + 1).toArray();
+  if (tickets.length > expediterLimit || tickets.some(row => !balances(row) || !revision(row.version) ||
+      row.version >= Number.MAX_SAFE_INTEGER - 1))
+    throw new ServiceQueueError(409, 'This order has incomplete station records and cannot be moved.');
+  return tickets;
+}
+
+const hasWork = rows => rows.some(row => outstanding.some(stage => (row.stages?.[stage] ?? 0) > 0));
+
+export async function readOrderTransfer(db, identity, publicId, reference) {
+  return run(db, async session => {
+    const { venue, access } = await grant(db, identity, publicId, session);
+    if (access.role !== 'manager' && access.role !== 'super_admin') throw denied();
+    const order = await orderByReference(db, venue._id, reference, session);
+    const tickets = await transferableTickets(db, venue._id, order._id, session);
+    if (!hasWork(tickets)) throw new ServiceQueueError(409, 'Only orders with outstanding dishes can be moved.');
+    const tables = db.collection('diningTables');
+    const current = await tables.findOne({ _id: order.tableId, venueId: venue._id }, { session });
+    if (!current) throw new ServiceQueueError(409, 'This order has no recorded source table.');
+    const original = order.originalTableLocation ?? (same(order.originalTableId ?? order.tableId, order.tableId)
+      ? tableView(venue, current) : await tables.findOne({ _id: order.originalTableId, venueId: venue._id }, { session })
+        .then(table => table ? tableView(venue, table) : null));
+    const destinations = await tables.find({ venueId: venue._id, active: activeVenue, _id: { $ne: order.tableId },
+      floorId: { $in: (venue.floors ?? []).map(floor => floor.id) } }, { session, projection: { label: 1, floorId: 1 } })
+      .sort({ floorId: 1, label: 1, _id: 1 }).limit(MAX_VENUE_TABLES + 1).toArray();
+    if (destinations.length > MAX_VENUE_TABLES) throw transferConflict();
+    const siblings = await db.collection('orders').find({ venueId: venue._id, tableId: order.tableId,
+      _id: { $ne: order._id }, ...paid }, { session, projection: { reference: 1 } })
+      .sort({ paidAt: -1, _id: -1 }).limit(11).toArray();
+    return {
+      orderId: hex(order._id), reference: order.reference, version: order.transferVersion ?? 0,
+      settingsVersion: venue.settingsVersion ?? 0, original: original ? { floor: original.floor, label: original.label } : null,
+      current: tableView(venue, current), destinations: destinations.map(table => tableView(venue, table)),
+      otherReferences: siblings.slice(0, 10).flatMap(row =>
+        typeof row.reference === 'string' && exactReference.test(row.reference) ? [row.reference] : []),
+      moreOrders: siblings.length > 10,
+      items: tickets.map(row => {
+        const line = Array.isArray(order.lines) && order.lines.find(item => item.id === row.lineId);
+        const component = Array.isArray(line?.components) && line.components.find(item => item.id === row.componentId);
+        return { id: hex(row._id), name: component?.name ?? line?.name ?? 'Paid dish',
+          station: venue.stations?.find(station => station.id === row.stationId)?.name ?? 'Station unavailable',
+          remaining: outstanding.reduce((total, stage) => total + (row.stages?.[stage] ?? 0), 0) };
+      }).filter(item => item.remaining > 0),
+    };
+  });
+}
+
+export async function transferOrder(db, identity, publicId, orderId, input, now = new Date()) {
+  if (typeof orderId !== 'string' || !id.test(orderId) || !input || typeof input !== 'object' ||
+      Object.keys(input).length !== 4 || typeof input.from !== 'string' || !id.test(input.from) ||
+      typeof input.to !== 'string' || !id.test(input.to) || input.from === input.to ||
+      !revision(input.version) || input.version >= Number.MAX_SAFE_INTEGER - 1 || !revision(input.settingsVersion))
+    throw new ServiceQueueError(400, 'Choose a different destination and send the current order and layout versions.');
+  return run(db, async session => {
+    const { venue, access, member } = await grant(db, identity, publicId, session);
+    if (access.role !== 'manager' && access.role !== 'super_admin') throw denied();
+    if ((venue.settingsVersion ?? 0) !== input.settingsVersion) throw transferConflict();
+    // Same venue and membership write guards as service actions. On retry all
+    // reads below run again, including readiness, source and active destination.
+    const v = await db.collection('venues').updateOne({ _id: venue._id, active: activeVenue },
+      { $inc: { serviceSequence: 1 } }, { session });
+    const m = await db.collection('memberships').updateOne({ _id: member._id, active: true, role: access.role,
+      pending: { $ne: true }, unclaimed: { $ne: true } }, { $inc: { administrationSequence: 1 } }, { session });
+    if (!v.matchedCount || !m.matchedCount) throw denied();
+    const orders = db.collection('orders');
+    const order = await orders.findOne({ _id: new ObjectId(orderId), venueId: venue._id, ...paid },
+      { session, projection: { tableId: 1, originalTableId: 1, originalTableLocation: 1, reference: 1, transferVersion: 1 } });
+    if (!order) throw new ServiceQueueError(404, 'Paid order not found in this venue.');
+    if (hex(order.tableId) !== input.from || (order.transferVersion ?? 0) !== input.version) throw transferConflict();
+    const tables = db.collection('diningTables');
+    const source = await tables.findOne({ _id: order.tableId, venueId: venue._id }, { session });
+    const target = await tables.findOne({ _id: new ObjectId(input.to), venueId: venue._id, active: activeVenue }, { session });
+    if (!source || !target || !venue.floors?.some(floor => floor.id === target.floorId)) throw transferConflict();
+    const tickets = await transferableTickets(db, venue._id, order._id, session);
+    if (!hasWork(tickets)) throw new ServiceQueueError(409, 'There are no outstanding dishes left to move.');
+
+    const originalId = order.originalTableId ?? source._id;
+    const originalTable = same(originalId, source._id) ? source
+      : await tables.findOne({ _id: originalId, venueId: venue._id }, { session });
+    const from = tableView(venue, source), to = tableView(venue, target);
+    const updated = await orders.updateOne({ _id: order._id, venueId: venue._id, ...paid, tableId: source._id,
+      transferVersion: order.transferVersion ?? { $exists: false } }, {
+      $set: { tableId: target._id, originalTableId: originalId,
+        ...(!order.originalTableLocation && originalTable && { originalTableLocation: tableView(venue, originalTable) }) },
+      $inc: { transferVersion: 1, serviceSequence: 1 },
+    }, { session });
+    if (!updated.matchedCount) throw transferConflict();
+    // Invalidate stale delivery controls even if the order is later moved back.
+    // Do not move, re-create or change a single station quantity.
+    const changed = await db.collection('tickets').updateMany({ venueId: venue._id, orderId: order._id,
+      _id: { $in: tickets.map(row => row._id) } }, { $inc: { version: 1 } }, { session });
+    if (changed.matchedCount !== tickets.length) throw transferConflict();
+    await db.collection('auditEvents').insertOne({ venueId: venue._id, action: 'order-transferred', resourceType: 'order',
+      resourceId: order._id, actorId: access.staffId, roleAtAction: access.role, at: now,
+      safeChange: { orderReference: order.reference,
+        fromTable: { id: source._id, ...tableAuditLocation(venue, source) },
+        toTable: { id: target._id, ...tableAuditLocation(venue, target) } } }, { session });
+    return { reference: order.reference, from, to, at: now.toISOString() };
   });
 }

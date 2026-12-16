@@ -18,6 +18,7 @@ const actions = new Map([
   ['duplicate-invitation-closed', { category: 'staff', resource: 'membership', title: 'Duplicate invitation closed' }],
   ['invitation-accepted', { category: 'staff', resource: 'membership', title: 'Invitation accepted' }],
   ['menu-published', { category: 'menu', resource: 'menu', title: 'Menu published' }],
+  ['order-transferred', { category: 'orders', resource: 'order', title: 'Order transferred' }],
   ['runner-assignment-changed', { category: 'assignments', resource: 'table', title: 'Runner assignment changed' }],
   ['feedback-qr-issued', { category: 'qr', resource: 'venue', title: 'Feedback QR issued or replaced' }],
   ['table-ordering-qr-issued', { category: 'qr', resource: 'table', title: 'Table ordering QR issued or replaced' }],
@@ -31,6 +32,9 @@ const snapshotFields = ['name', 'timeZone', 'acknowledgementWarningMinutes', 'se
 const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourceType: 1, resourceId: 1,
   'safeChange.assignmentChange': 1, 'safeChange.tableLabel': 1,
   'safeChange.tableFloorName': 1, 'safeChange.tableFloorNumber': 1,
+  'safeChange.orderReference': 1,
+  ...Object.fromEntries(['fromTable', 'toTable'].flatMap(side =>
+    ['id', 'tableLabel', 'tableFloorName', 'tableFloorNumber'].map(field => [`safeChange.${side}.${field}`, 1]))),
   'safeChange.feedbackRecipientChanged': 1, 'safeChange.previousVersion': 1, 'safeChange.version': 1, 'safeChange.role': 1,
   'safeChange.previousRevision': 1, 'safeChange.revision': 1, 'safeChange.priceChanges.itemName': 1,
   'safeChange.priceChanges.beforeCents': 1, 'safeChange.priceChanges.afterCents': 1,
@@ -173,7 +177,15 @@ function tableLocationChanges(details, safe, tableReference) {
     details.push({ label: 'Floor', after: `Floor ${number} (name hidden)` });
 }
 
-export function auditChanges(action, safe, tableReference = '') {
+function transferLocation(location, venueId) {
+  const floor = visibleName(location?.tableFloorName);
+  const table = visibleTableLabel(location?.tableLabel);
+  const reference = tableDisplayRef(venueId, location?.id);
+  return [floor || (validInt(location?.tableFloorNumber) ? `Floor ${location.tableFloorNumber}` : ''),
+    table, reference && `Table ref ${reference}`].filter(Boolean).join(' · ') || 'Location unavailable';
+}
+
+export function auditChanges(action, safe, tableReference = '', venueId = undefined) {
   const details = [];
   const before = safe?.before, after = safe?.after;
   if (action === 'venue-settings-updated' || action === 'venue-created') {
@@ -194,6 +206,12 @@ export function auditChanges(action, safe, tableReference = '') {
     const paused = action === 'ordering-paused';
     change(details, 'Manual ordering pause', paused ? 'Not paused' : 'Paused', paused ? 'Paused' : 'Not paused');
     change(details, 'Ordering version', integer(safe?.previousVersion), integer(safe?.version));
+  } else if (action === 'order-transferred') {
+    const reference = safe?.orderReference;
+    if (typeof reference === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(reference))
+      details.push({ label: 'Order reference', after: reference });
+    details.push({ label: 'Table destination', before: transferLocation(safe?.fromTable, venueId),
+      after: transferLocation(safe?.toTable, venueId) });
   } else if (action === 'runner-assignment-changed') {
     tableLocationChanges(details, safe, tableReference);
     const assignmentChanges = new Map([['assigned', 'Assigned'], ['handed-over', 'Handed over'], ['cleared', 'Cleared'], ['recovered', 'Recovered after unchanged save']]);
@@ -293,7 +311,7 @@ export async function readVenueAudit(db, identity, publicId, options = {}) {
         role: row.roleAtAction === 'system' ? 'System' : role(row.roleAtAction) || 'Role unavailable',
         ...(row.resourceType === 'membership' && { target: staffLabel(targets.get(ref(row.resourceId)), identities) }),
         changes: auditChanges(row.action, row.safeChange,
-          row.resourceType === 'table' ? tableDisplayRef(venue._id, row.resourceId) : ''),
+          row.resourceType === 'table' ? tableDisplayRef(venue._id, row.resourceId) : '', venue._id),
       })),
     };
   });

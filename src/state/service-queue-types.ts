@@ -24,3 +24,13 @@ export type ExpediterOrder = {
 export type ServiceAction = {
   actionId: string; ticketId: string; expectedVersion: number; quantity: number;
 } & ({ kind: 'acknowledge' | 'start' | 'ready' } | { kind: 'serve'; tableId: string; assignmentVersion: number });
+
+export type TransferLocation = { id: string; floor: string; label: string };
+export type TransferOrder = {
+  orderId: string; reference: string; version: number; settingsVersion: number;
+  original: Omit<TransferLocation, 'id'> | null; current: TransferLocation; destinations: TransferLocation[];
+  otherReferences: string[]; moreOrders: boolean;
+  items: { id: string; name: string; station: string; remaining: number }[];
+};
+export type TransferInput = { from: string; to: string; version: number; settingsVersion: number };
+export type TransferResult = { reference: string; from: TransferLocation; to: TransferLocation; at: string };

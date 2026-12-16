@@ -13,6 +13,7 @@ const categories = [
   ['menu', 'Menu and prices'],
   ['ordering', 'Ordering controls'],
   ['assignments', 'Runner assignments'],
+  ['orders', 'Order transfers'],
 ] as const;
 
 function message(error: unknown) {
