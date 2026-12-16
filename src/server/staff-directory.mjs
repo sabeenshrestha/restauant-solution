@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
+import { directoryAuditTitles } from './venue-audit.mjs';
 import { activeVenue } from './staff-access.mjs';
 import { invitationEmailPayload, invitationEmailPlan } from './staff-invitation-email.mjs';
 
@@ -185,11 +186,46 @@ function directoryRows(db, match, session) {
   ], { session });
 }
 
+const ticketTitles = new Map([
+  ['acknowledge', 'Ticket Acknowledged'], ['start', 'Ticket Preparation Started'],
+  ['ready', 'Ticket Marked Ready'], ['serve', 'Ticket Served'],
+]);
+
+// Bound each source to three entries per actor before combining the timelines.
+async function recentActions(db, venueId, actorIds) {
+  const history = new Map();
+  if (!actorIds.length) return history;
+  async function collect(collection, field, date, titles) {
+    const groups = await db.collection(collection).aggregate([
+      { $match: { venueId, actorId: { $in: actorIds }, [field]: { $in: [...titles.keys()] }, [date]: { $type: 'date' } } },
+      { $group: { _id: '$actorId', items: { $topN: {
+        n: 3, sortBy: { [date]: -1, _id: -1 }, output: { kind: `$${field}`, at: `$${date}` },
+      } } } },
+    ]).toArray();
+    for (const group of groups) {
+      const id = group._id.toHexString();
+      const items = history.get(id) ?? [];
+      for (const { kind, at } of group.items) {
+        items.push({ title: titles.get(kind), at: at.toISOString(),
+          icon: kind === 'start' ? 'flame' : ['ready', 'serve'].includes(kind) ? 'check' : 'clock' });
+      }
+      history.set(id, items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 3));
+    }
+  }
+  await Promise.all([collect('serviceActions', 'kind', 'receivedAt', ticketTitles),
+    collect('auditEvents', 'action', 'at', directoryAuditTitles())]);
+  return history;
+}
+
 export async function listDirectory(db, identity, venue) {
   const actor = await authority(db, identity, venue);
   await backfillSupersededInvitations(db, { venueId: actor.venueId, pending: true });
   const rows = await directoryRows(db, { venueId: actor.venueId }).toArray();
-  return rows.map(entry);
+  const history = await recentActions(db, actor.venueId, rows.filter(row => !row.unclaimed).map(row => row.staffId));
+  return rows.map(row => {
+    const actions = !row.unclaimed && history.get(row.staffId.toHexString());
+    return actions ? { ...entry(row), recentActions: actions } : entry(row);
+  });
 }
 
 async function audit(db, session, actor, row, action, change) {

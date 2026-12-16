@@ -50,7 +50,7 @@ test('a delayed invitation decision stays with the submitted address and role', 
   try {
     await act(async () => root.render(createElement(Provider, { store },
       createElement(Directory, { venue: 'pilot', roles: ['cook', 'runner'] }))));
-    const button = text => [...window.document.querySelectorAll('button')].find(node => node.textContent === text);
+    const button = text => [...window.document.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') ?? node.textContent) === text);
     await act(async () => button('Invite staff').click());
     const email = window.document.querySelector('[name=email]');
     const role = window.document.querySelector('[name=role]');
