@@ -203,6 +203,10 @@ Staff invitations create an inactive, pending venue entry. With staff invitation
 | `PATCH /venues/{venueId}/requests/{requestId}` | `advanceFloorRequest` | authorised venue staff | 200 | — | RUN-04 |
 | `POST /venues/{venueId}/service/conflicts/import` | `importOfflineReport` | manager or super admin | 200 | Yes | KIT-04, KIT-05 |
 
+### Station check-ins (QUE-04)
+
+POST /venues/{venueId}/stations/{stationId}/heartbeat takes a same-origin, bodyless request with the current staff scope. Only an active Cook can check in for a configured station in their venue. The server returns its latest recorded `lastSeenAt` and does not acknowledge or dispatch tickets. The Cook opts in on a selected station; it checks in about every 15 seconds while the board is visible and online. Managers and Super Admins receive `lastSeenAt` (or null) on each station in the service queue. At 45 seconds, a Manager sees No recent check-in, not proof of an offline device. A stale queue labels the displayed value as last known.
+
 ### Runner table assignments (RUN-01)
 
 GET /venues/{venueId}/tables/assignments returns active tables and their assignment revisions for the current venue. Managers and Super Admins also receive selectable active runners and their membership revisions. Runner responses contain only the table status (mine, assigned or unassigned), not the other runner’s identity.

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { reportStationHeartbeat } from '../../../src/server/service-queue.mjs';
+import { POST as stationHeartbeat } from '../../../src/app/api/v1/venues/[venueId]/stations/[stationId]/heartbeat/route';
 import { cookies } from 'next/headers';
 import * as directory from '../../../src/server/staff-directory.mjs';
 import { POST as provision } from '../../../src/app/api/v1/venues/[venueId]/provision/route';
@@ -32,6 +34,7 @@ import { GET as guestTable } from '../../../src/app/api/v1/tables/[tableToken]/r
 import { POST as guestCartReview } from '../../../src/app/api/v1/tables/[tableToken]/cart-review/route';
 import { GET as guestMenu } from '../../../src/app/api/v1/tables/[tableToken]/menu/route';
 
+jest.mock('../../../src/server/service-queue.mjs', () => ({ reportStationHeartbeat: jest.fn(), ServiceQueueError: class extends Error { constructor(status, message) { super(message); this.status = status; } } }));
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
   readIdentity: jest.fn(), settings: () => ({ origin: 'https://bistro.example.test' }), sessionCookie: 'test-session',
@@ -384,4 +387,17 @@ test('venue creation passes the source, authenticated identity and retry key', a
   const result = await response(provision, request('POST', { 'Idempotency-Key': 'retry' }, '{"name":"New"}'), 201);
   expect(settings.createVenue).toHaveBeenCalledWith(db, identity, 'bistro', { name: 'New' }, 'retry');
   expect(await result.json()).toEqual({ id: 'new-venue' });
+});
+
+test('station check-ins accept a streamed empty POST but reject body bytes or a wrong origin', async () => {
+  const params = { params: Promise.resolve({ venueId: 'bistro', stationId: 'grill' }) };
+  reportStationHeartbeat.mockResolvedValueOnce({ lastSeenAt: '2026-12-16T00:00:00.000Z' });
+  const empty = new Request(origin + '/api/v1/example', { method: 'POST', body: '',
+    headers: { origin, 'X-Staff-Scope': 'current-venue-scope' } });
+  const ok = await stationHeartbeat(empty, params);
+  expect(ok.status).toBe(200);
+  expect(await ok.json()).toEqual({ lastSeenAt: '2026-12-16T00:00:00.000Z' });
+  expect((await stationHeartbeat(request('POST', {}, '{}'), params)).status).toBe(400);
+  expect((await stationHeartbeat(request('POST', { origin: 'https://other.example.test' }), params)).status).toBe(403);
+  expect(reportStationHeartbeat).toHaveBeenCalledTimes(1);
 });

@@ -90,6 +90,11 @@ export const staffApi = createApi({
       providesTags: (_result, _error, venue) => [{ type: 'ServiceQueue', id: venue }],
       keepUnusedDataFor: 0,
     }),
+    reportStationHeartbeat: build.mutation<{ lastSeenAt: string }, { venue: string; stationId: string }>({
+      query: ({ venue, stationId }) => ({
+        url: `venues/${encodeURIComponent(venue)}/stations/${encodeURIComponent(stationId)}/heartbeat`, method: 'POST',
+      }),
+    }),
     submitServiceAction: build.mutation<{ version: number; replayed: boolean }, { venue: string; body: ServiceAction }>({
       query: ({ venue, body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/actions`, method: 'POST', body }),
       invalidatesTags: (_result, _error, { venue }) => [{ type: 'ServiceQueue', id: venue }],

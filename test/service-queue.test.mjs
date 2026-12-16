@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { parseServiceAction, readServiceQueue, applyServiceAction } from '../src/server/service-queue.mjs';
+import { parseServiceAction, readServiceQueue, applyServiceAction, reportStationHeartbeat } from '../src/server/service-queue.mjs';
 import { updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
 
 const payload = (ticket, kind, expectedVersion, quantity, extra = {}) => ({
@@ -66,6 +66,19 @@ test('paid venue tickets advance partial quantities once and follow the current 
     await assert.rejects(read(foreign), { status: 403 });
     const initial = await read(cook);
     assert.equal(initial.rows.length, 1);
+    assert.equal(initial.stations[0].lastSeenAt, undefined);
+    assert.equal((await read(manager)).stations[0].lastSeenAt, null);
+    const beat = (actor, station = 'grill', time = now) => reportStationHeartbeat(db, actor, 'bistro', station, time);
+    for (const actor of [runner, manager, foreign]) await assert.rejects(beat(actor), { status: 403 });
+    await assert.rejects(beat(cook, 'other-station'), { status: 404 });
+    await assert.rejects(beat(cook, 'bad station'), { status: 400 });
+    assert.deepEqual(await beat(cook), { lastSeenAt: now.toISOString() });
+    assert.deepEqual(await beat(cook, 'grill', paidAt), { lastSeenAt: now.toISOString() });
+    assert.equal(await db.collection('stationPresence').countDocuments({ venueId: venue }), 1);
+    assert.equal((await read(manager)).stations[0].lastSeenAt, now.toISOString());
+    assert.equal((await read(runner)).stations[0].lastSeenAt, undefined);
+    assert.equal((await read(cook)).rows[0].acknowledged, false);
+    assert.equal((await read(cook)).rows[0].version, 0);
     assert.deepEqual(initial.rows[0].destination, { id: 't12', floor: 'Upstairs', label: 'Table 12', assignmentVersion: 0 });
     assert.equal(initial.rows[0].name, 'Momo');
     assert.deepEqual(initial.rows[0].modifiers, ['Mild']);

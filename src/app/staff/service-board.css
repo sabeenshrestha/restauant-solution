@@ -26,3 +26,8 @@
 .rs-stalled-alerts ul, .rs-stalled-dishes { display: grid; gap: .5rem; list-style: none; padding: 0; margin-block: .5rem 0; }
 .rs-stalled-alerts button { max-width: 100%; white-space: normal; text-align: start; }
 .rs-stalled-dishes li { border-block-start: 1px solid var(--rs-line); padding-top: .5rem; }
+
+.rs-station-check-in { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.rs-station-check-in p, .rs-station-presence li span { color: var(--rs-secondary); }
+.rs-station-presence ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .5rem; list-style: none; padding: 0; margin: .45rem 0 0; }
+.rs-station-presence li { display: grid; gap: .2rem; border-block-start: 1px solid var(--rs-line); padding-block: .35rem; overflow-wrap: anywhere; }

@@ -233,6 +233,8 @@ export async function saveVenueSettings(db, identity, venuePublicId, input, expe
       _id: venueId, active: activeVenue, settingsVersion: venue.settingsVersion ?? { $exists: false },
     }, { $set: { ...venueFields, settingsVersion: version + 1, updatedAt: now } }, { session });
     if (!written.matchedCount) fail(409, 'Settings changed. Reload the latest version before saving again.');
+    if (removedStations.length)
+      await db.collection('stationPresence').deleteMany({ venueId, stationId: { $in: removedStations } }, { session });
 
     const previous = new Map(existing.map(row => [tableId(row), row]));
     const targetIds = new Set(tables.map(row => row.id));

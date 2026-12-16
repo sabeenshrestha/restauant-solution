@@ -133,7 +133,9 @@ test('venue settings persist atomically, preserve tables, and reject stale and c
     const tables = db.collection('diningTables');
     await tables.updateOne({ venueId: pilot, publicId: draft().tables[0].id },
       { $set: { orderingTokenDigest: 'synthetic-table-digest' } });
+    await db.collection('stationPresence').insertOne({ venueId: pilot, stationId: 'bar', lastSeenAt: new Date() });
     const update = { ...draft(), acknowledgementWarningMinutes: 5 };
+    update.stations = update.stations.filter(station => station.id !== 'bar');
     update.tables = [{ ...update.tables[0], label: 'Renamed table' }];
     const attempts = await Promise.allSettled([
       saveVenueSettings(db, admin, 'pilot', update, 1),
@@ -146,7 +148,8 @@ test('venue settings persist atomically, preserve tables, and reject stale and c
     assert.equal(renamed.label, 'Renamed table');
     assert.equal((await tables.findOne({ venueId: pilot, publicId: draft().tables[1].id })).active, false);
     assert.equal((await readVenueSettings(db, manager, 'pilot')).tables.length, 1);
-    assert.equal((await readWorkspaceDestinations(db, cook, 'pilot', 'kitchen')).stations.length, 2);
+    assert.equal((await readWorkspaceDestinations(db, cook, 'pilot', 'kitchen')).stations.length, 1);
+    assert.equal(await db.collection('stationPresence').countDocuments({ venueId: pilot, stationId: 'bar' }), 0);
     const audits = await db.collection('auditEvents').find({ venueId: pilot }).toArray();
     assert.equal(audits.length, 2);
     assert.equal((await readVenueSettings(db, manager, 'pilot')).acknowledgementWarningMinutes, 5);

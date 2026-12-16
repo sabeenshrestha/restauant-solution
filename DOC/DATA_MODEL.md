@@ -47,7 +47,7 @@ Field lists below are schema outlines. All mutable records include creation and 
 | auditEvents | venueId, actorId, roleAtAction, resourceType, resourceId, action, safeChange, at | Append price, settings, transfer, assignment, cancellation, refund and role changes. Explicitly allowlist change fields. |
 | jobs | venueId, kind, businessKey, resourceId, state, dueAt, leaseUntil?, attempts, lastErrorCode? | Durable dispatch, notification and confirmed-refund jobs. Store resource references and safe error codes. |
 | operationKeys | scope, operation, key, requestDigest, resourceId, outcome | Scope idempotency to venue and caller or guest checkout context. Replay the prior outcome for the same request. Reject the same key with a changed payload. |
-| stationPresence | venueId, stationId, lastSeenAt | Upsert the latest heartbeat using server time. Derive stale status from lastSeenAt. |
+| stationPresence | _id, venueId, stationId, lastSeenAt | The hashed venue and station key uses MongoDB’s built-in primary index. Each Cook check-in updates the latest server time without moving it backwards. Removing the station clears its presence. A check-in never changes a ticket. |
 
 ### Venue settings persistence (VEN-01)
 
@@ -83,7 +83,7 @@ Create indexes using a reviewed deployment migration. Check existing records for
 | staffIdentities, memberships, menus | (identityIssuer, identitySubject); (venueId, staffId); venueId on menus | memberships (venueId, active, role) |
 | orders, guestGrants | publicId; (venueId, reference); partial unique tokenDigest on handoff grants | orders (venueId, tableId, createdAt descending); grants (orderId) |
 | paymentAttempts, stripeEvents | (orderId, attemptKey); separate partial unique indexes for populated Stripe session and intent IDs; stripeEventId | paymentAttempts (venueId, status, updatedAt) |
-| tickets, stationPresence | tickets (orderId, lineId, componentId); presence (venueId, stationId) | tickets (venueId, stationId, orderId); consider an indexed active flag maintained in the same stage update for larger queues |
+| tickets, stationPresence | tickets (orderId, lineId, componentId); presence _id derived from (venueId, stationId) | tickets (venueId, stationId, orderId); consider an indexed active flag maintained in the same stage update for larger queues |
 | cancellations, refunds | refunds (paymentAttemptId, operationKey); partial unique stripeRefundId | (venueId, orderId, createdAt) on both |
 | serviceActions, syncConflicts | (venueId, actionId) on each | conflicts (venueId, state, createdAt) |
 | feedbackCases, serviceRequests, auditEvents | (venueId, reference) on feedbackCases | cases and requests (venueId, state, createdAt); audit (venueId, resourceId, at) |

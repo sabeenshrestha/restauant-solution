@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { staffScope } from './staff-scope.mjs';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
-import { applyServiceAction, readServiceQueue, ServiceQueueError } from './service-queue.mjs';
+import { applyServiceAction, readServiceQueue, reportStationHeartbeat, ServiceQueueError } from './service-queue.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
@@ -30,7 +30,7 @@ async function bodyOf(req: Request) {
   } finally { reader.releaseLock(); }
 }
 
-export async function serviceQueueRequest(req: Request, venue: string, write = false) {
+export async function serviceQueueRequest(req: Request, venue: string, write: boolean | { stationId: string } = false) {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new ServiceQueueError(401, 'Sign in to continue.');
@@ -46,6 +46,23 @@ export async function serviceQueueRequest(req: Request, venue: string, write = f
       return Response.json(await readServiceQueue(await staffDatabase(), identity, venue, new Date(), cursor), { headers });
     }
     if (req.headers.get('origin') !== config.origin) throw new ServiceQueueError(403, 'A same-origin request is required.');
+    if (typeof write === 'object') {
+      // Proxies may represent an empty POST as a stream rather than null.
+      const reader = req.body?.getReader();
+      if (reader) {
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value.byteLength) {
+              await reader.cancel().catch(() => {});
+              throw new ServiceQueueError(400, 'Station check-ins do not take a request body.');
+            }
+          }
+        } finally { reader.releaseLock(); }
+      }
+      return Response.json(await reportStationHeartbeat(await staffDatabase(), identity, venue, write.stationId), { headers });
+    }
     if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
       throw new ServiceQueueError(400, 'Send a JSON service action.');
     const body = await bodyOf(req);
