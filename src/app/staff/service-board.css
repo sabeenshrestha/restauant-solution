@@ -15,3 +15,14 @@
 .service-summary { color: var(--rs-secondary); font-size: .9rem; }
 .service-warning { color: #6c3922; background: #f8e8df; border: 1px solid #dfb7a5; border-radius: .5rem; padding: .6rem .8rem; }
 .service-actions input { width: 5.5rem; }
+
+.rs-stalled-detail { display: grid; gap: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.rs-stalled-detail h4 { margin-block: 0; }
+.rs-stalled-detail .service-badge { justify-self: start; margin: 0; }
+.rs-stalled-metadata { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .7rem; margin: 0; }
+.rs-stalled-metadata div { border-block-start: 1px solid var(--rs-line); padding-top: .45rem; }
+.rs-stalled-metadata dt { color: var(--rs-secondary); }
+.rs-stalled-metadata dd { margin: 0; font-weight: 650; }
+.rs-stalled-alerts ul, .rs-stalled-dishes { display: grid; gap: .5rem; list-style: none; padding: 0; margin-block: .5rem 0; }
+.rs-stalled-alerts button { max-width: 100%; white-space: normal; text-align: start; }
+.rs-stalled-dishes li { border-block-start: 1px solid var(--rs-line); padding-top: .5rem; }

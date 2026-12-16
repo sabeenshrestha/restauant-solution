@@ -39,7 +39,7 @@ Baseline tested on [develop at 788c384](https://github.com/sabeenshrestha/restau
 | S24 Offline work and reconnect | **Pending** | Guest drafts survive disconnection and service boards restrict stale writes. | Queued offline actions and replay on reconnect |
 | S25 Manager conflict review | **Pending** | — | End-to-end workflow |
 | S26 Live kitchen queue | **Passed** — Multi-page order counts and overdue warnings | Distinct order counts, stage dish counts, elapsed waits, stale views and a two-minute unacknowledged warning. | No station heartbeat, push paging or manager acknowledgement override. |
-| S27 Stalled ticket detail | **Pending** | The queue flags overdue acknowledgements. | Individual stalled-ticket investigation and recovery |
+| S27 Stalled ticket detail | **Implemented, read-only** | Open an overdue ticket to see the table, station, timestamps, acknowledgement and outstanding dishes. Super Admins can choose a two- or five-minute warning in Stations; a Cook acknowledgement resolves the warning. | No heartbeat, contact log or manager acknowledgement override. |
 | S28 Order and payment lookup | **Pending** | — | End-to-end workflow |
 | S29 Transfer one order | **Pending** | — | End-to-end workflow |
 | S30 Cancel unserved quantity | **Pending** | — | End-to-end workflow |

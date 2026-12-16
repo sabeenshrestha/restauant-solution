@@ -1,6 +1,7 @@
 'use client';
 
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { acknowledgementWarningMinutes } from '../../../../../../state/acknowledgement-warning.mjs';
 import { useStaffHeaderSave } from '../../../../staff-header-save';
 import { VenueLabel } from '../venue-icon';
 import { useRouter } from 'next/navigation';
@@ -22,7 +23,7 @@ function describeError(error: unknown) {
 function editorState(settings: VenueSettings) {
   const { version, serviceHours, ...rest } = settings;
   return {
-    version, ...rest,
+    version, ...rest, acknowledgementWarningMinutes: acknowledgementWarningMinutes(rest.acknowledgementWarningMinutes),
     serviceHours: serviceHours.map((row, i) => ({ ...row, key: `loaded-${i}` })),
   };
 }
@@ -118,6 +119,7 @@ function SettingsForm({
       {published.stations.length ? <ul>{published.stations.map(row => <li key={row.id}>
         {row.name} ({row.type})
       </li>)}</ul> : <p>No stations configured.</p>}
+        <p>Kitchen acknowledgement warning: {published.acknowledgementWarningMinutes} minutes</p>
       </section>
       <section className="s04-panel" aria-labelledby="feedback-settings">
         <h2 id="feedback-settings"><VenueLabel icon="mail">Feedback email</VenueLabel></h2>
@@ -234,6 +236,14 @@ function SettingsForm({
               onClick={() => edit({ stations: draft.stations.filter(item => item.id !== row.id) })}>Remove</button>
           </div>
         ))}
+        <label>Kitchen acknowledgement warning
+          <select value={draft.acknowledgementWarningMinutes} onChange={event =>
+            edit({ acknowledgementWarningMinutes: acknowledgementWarningMinutes(Number(event.target.value)) })}>
+            <option value={2}>2 minutes</option>
+            <option value={5}>5 minutes</option>
+          </select>
+        </label>
+        <p>Flags paid tickets that haven’t been acknowledged by the kitchen. It doesn’t send a notification.</p>
         <button type="button" disabled={draft.stations.length >= 40}
           onClick={() => edit({ stations: [...draft.stations, {
             id: crypto.randomUUID(), name: '', type: 'kitchen',

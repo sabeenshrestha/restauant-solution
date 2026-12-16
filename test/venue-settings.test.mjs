@@ -21,10 +21,13 @@ test('venue settings normalise labels and allow split shifts and floor-local tab
   input.floors[0].name = '  Ground   floor ';
   input.serviceHours.reverse();
   assert.deepEqual(validateVenueSettings(input), draft());
+  for (const value of [2, 5])
+    assert.equal(validateVenueSettings({ ...draft(), acknowledgementWarningMinutes: value }).acknowledgementWarningMinutes, value);
 });
 
 test('venue settings reject invalid references, duplicate display names, unsafe fields, and invalid recipients', () => {
   const variants = [
+    { acknowledgementWarningMinutes: 3 }, { acknowledgementWarningMinutes: '5' }, { acknowledgementWarningMinutes: null },
     { name: '' }, { timeZone: 'Australian/Nowhere' }, { timeZone: '+11:00' }, { version: 7 },
     { tables: [{ id: 't', floorId: 'missing', label: 'Lost table' }] },
     { tables: [{ id: 'a', floorId: 'ground', label: 'Table 1' }, { id: 'b', floorId: 'ground', label: ' table 1' }] },
@@ -120,6 +123,7 @@ test('venue settings persist atomically, preserve tables, and reject stale and c
     assert.equal(saved.version, 1);
     const reread = await readVenueSettings(db, manager, 'pilot');
     assert.deepEqual(reread, saved);
+    assert.equal(reread.acknowledgementWarningMinutes, 2);
     assert.equal((await readVenueSettings(db, otherAdmin, 'other')).feedbackRecipient, 'other@example.test');
     const storedVenue = await db.collection('venues').findOne({ _id: pilot });
     assert.equal(storedVenue.name, 'Test venue');
@@ -129,7 +133,7 @@ test('venue settings persist atomically, preserve tables, and reject stale and c
     const tables = db.collection('diningTables');
     await tables.updateOne({ venueId: pilot, publicId: draft().tables[0].id },
       { $set: { orderingTokenDigest: 'synthetic-table-digest' } });
-    const update = draft();
+    const update = { ...draft(), acknowledgementWarningMinutes: 5 };
     update.tables = [{ ...update.tables[0], label: 'Renamed table' }];
     const attempts = await Promise.allSettled([
       saveVenueSettings(db, admin, 'pilot', update, 1),
@@ -145,6 +149,9 @@ test('venue settings persist atomically, preserve tables, and reject stale and c
     assert.equal((await readWorkspaceDestinations(db, cook, 'pilot', 'kitchen')).stations.length, 2);
     const audits = await db.collection('auditEvents').find({ venueId: pilot }).toArray();
     assert.equal(audits.length, 2);
+    assert.equal((await readVenueSettings(db, manager, 'pilot')).acknowledgementWarningMinutes, 5);
+    assert.equal(audits[1].safeChange.before.acknowledgementWarningMinutes, 2);
+    assert.equal(audits[1].safeChange.after.acknowledgementWarningMinutes, 5);
     assert.ok(audits.every(row => row.roleAtAction === 'super_admin' &&
       row.action === 'venue-settings-updated' && typeof row.safeChange.feedbackRecipientChanged === 'boolean'));
     assert.doesNotMatch(JSON.stringify(audits), /@example\.test/);
@@ -159,6 +166,8 @@ test('venue settings persist atomically, preserve tables, and reject stale and c
     assert.equal((await readVenueSettings(db, otherAdmin, 'other')).version, 0);
     await venues.updateOne({ _id: pilot }, { $set: { active: true } });
     assert.equal((await readVenueSettings(db, manager, 'pilot')).version, 2);
+    const legacySave = await saveVenueSettings(db, admin, 'pilot', draft(), 2);
+    assert.equal(legacySave.acknowledgementWarningMinutes, 5);
   } finally {
     await db.dropDatabase();
     await client.close();

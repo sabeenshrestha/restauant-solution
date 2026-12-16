@@ -28,7 +28,7 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 | Collection | Principal fields | Access pattern and boundary |
 |---|---|---|
-| venues | publicId, name, active?, timeZone, serviceHours, orderingPaused, stations[], floors[], feedbackRecipient, feedbackTokenDigest | Embed small settings read together. Only authorised staff can read the recipient or update settings. |
+| venues | publicId, name, active?, timeZone, serviceHours, acknowledgementWarningMinutes?, orderingPaused, stations[], floors[], feedbackRecipient, feedbackTokenDigest | Embed small settings read together. Only authorised staff can read the recipient or update settings. |
 | diningTables | venueId, floorId, label, orderingTokenDigest, assignedRunnerId?, version | One document per physical table. Clearing an assignment removes assignedRunnerId. Audit transfers and handovers separately. |
 | staffIdentities | identityIssuer, identitySubject, displayName, profile? | The self-editable profile holds a display name, private capped photo and version; it does not replace the directory identity. External identity provider owns credentials. The issuer and subject identify the same person across sign-ins. Manual provisioning requires a recognisable display name or venue badge label. |
 | memberships | venueId, staffId, role, active, version, publicId?, inviteIssuer?, inviteEmail?, pending?, unclaimed? | Update the single membership when duties change. Keep deactivated memberships so past actions remain attributable. |
@@ -51,7 +51,7 @@ Field lists below are schema outlines. All mutable records include creation and 
 
 ### Venue settings persistence (VEN-01)
 
-Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. Venue settings do not issue QR codes; Super Admins do that separately in VEN-03. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address. Historical venue renames are detected from the saved names even when a name cannot be displayed; the audit view marks those names as hidden.
+The kitchen acknowledgement warning is either 2 (default) or 5 minutes per venue. It uses the existing settings version and audit log; no migration is needed. Settings use a per-venue `settingsVersion` starting at 0 for existing venues. A save checks the version and the active super-admin membership, then updates the venue, syncs the separate `diningTables` collection and appends an audit event in one transaction. Removed tables are retired (`active: false`), not deleted. This preserves internal IDs, existing table tokens, and history for future order workflows. Venue settings do not issue QR codes; Super Admins do that separately in VEN-03. Operational destination queries exclude retired tables. The audit stores before/after configuration but records only whether the feedback recipient changed, not the address. Historical venue renames are detected from the saved names even when a name cannot be displayed; the audit view marks those names as hidden.
 
 ### Table ordering QR persistence (VEN-03)
 
