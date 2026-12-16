@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
+import { actOnRefundDecision, readRefundDecisions, RefundDecisionError } from '../../../src/server/refund-decisions.mjs';
+import { GET as listRefundDecisions } from '../../../src/app/api/v1/venues/[venueId]/refund-decisions/route';
+import { POST as saveRefundDecision } from '../../../src/app/api/v1/venues/[venueId]/refund-decisions/[decisionId]/route';
 import { cancelUnserved, readOrderCancellation } from '../../../src/server/order-cancellation.mjs';
 import { POST as submitCancellation } from '../../../src/app/api/v1/venues/[venueId]/orders/[orderId]/cancellations/route';
 import { GET as prepareCancellation } from '../../../src/app/api/v1/venues/[venueId]/service/cancellation/route';
@@ -45,6 +48,10 @@ jest.mock('../../../src/server/order-lookup.mjs', () => ({
   readOrderLookup: jest.fn(), OrderLookupError: class extends Error {
     constructor(status, message) { super(message); this.status = status; }
   },
+}));
+jest.mock('../../../src/server/refund-decisions.mjs', () => ({
+  actOnRefundDecision: jest.fn(), readRefundDecisions: jest.fn(),
+  RefundDecisionError: class extends Error { constructor(status, message) { super(message); this.status = status; } },
 }));
 jest.mock('../../../src/server/order-cancellation.mjs', () => ({ cancelUnserved: jest.fn(), readOrderCancellation: jest.fn() }));
 jest.mock('../../../src/server/service-queue.mjs', () => ({ reportStationHeartbeat: jest.fn(), readOrderTransfer: jest.fn(), transferOrder: jest.fn(), ServiceQueueError: class extends Error { constructor(status, message) { super(message); this.status = status; } } }));
@@ -471,4 +478,27 @@ test('cancellation lookup is private and cancellation POST requires the same ori
   expect(done.status).toBe(200);
   expect(done.headers.get('cache-control')).toBe('private, no-store');
   expect(cancelUnserved).toHaveBeenCalledWith(db, identity, 'bistro', orderId, token, input);
+});
+
+test('refund ledger reads are private and writes require the same origin and staff scope', async () => {
+  cookies.mockResolvedValueOnce({ get: () => undefined });
+  await response(listRefundDecisions, request(), 401);
+  const decisionId = '1'.repeat(64);
+  const key = '00000000-0000-4000-8000-000000000001';
+  const input = { action: 'close', version: 0, reason: 'duplicate' };
+  const post = overrides => saveRefundDecision(request('POST', { 'Idempotency-Key': key, ...overrides }, JSON.stringify(input)),
+    context({ decisionId }));
+  readRefundDecisions.mockResolvedValueOnce({ rows: [] });
+  await response(listRefundDecisions, request('GET', {}, undefined, '?state=closed'), 200);
+  expect(readRefundDecisions).toHaveBeenCalledWith(db, identity, 'bistro', new URLSearchParams('state=closed'), origin);
+  expect((await post({ origin: 'https://other.example.test' })).status).toBe(403);
+  expect((await post({ 'X-Staff-Scope': 'old' })).status).toBe(409);
+  expect(actOnRefundDecision).not.toHaveBeenCalled();
+  actOnRefundDecision.mockRejectedValueOnce(new RefundDecisionError(403, 'Disabled'));
+  expect((await post({})).status).toBe(403);
+  expect(actOnRefundDecision).toHaveBeenCalledWith(db, identity, 'bistro', decisionId, key, input, origin);
+  actOnRefundDecision.mockResolvedValueOnce({ state: 'closed' });
+  const result = await post({});
+  expect(result.status).toBe(200);
+  expect(result.headers.get('cache-control')).toBe('private, no-store');
 });

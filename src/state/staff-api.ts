@@ -1,3 +1,4 @@
+import type { RefundAction, RefundLedger, RefundState } from './refund-decision-types';
 import type { CancellationInput, CancellationOrder, CancellationResult } from './service-queue-types';
 import type { LookupFilters, LookupOptions, LookupResults } from './order-lookup-types';
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
@@ -103,6 +104,15 @@ export const staffApi = createApi({
       query: ({ venue, filters }) => ({ url: `venues/${encodeURIComponent(venue)}/orders`, params: filters }),
       keepUnusedDataFor: 0,
     }),
+    refundDecisions: build.query<RefundLedger, { venue: string; state: RefundState; cursor?: string; selected?: string }>({
+      query: ({ venue, ...params }) => ({ url: `venues/${encodeURIComponent(venue)}/refund-decisions`, params }),
+      keepUnusedDataFor: 0,
+    }),
+    actOnRefundDecision: build.mutation<{ id: string; state: RefundState; version: number },
+      { venue: string; id: string; key: string; body: RefundAction }>({
+        query: ({ venue, id, key, body }) => ({ url: `venues/${encodeURIComponent(venue)}/refund-decisions/${encodeURIComponent(id)}`,
+          method: 'POST', headers: { 'Idempotency-Key': key }, body }),
+      }),
     orderCancellation: build.query<CancellationOrder, { venue: string; reference: string }>({
       query: ({ venue, reference }) => ({ url: `venues/${encodeURIComponent(venue)}/service/cancellation`, params: { reference } }),
       keepUnusedDataFor: 0,

@@ -312,9 +312,9 @@ test('the assignment editor only renders for venue managers with management acce
 
 
 test.each([
-  ['Manager', true, 18],
-  ['Super Admin', false, 21],
-  ['Super Admin', true, 22],
+  ['Manager', true, 19],
+  ['Super Admin', false, 22],
+  ['Super Admin', true, 23],
 ])('venue navigation renders one SVG per label for %s with feedback QR %s', (roleLabel, feedbackQr, count) => {
   render(<VenueNavigation venue="bistro" venueName="Bistro" roleLabel={roleLabel} feedbackQr={feedbackQr} current="settings" />);
   const nav = screen.getByRole('navigation', { name: 'Venue navigation' });

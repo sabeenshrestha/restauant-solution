@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 // Local outline artwork: no icon font, image requests or third-party package.
 const outline = {
   orderLookup: 'M4 3h12v8M4 3v18h5m-2-13h6m-6 4h3m8 6 3 3m-1-6a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  refund: 'M5 8a8 8 0 1 1-1 8M4 4v5h5m6 1h-4a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H9m3-10v12',
   transfer: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
   expediter: 'M3 16h18M5 14a7 7 0 0 1 14 0M12 7V5m-8 14h16',
   overview: 'M3 4h7v7H3zM14 4h7v4h-7zM14 12h7v8h-7zM3 15h7v5H3z',

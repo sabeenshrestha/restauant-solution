@@ -8,7 +8,7 @@ import { cancelUnserved, readOrderCancellation } from './order-cancellation.mjs'
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
-async function bodyOf(req: Request) {
+export async function bodyOf(req: Request) {
   const reader = req.body?.getReader();
   if (!reader) throw new ServiceQueueError(400, 'Send a JSON service action.');
   let bytes = 0;

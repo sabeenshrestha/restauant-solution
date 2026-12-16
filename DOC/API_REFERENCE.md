@@ -155,6 +155,9 @@ The printed QR opens `/t/{tableToken}` on the configured application origin. The
 | `GET /venues/{venueId}/orders/{orderId}/refund-decisions` | `listRefundDecisions` | manager or super admin | 200 | — | PAY-04, PAY-05 |
 | `POST /venues/{venueId}/orders/{orderId}/refund-decisions/{cancellationId}/close` | `closeRefundDecision` | manager or super admin | 200 | Yes | PAY-04, PAY-05, VEN-05 |
 
+S31 slice: `GET /venues/{venueId}/refund-decisions` lists decisions by state, with an optional cursor and selected decision ID. `POST /venues/{venueId}/refund-decisions/{decisionId}` requires Manager/Super Admin access, current staff scope, same origin, a UUIDv4 `Idempotency-Key`, and the decision version. Closing without refund requires an allowlisted reason. Simulated confirmation and status checks are available only on the disposable loopback QA app with its synthetic identity, database, decision and payment records. This release cannot send an online refund, log a manual payout, or expose provider and guest identifiers.
+
+
 ### Venue and menu
 
 | Method and path | Operation ID | Caller | Success | Key | PRD |

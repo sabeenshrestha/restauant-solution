@@ -31,7 +31,7 @@ function Icon({ name }: { name: keyof typeof icons }) {
 type Completed = { order: CancellationOrder; item: CancellationTicket; result: CancellationResult };
 type Attempt = { order: CancellationOrder; item: CancellationTicket; key: string; body: CancellationInput };
 
-function Completion({ complete, back }: { complete: Completed; back: string }) {
+function Completion({ complete, back, ledger }: { complete: Completed; back: string; ledger: string }) {
   const { order, item, result } = complete;
   const pending = `Awaiting refund decision${result.suggestedCents === null ? '' : ` · ${amount(result.suggestedCents)}`}`;
   const rows = item.deal ? order.items.filter(row => row.lineId === item.lineId) : [item];
@@ -59,6 +59,7 @@ function Completion({ complete, back }: { complete: Completed; back: string }) {
           <p>{result.suggestedCents === null && 'No reliable paid allocation was recorded. '}No refund or credit has been issued.</p></div></div>
         <button type="button" className="s30-primary" disabled>Issue {result.suggestedCents === null ? '' : `${amount(result.suggestedCents)} `}Refund Now</button>
         <button type="button" disabled>Keep as Store Credit / Comp</button>
+        <Link className="s30-link" href={ledger} prefetch={false}>Open Refund Decision</Link>
         <Link className="s30-link" href={back} prefetch={false}><Icon name="back" /> Back to Order</Link>
       </section>
     </div>
@@ -154,7 +155,7 @@ export function CancelQuantityPanel({ venue, reference }: { venue: string; refer
       </Link>
       {(data || complete) && <span className="s30-pill s30-paid">{complete ? 'Cancellation Recorded' : remaining.length ? '● Active Paid Order' : 'Paid Order'}</span>}
     </div>
-    {complete ? <Completion complete={complete} back={back} /> : <>
+    {complete ? <Completion complete={complete} back={back} ledger={`${base}/refund-decisions?decision=${encodeURIComponent(complete.result.cancellationId)}`} /> : <>
       <header className="s30-title"><h1>Cancel unserved quantity</h1>
         <p>Select an unserved item, confirm its current kitchen stage, and record the cancellation reason.</p></header>
       {!reference && <p>Open a paid order from the live queue to cancel an unserved quantity.</p>}
