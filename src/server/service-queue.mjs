@@ -35,7 +35,7 @@ export function balances(ticket) {
 
 export async function grant(db, identity, publicId, session) {
   const venue = await db.collection('venues').findOne({ publicId, active: activeVenue },
-    { session, projection: { floors: 1, stations: 1, acknowledgementWarningMinutes: 1, settingsVersion: 1 } });
+    { session, projection: { floors: 1, stations: 1, acknowledgementWarningMinutes: 1, settingsVersion: 1, timeZone: 1 } });
   const access = venue && await staffVenueAccess(db, identity, venue._id, session);
   if (!access) throw denied();
   // Pending and unclaimed staff cannot view service details or mutate tickets.

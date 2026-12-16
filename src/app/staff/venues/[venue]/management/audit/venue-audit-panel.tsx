@@ -14,7 +14,7 @@ const categories = [
   ['menu', 'Menu and prices'],
   ['ordering', 'Ordering controls'],
   ['assignments', 'Runner assignments'],
-  ['orders', 'Order transfers'],
+  ['orders', 'Transfers and offline conflicts'],
   ['cancellations', 'Order cancellations'],
   ['refunds', 'Refund decisions'],
 ] as const;

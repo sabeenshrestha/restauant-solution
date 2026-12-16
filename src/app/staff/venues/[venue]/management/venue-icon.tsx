@@ -21,6 +21,7 @@ const outline = {
   feedbackQr: 'M3 4h18v12H10l-5 4v-4H3zM8 8h.01M12 8h.01M16 8h.01m-8 4h8',
   water: 'M12 2c-2.5 4-6 7.7-6 12a6 6 0 0 0 12 0c0-4.3-3.5-8-6-12zM9 15a3 3 0 0 0 3 3',
   feedback: 'M18 8a6 6 0 1 0-12 0v5l-2 3h16l-2-3zm-8 11a2 2 0 0 0 4 0',
+  conflict: 'M10.7 4.8a1.5 1.5 0 0 1 2.6 0l7.5 13.1A1.5 1.5 0 0 1 19.5 20h-15a1.5 1.5 0 0 1-1.3-2.1zM12 9v4m0 3h.01',
   audit: 'M5 3v18h14V7l-4-4zM14 3v5h5M8 12h8m-8 3h8m-8 3h5',
   access: 'M4 3h9v18H4zM9 12h.01m5 0h8m-3-3 3 3-3 3',
   mail: 'M3 5h18v14H3zm0 0 9 8 9-8',
