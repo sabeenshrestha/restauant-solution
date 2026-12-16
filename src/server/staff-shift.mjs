@@ -4,7 +4,7 @@ import { grant, revision, run, ServiceQueueError } from './service-queue.mjs';
 const conflict = () => new ServiceQueueError(409, 'Shift status changed. Review the current status before trying again.');
 
 /** @param {any} [input] */
-export function staffShift(db, identity, publicId, input = undefined) {
+export async function staffShift(db, identity, publicId, input = undefined) {
   if (input !== undefined && (!input || !revision(input.version) || typeof input.clockedIn !== 'boolean' ||
       Object.keys(input).some(key => !['clockedIn', 'version'].includes(key))))
     throw new ServiceQueueError(400, 'Send a shift status and version.');
