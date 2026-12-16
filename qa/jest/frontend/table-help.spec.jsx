@@ -47,3 +47,14 @@ test('water and clearing at one table use separate keys and independent confirma
   expect(JSON.parse(water.body)).toEqual({ kind: 'water' });
   expect(clearing.headers['Idempotency-Key']).not.toBe(water.headers['Idempotency-Key']);
 });
+
+test('other help sends only the request type and confirms independently', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ received: true }) });
+  render(<TableHelp {...props} />);
+  fireEvent.click(screen.getByText('Need table help?'));
+  fireEvent.click(screen.getByRole('button', { name: 'Request help' }));
+  await screen.findByText('Other help request received.');
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ kind: 'other_help' });
+  expect(screen.getByRole('button', { name: 'Clear plates' })).toBeEnabled();
+  expect(button()).toBeEnabled();
+});

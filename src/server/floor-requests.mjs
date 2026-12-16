@@ -5,8 +5,8 @@ import { resolveTableQrInSnapshot, runSnapshot } from './table-qr.mjs';
 const digest = input => createHash('sha256').update(input).digest('hex');
 const keyShape = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const openStates = ['open', 'claimed'];
-const kinds = ['water', 'clearing'];
-const cap = 600; // Up to 300 active tables, with one outstanding request per kind.
+const kinds = ['water', 'clearing', 'other_help'];
+const cap = 900; // Up to 300 active tables, with one outstanding request per kind.
 const eligible = { active: true, pending: { $ne: true }, unclaimed: { $ne: true } };
 const same = (a, b) => Boolean(a && b && a.equals(b));
 export class FloorRequestError extends Error {
@@ -19,7 +19,7 @@ const changed = () => new FloorRequestError(409, 'request_changed', 'Another sta
 export function parseTableHelpRequest(body, key) {
   if (!body || !kinds.includes(body.kind) || Object.keys(body).length !== 1 ||
       typeof key !== 'string' || !keyShape.test(key))
-    throw new FloorRequestError(400, 'invalid_request', 'Choose water or clearing and send a valid retry key.');
+    throw new FloorRequestError(400, 'invalid_request', 'Choose water, clearing or other help and send a valid retry key.');
   return { kind: body.kind, key: key.toLowerCase() };
 }
 

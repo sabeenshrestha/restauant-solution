@@ -48,3 +48,13 @@ test('routes the clearing action to its row when the same table also has a water
   expect(mockAdvance).toHaveBeenCalledTimes(1);
   expect(mockAdvance).toHaveBeenCalledWith({ venue: 'bistro', id: 'b', action: 'claim' });
 });
+
+test('labels and completes Other help without changing a water row', async () => {
+  queue(true, [row, { ...row, id: 'other', kind: 'other_help', state: 'claimed' }]);
+  mockAdvance.mockReturnValueOnce({ unwrap: () => Promise.resolve({ state: 'completed' }) });
+  render(<FloorRequestsPanel venue="bistro" />);
+  fireEvent.click(screen.getByRole('button', { name: /complete other help for upstairs/i }));
+  expect(await screen.findByText('Other help request completed.')).toBeInTheDocument();
+  expect(mockAdvance).toHaveBeenCalledWith({ venue: 'bistro', id: 'other', action: 'complete' });
+  expect(screen.getByRole('button', { name: /claim water for upstairs/i })).toBeInTheDocument();
+});

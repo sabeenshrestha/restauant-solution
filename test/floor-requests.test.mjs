@@ -4,17 +4,18 @@ import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { advanceFloorRequest, parseTableHelpRequest, readFloorRequests, requestTableHelp } from '../src/server/floor-requests.mjs';
 
-test('table help accepts water or clearing and a UUID v4 retry key', () => {
+test('table help accepts only the three supported request types and a UUID v4 retry key', () => {
   const key = randomUUID();
   assert.deepEqual(parseTableHelpRequest({ kind: 'water' }, key.toUpperCase()), { kind: 'water', key });
   assert.deepEqual(parseTableHelpRequest({ kind: 'clearing' }, key), { kind: 'clearing', key });
-  for (const body of [null, {}, { kind: 'other_help' }, { kind: 'water', name: 'guest' }])
+  assert.deepEqual(parseTableHelpRequest({ kind: 'other_help' }, key), { kind: 'other_help', key });
+  for (const body of [null, {}, { kind: 'custom' }, { kind: 'other_help', message: 'guest text' }])
     assert.throws(() => parseTableHelpRequest(body, key), { status: 400 });
   for (const bad of [null, '', 'not-a-key'])
     assert.throws(() => parseTableHelpRequest({ kind: 'water' }, bad), { status: 400 });
 });
 
-test('water and clearing coexist, deduplicate separately and have one claimant each', {
+test('water, clearing and other help coexist, deduplicate by kind and are completed independently', {
   skip: !process.env.STAFF_TEST_MONGO_URI,
 }, async () => {
   const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
@@ -72,6 +73,17 @@ test('water and clearing coexist, deduplicate separately and have one claimant e
     assert.equal((await read(manager)).open, 2);
     assert.notEqual(clearing.id, row.id);
 
+    const help = requestKey => requestTableHelp(db, t, { kind: 'other_help' }, requestKey, now);
+    const helpKey = randomUUID();
+    await assert.rejects(help(key), { code: 'request_key_conflict' });
+    assert.deepEqual(await Promise.all([help(helpKey), help(helpKey)]), [{ received: true }, { received: true }]);
+    await assert.rejects(help(randomUUID()), { code: 'already_requested' });
+    const allOpen = await read(manager);
+    assert.equal(allOpen.open, 3);
+    const other = allOpen.rows.find(item => item.kind === 'other_help');
+    assert.equal(other.state, 'open');
+    await assert.rejects(advanceFloorRequest(db, foreign.identity, 'other', other.id, { action: 'claim' }), { status: 404 });
+
     const actors = [runner, cook];
     const claims = await Promise.allSettled(actors.map(actor => write(actor, row.id, 'claim')));
     const winner = claims.findIndex(result => result.status === 'fulfilled');
@@ -85,12 +97,19 @@ test('water and clearing coexist, deduplicate separately and have one claimant e
     await assert.rejects(write(actors[loser], row.id, 'complete'), { status: 409 });
     assert.deepEqual(await write(actors[winner], row.id, 'complete'), { state: 'completed' });
     assert.deepEqual(await write(actors[winner], row.id, 'complete'), { state: 'completed' });
-    assert.deepEqual((await read(manager)).rows, [clearing]);
+    assert.deepEqual((await read(manager)).rows.map(item => item.kind).sort(), ['clearing', 'other_help']);
     assert.deepEqual(await write(runner, clearing.id, 'claim'), { state: 'claimed' });
     assert.deepEqual(await write(runner, clearing.id, 'complete'), { state: 'completed' });
+    assert.deepEqual((await read(manager)).rows, [other]);
+    const helpClaims = await Promise.allSettled(actors.map(actor => write(actor, other.id, 'claim')));
+    assert.equal(helpClaims.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(helpClaims.find(result => result.status === 'rejected').reason.status, 409);
+    assert.deepEqual(await write(manager, other.id, 'complete'), { state: 'completed' });
+    assert.deepEqual(await help(helpKey), { received: true });
+    await assert.rejects(help(randomUUID()), { status: 429 });
     assert.equal((await read(manager)).rows.length, 0);
     assert.deepEqual(await send(), { received: true });
-    assert.equal(await requests.countDocuments(), 2);
+    assert.equal(await requests.countDocuments(), 3);
     await assert.rejects(clear(randomUUID()), { status: 429 });
     await assert.rejects(send(randomUUID()), { status: 429 });
 
@@ -112,7 +131,7 @@ test('water and clearing coexist, deduplicate separately and have one claimant e
     await db.collection('venues').updateOne({ _id: venue }, { $set: { active: false } });
     await assert.rejects(send(randomUUID(), newToken), { status: 404 });
     await assert.rejects(read(manager), { status: 403 });
-    assert.equal(await requests.countDocuments(), 4);
+    assert.equal(await requests.countDocuments(), 5);
   } finally {
     await db.dropDatabase();
     await client.close();
