@@ -130,7 +130,10 @@ The **Success** column shows the HTTP status specified by the contract. **Key** 
 | `POST /guest/orders/{orderId}/checkout` | `openCheckout` | guest | 200 | Yes | ORD-04, PAY-01, PAY-02 |
 | `GET /guest/orders/{orderId}` | `recoverGuestOrder` | guest | 200 | — | PAY-02 |
 | `GET /guest/orders/{orderId}/receipt` | `getGuestReceipt` | guest | 200 | — | PAY-03 |
-| `GET /venues/{venueId}/orders` | `lookupOrders` | authorised venue staff | 200 | — | PAY-02, PAY-03 |
+| `GET /venues/{venueId}/orders` | `lookupOrders` | manager or super admin | 200 | — | PAY-02, PAY-03 |
+
+S28 provides read-only `GET /venues/{venueId}/orders` to Managers and Super Admins with a claimed venue membership and the current staff scope. No query returns venue table choices and time zone. Search with either `reference` (exact) or `table`, `from`, and `to` (UTC ISO instants, at most three hours). The time search matches orders created in the interval, falling back to the recorded paid time for legacy rows. Results are capped at 30; narrow the window or use a reference if truncated. Only saved order and payment summaries are returned. No guest data, provider identifiers, external status check, receipt link or financial operation is included.
+
 
 ### Table QR implementation (VEN-03)
 

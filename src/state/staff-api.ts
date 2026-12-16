@@ -1,3 +1,4 @@
+import type { LookupFilters, LookupOptions, LookupResults } from './order-lookup-types';
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import type { FloorRequests } from './floor-request-types';
 import { queueLifetime, type ExpediterOrder, type ServiceAction, type ServiceQueue, type TransferOrder, type TransferInput, type TransferResult } from './service-queue-types.ts';
@@ -92,6 +93,13 @@ export const staffApi = createApi({
     }),
     expediterOrder: build.query<ExpediterOrder, { venue: string; reference: string }>({
       query: ({ venue, reference }) => ({ url: `venues/${encodeURIComponent(venue)}/service/expediter`, params: { reference } }),
+      keepUnusedDataFor: 0,
+    }),
+    orderLookupOptions: build.query<LookupOptions, string>({
+      query: venue => `venues/${encodeURIComponent(venue)}/orders`, keepUnusedDataFor: 0,
+    }),
+    lookupOrders: build.query<LookupResults, { venue: string; filters: LookupFilters }>({
+      query: ({ venue, filters }) => ({ url: `venues/${encodeURIComponent(venue)}/orders`, params: filters }),
       keepUnusedDataFor: 0,
     }),
     orderTransfer: build.query<TransferOrder, { venue: string; reference: string }>({

@@ -40,7 +40,7 @@ Baseline tested on [develop at 788c384](https://github.com/sabeenshrestha/restau
 | S25 Manager conflict review | **Pending** | — | End-to-end workflow |
 | S26 Live kitchen queue | **Passed** — Multi-page order counts and overdue warnings | Distinct order counts, stage dish counts, elapsed waits, stale views, station check-ins and a configurable two- or five-minute warning. | No push paging or manager acknowledgement override. |
 | S27 Stalled ticket detail | **Implemented, read-only** | Open an overdue ticket to see the table, station, timestamps, acknowledgement and outstanding dishes. Super Admins can choose a two- or five-minute warning in Stations; a Cook acknowledgement resolves the warning. Station check-in status and last update are read-only. | No contact log or manager acknowledgement override. |
-| S28 Order and payment lookup | **Pending** | — | End-to-end workflow |
+| S28 Order and payment lookup | **Implemented** | Stitch search strip, matching rounds, selected receipt panel, status badges, uncertain payment warning, no-results and connection failure states. | Uses the shared workspace header/rail; Manager/Super Admin only. No live Stripe check, guest tax invoice, refunds or voids. |
 | S29 Transfer one order | **Implemented** | Order and remaining dishes, other orders stay put, active destinations grouped by floor, review, confirmation and success with original/current table history. | Hosted Preview and genuine paid-order pilot QA pending. No floor occupancy or push-notification claim. |
 | S30 Cancel unserved quantity | **Pending** | — | End-to-end workflow |
 | S31 Refund decision and history | **Pending** | — | End-to-end workflow |
