@@ -5,7 +5,7 @@ import type { FloorRequest } from '../../../../state/floor-request-types';
 import { staffApi } from '../../../../state/staff-api';
 
 const filters = [['all', 'All open'], ['open', 'Unclaimed'], ['mine', 'Claimed by me']] as const;
-const kindLabel = { water: 'Water', clearing: 'Clearing' } as const;
+const kindLabel = { water: 'Water', clearing: 'Clearing', other_help: 'Other help' } as const;
 const date = new Intl.DateTimeFormat('en-AU', { timeStyle: 'short', dateStyle: 'short' });
 
 export function FloorRequestsPanel({ venue, pageHeading = false }: { venue: string; pageHeading?: boolean }) {
@@ -65,9 +65,9 @@ export function FloorRequestsPanel({ venue, pageHeading = false }: { venue: stri
           </div>
           {(row.state === 'open' || row.mine || data.canManage) && <button type="button"
             disabled={!!busy || query.isError}
-            aria-label={`${row.state === 'open' ? 'Claim' : 'Complete'} ${row.kind} for ${row.floorName} · ${row.tableLabel}`}
+            aria-label={`${row.state === 'open' ? 'Claim' : 'Complete'} ${kindLabel[row.kind].toLowerCase()} for ${row.floorName} · ${row.tableLabel}`}
             onClick={() => void act(row, row.state === 'open' ? 'claim' : 'complete')}>
-            {busy === row.id ? 'Updating…' : row.state === 'open' ? `Claim ${row.kind}` : 'Complete request'}
+            {busy === row.id ? 'Updating…' : row.state === 'open' ? `Claim ${kindLabel[row.kind].toLowerCase()}` : 'Complete request'}
           </button>}
         </li>)}
       </ul> : <p>No requests in this view.</p>}

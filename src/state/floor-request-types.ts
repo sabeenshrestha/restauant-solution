@@ -1,4 +1,4 @@
-export type FloorRequestKind = 'water' | 'clearing';
+export type FloorRequestKind = 'water' | 'clearing' | 'other_help';
 
 export type FloorRequest = {
   id: string;

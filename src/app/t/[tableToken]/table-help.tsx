@@ -6,11 +6,13 @@ import type { FloorRequestKind } from '../../../state/floor-request-types';
 const choices = {
   water: { label: 'Water', detail: 'Refill water or bring fresh glasses', action: 'Request water' },
   clearing: { label: 'Clearing', detail: 'Clear empty plates or glasses', action: 'Clear plates' },
+  other_help: { label: 'Other help', detail: 'Ask a staff member to come to your table', action: 'Request help' },
 } as const;
 
 type Setup = { url: string; destination: string; online: boolean };
 function HelpChoice({ url, online, kind }: Omit<Setup, 'destination'> & { kind: FloorRequestKind }) {
   const choice = choices[kind];
+  const requestName = choice.label.toLowerCase();
   const key = useRef<string>(null);
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
@@ -32,13 +34,13 @@ function HelpChoice({ url, online, kind }: Omit<Setup, 'destination'> & { kind: 
       if (response.ok && body.received === true) {
         setSent(true);
       } else if (body.code === 'already_requested') {
-        setNotice(`A ${kind} request is already open for your table.`);
+        setNotice(`Your ${requestName} request is already open for this table.`);
         setSent(true);
       } else if (body.code === 'table_unavailable') {
         setInvalid(true);
         setNotice('Scan the current QR code at your table or ask staff in person.');
       } else if (body.code === 'wait_before_requesting') {
-        setNotice(`Your ${kind} request was just marked complete. Wait a moment or ask staff in person.`);
+        setNotice(`Your ${requestName} request was just marked complete. Wait a moment or ask staff in person.`);
       } else {
         throw new Error('Request not confirmed');
       }
@@ -72,7 +74,8 @@ export function TableHelp({ url, destination, online }: Setup) {
       {!online && <p role="status">You’re offline. Ask a staff member in person.</p>}
       <HelpChoice url={url} online={online} kind="water" />
       <HelpChoice url={url} online={online} kind="clearing" />
-      <p>For anything else, ask a staff member in person.</p>
+      <HelpChoice url={url} online={online} kind="other_help" />
+      <p>If you need urgent help, speak to a staff member in person.</p>
     </div>
   </details>;
 }
