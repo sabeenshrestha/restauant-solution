@@ -109,6 +109,21 @@ test('venue administration on a MongoDB replica set', {
     const edited = await changeMember(db, manager, 'pilot', cooks[0].staffId, { active: true, role: 'runner' }, 1);
     assert.equal(edited.name, 'Alex Chen');
     assert.deepEqual(edited, (await listDirectory(db, manager, 'pilot')).find(row => row.staffId === edited.staffId));
+    const actorId = new ObjectId(cooks[1].staffId);
+    await db.collection('serviceActions').insertMany([
+      ...['acknowledge', 'start', 'ready', 'serve', 'unknown'].map((kind, index) =>
+        ({ venueId, actorId, kind, receivedAt: new Date(1000 * index), deviceId: 'private' })),
+      { venueId: otherVenue, actorId, kind: 'start', receivedAt: new Date(5000) },
+    ]);
+    await db.collection('auditEvents').insertOne({ venueId, actorId, action: 'invitation-accepted',
+      at: new Date(2500), safeChange: { email: 'private@example.test' } });
+    const historyRows = await listDirectory(db, manager, 'pilot');
+    assert.equal(historyRows.find(row => row.staffId === edited.staffId).recentActions, undefined);
+    assert.deepEqual(historyRows.find(row => row.staffId === cooks[1].staffId).recentActions, [
+      { title: 'Ticket Served', at: new Date(3000).toISOString(), icon: 'check' },
+      { title: 'Invitation accepted', at: new Date(2500).toISOString(), icon: 'clock' },
+      { title: 'Ticket Marked Ready', at: new Date(2000).toISOString(), icon: 'check' },
+    ]);
     const body = { role: 'cook', email: 'new@example.test' };
     await assert.rejects(
       inviteMember(db, manager, 'pilot', { ...body, role: 'manager' }, 'key'),

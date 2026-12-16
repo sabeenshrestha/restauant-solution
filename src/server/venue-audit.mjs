@@ -27,6 +27,10 @@ const actions = new Map([
   ['feedback-qr-issued', { category: 'qr', resource: 'venue', title: 'Feedback QR issued or replaced' }],
   ['table-ordering-qr-issued', { category: 'qr', resource: 'table', title: 'Table ordering QR issued or replaced' }],
 ]);
+export function directoryAuditTitles() {
+  return new Map(Array.from(actions, ([key, spec]) => [key, spec.title]));
+}
+
 const categories = new Set([...actions.values()].map(spec => spec.category));
 const pageSize = 20;
 const ref = value => value?._bsontype === 'ObjectId' ? value.toHexString() : '';

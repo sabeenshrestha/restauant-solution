@@ -42,17 +42,68 @@ function StaffDrawer({ title, busy, onDismiss, children }: {
 }
 
 const memberState = (member: Member) => member.superseded ? 'Superseded invitation' :
-  member.pendingReplacement ? 'Replacement invitation pending' : member.status;
+  member.pendingReplacement ? 'Replacement invitation pending' : member.status === 'Inactive' ? 'Deactivated' : member.status;
+
+const roleName = (role: string) => role.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+
+function Initials({ member }: { member: Member }) {
+  const words = member.displayLabel.split(' · Venue staff ref ')[0].split('@')[0].trim().split(/[\s._-]+/u).filter(Boolean);
+  const letters = member.displayLabel.startsWith('Venue staff ref ') ? member.displayLabel.slice(-2)
+    : [words[0], words.length > 1 ? words.at(-1) : ''].map(word => Array.from(word ?? '')[0]).join('');
+  return <span className="s03-initials" aria-hidden="true" data-status={member.status}>{letters.toUpperCase()}</span>;
+}
+
+function Badge({ member }: { member: Member }) {
+  return <span className="s03-badge" data-status={member.status}>{memberState(member)}</span>;
+}
+
+const paths = {
+  info: 'M12 11v5m0-9v.5M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+  clock: 'M12 6v6l4 4M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+  check: 'm7 12 3 3 7-7M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+  flame: 'M13 2C8 5 4 10 4 14a8 8 0 0 0 16 0q0-4-3-7l-2 2q-3-2-2-7ZM9 19q0-2 3-5 3 3 3 5a3 3 0 0 1-6 0Z',
+  plus: 'M5 12h14M12 5v14',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+};
+
+function Icon({ name }: { name: keyof typeof paths }) {
+  return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
+}
+
+function History({ member, timeZone }: { member: Member; timeZone: string }) {
+  const day = new Intl.DateTimeFormat('en-AU', { timeZone, dateStyle: 'medium' });
+  const clock = new Intl.DateTimeFormat('en-AU', { timeZone, timeStyle: 'short', hour12: false });
+  const today = day.format(new Date());
+  const occurrences = new Map<string, number>();
+  return <div className="s03-history">
+    <h3>Preserved Historical Actions</h3>
+    {member.recentActions?.length ? <ul>{member.recentActions.map(action => {
+      const date = new Date(action.at);
+      const label = day.format(date);
+      const key = `${action.at}-${action.title}`;
+      occurrences.set(key, (occurrences.get(key) ?? 0) + 1);
+      return <li key={`${key}-${occurrences.get(key)}`}>
+        <Icon name={action.icon} /><span>{action.title}</span>
+        <time dateTime={action.at}>{today === label ? 'Today' : label} · {clock.format(date)}</time>
+      </li>;
+    })}</ul> : <p>No historical actions recorded.</p>}
+  </div>;
+}
 
 type MemberTarget = Pick<Member, 'staffId' | 'version'>;
-const matchesSearch = (member: Member, query: string) => [member.displayLabel, member.role, memberState(member)]
+const matchesSearch = (member: Member, query: string) => [member.displayLabel, member.role, roleName(member.role), member.status, memberState(member)]
   .some(text => text.toLowerCase().includes(query.trim().toLowerCase()));
 
 export default function Directory({
   venue,
+  venueName,
+  timeZone = 'Australia/Sydney',
   roles,
 }: {
   venue: string;
+  venueName: string;
+  timeZone?: string;
   roles: string[];
 }) {
   const { currentData: members, error, refetch } = staffApi.useDirectoryQuery(venue, { refetchOnMountOrArgChange: true });
@@ -69,7 +120,7 @@ export default function Directory({
     source?: MemberTarget;
   } | null>(null);
   const [inviting, setInviting] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>();
   const [search, setSearch] = useState('');
   const [confirmation, setConfirmation] = useState<{ fields: FormData; member: Member; review?: Review }>();
   const details = useRef<HTMLHeadingElement>(null);
@@ -80,6 +131,12 @@ export default function Directory({
   const [roleFilter, setRoleFilter] = useState('');
   const matching = members?.filter(row => (!status || row.status === status) &&
     (!roleFilter || row.role === roleFilter) && matchesSearch(row, search)) ?? [];
+  useEffect(() => {
+    if (selected === undefined && members) {
+      const initial = members.find(row => row.status === 'Active' && roles.includes(row.role));
+      setSelected(initial?.staffId ?? members[0]?.staffId ?? null);
+    }
+  }, [members, roles, selected]);
   const member = matching.find(row => row.staffId === selected);
   const canEdit = Boolean(member && !member.superseded && roles.includes(member.role));
   const sameVersion = (target: MemberTarget) => canEdit && member?.staffId === target.staffId && member.version === target.version;
@@ -202,8 +259,14 @@ export default function Directory({
   const modal = inviting || Boolean(currentChoice) || Boolean(currentConfirmation);
   return <section className="directory s03-directory" aria-label="Staff directory">
     <div className="s03-toolbar">
-      <p>Choose a staff member to review their access for this venue.</p>
-      <button type="button" disabled={busy} onClick={() => { setChoice(null); setMessage(''); setInviting(true); }}>Invite staff</button>
+      <div>
+        <h1>Staff Directory &amp; Invitations</h1>
+        <p>Manage active floor, kitchen, and runner personnel for {venueName || venue}.</p>
+      </div>
+      <button type="button" aria-label="Invite staff" disabled={busy}
+        onClick={() => { setChoice(null); setMessage(''); setInviting(true); }}>
+        <Icon name="plus" />+ Invite Staff
+      </button>
     </div>
     {!modal && message && <p role="status">{message}</p>}
     {!modal && message.startsWith('Invitation saved') && <a href="/staff">Staff sign-in link</a>}
@@ -214,35 +277,49 @@ export default function Directory({
             {value === 'Inactive' ? 'Deactivated' : value || 'All'}
           </button>)}
       </fieldset>
-      <label>Filter by role <select value={roleFilter} onChange={event => setRoleFilter(event.target.value)}>
-        <option value="">All roles</option>
+      <label>Role <select aria-label="Filter by role" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}>
+        <option value="">All Roles</option>
         {[...new Set(members.map(row => row.role))].sort().map(role =>
-          <option key={role} value={role}>{role.replaceAll('_', ' ')}</option>)}
+          <option key={role} value={role}>{roleName(role)}</option>)}
       </select></label>
     </div>
     <div className="s03-panes">
-      <section className="s03-pane" aria-labelledby="s03-list-title">
-        <h2 id="s03-list-title"><VenueLabel icon="staff">People</VenueLabel></h2>
-        <label>Search staff <input type="search" value={search} onChange={event => changeSearch(event.target.value)}
-          placeholder="Name, role or status" /></label>
+      <section className="s03-pane s03-people" aria-labelledby="s03-list-title">
+        <div className="s03-list-head">
+          <span id="s03-list-title">Staff Member</span>
+          <label className="s03-search">
+            <Icon name="search" />
+            <input type="search" aria-label="Search staff" title="Search staff" value={search}
+              onChange={event => changeSearch(event.target.value)} placeholder="Name, role or status" />
+          </label>
+          <span>Role &amp; Status</span>
+        </div>
         <p className="s03-count" aria-live="polite">{matching.length} {matching.length === 1 ? 'person' : 'people'}</p>
         <ul className="s03-staff-list">
           {matching.map(row => <li key={row.staffId}>
             <button type="button" aria-pressed={row.staffId === member?.staffId} disabled={busy}
-              onClick={() => select(row.staffId)}>
-              <strong>{row.displayLabel}</strong>
-              <span>{row.role} · {memberState(row)}</span>
+              aria-label={`${row.displayLabel} ${row.role} ${memberState(row)}`} onClick={() => select(row.staffId)}>
+              <Initials member={row} />
+              <span className="s03-identity"><strong>{row.displayLabel}</strong>{roleName(row.role)}</span>
+              <Badge member={row} />
             </button>
           </li>)}
         </ul>
         {!matching.length && <p>{members.length ? 'No staff match your search.' : 'No staff entries yet.'}</p>}
       </section>
-      <section className="s03-pane" aria-labelledby="s03-person-title">
-        <p className="rs-eyebrow">Venue access</p>
-        <h2 id="s03-person-title" ref={details} tabIndex={-1}><VenueLabel icon="person">{member?.displayLabel ?? 'Staff details'}</VenueLabel></h2>
-        {member ? <div key={member.staffId}>
-          <dl className="s03-member-meta"><div><dt>Role</dt><dd>{member.role}</dd></div>
-            <div><dt>Status</dt><dd>{memberState(member)}</dd></div></dl>
+      <section className="s03-pane s03-detail" aria-labelledby="s03-person-title">
+        <div className="s03-profile">
+          {member && <Initials member={member} />}
+          <div className="s03-identity">
+            <h2 id="s03-person-title" ref={details} tabIndex={-1}>{member?.displayLabel ?? 'Staff details'}</h2>
+            {member && <p>Assigned Role: {roleName(member.role)}</p>}
+          </div>
+          {member && <Badge member={member} />}
+        </div>
+        {member ? <div className="s03-access" key={member.staffId}>
+            <div className="s03-info"><Icon name="info" />
+              <p>Managers manage cooks and runners. Super admins provision managers for authorised venues.</p>
+            </div>
             {member.needsReconciliation && <p>Former employee unknown. Confirm the former employee in Edit access before reopening or claiming this invitation.</p>}
             {member.pendingReplacement && roles.includes(member.role) && (
               <button type="button" disabled={busy} onClick={() => {
@@ -306,15 +383,25 @@ export default function Directory({
                   </button>
                 </form>
               ) : (
+                <div className="s03-actions">
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`Edit access for ${member.displayLabel}`}
+                  aria-label={`${member.status === 'Active' ? 'Edit Role' : 'Edit Access'} for ${member.displayLabel}`}
                   onClick={() => setEditing({ staffId: member.staffId, version: member.version })}
                 >
-                  Edit access
+                  {member.status === 'Active' ? 'Edit Role' : 'Edit Access'}
                 </button>
+                {member.status === 'Active' && !member.pendingReplacement &&
+                  <button type="button" disabled={busy} className="s03-danger" onClick={() => {
+                    const fields = new FormData();
+                    fields.set('role', member.role);
+                    setMessage('');
+                    void submit(fields, member);
+                  }}>Deactivate</button>}
+                </div>
               ))}
+            <History member={member} timeZone={timeZone} />
         </div> : <p>Select a person from the results to view their access.</p>}
       </section>
     </div>

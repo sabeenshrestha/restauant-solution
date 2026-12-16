@@ -57,8 +57,8 @@ export async function availableVenues(db, identity) {
 }
 
 export async function workspaceVenue(db, identity, publicId, workspace) {
-  const venue = await db.collection('venues').findOne({ publicId }, { projection: { name: 1 } });
+  const venue = await db.collection('venues').findOne({ publicId }, { projection: { name: 1, timeZone: 1 } });
   if (!venue) return null;
   const grant = await staffVenueAccess(db, identity, venue._id);
-  return grant?.workspace === workspace ? { name: venue.name, role: grant.role } : null;
+  return grant?.workspace === workspace ? { name: venue.name, role: grant.role, timeZone: venue.timeZone } : null;
 }
