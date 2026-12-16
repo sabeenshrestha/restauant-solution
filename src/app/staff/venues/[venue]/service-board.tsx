@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { acknowledgementWarningMinutes } from '../../../../state/acknowledgement-warning.mjs';
+import { StationCheckIns, StationPresence } from './station-check-ins';
 import { useServiceFilters } from './service-filters';
 import { staffApi } from '../../../../state/staff-api';
 import '../../service-board.css';
@@ -117,8 +118,8 @@ function orderGroups(rows: ServiceRow[]) {
   return [...groups.values()];
 }
 
-function StalledTicketDetail({ row, items, warning, now, stale, close }: {
-  row: ServiceRow | undefined; items: ServiceRow[]; warning: number; now: number; stale: boolean; close: () => void;
+function StalledTicketDetail({ row, items, warning, now, stale, lastSeenAt, close }: {
+  row: ServiceRow | undefined; items: ServiceRow[]; warning: number; now: number; stale: boolean; lastSeenAt?: string | null; close: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -143,7 +144,7 @@ function StalledTicketDetail({ row, items, warning, now, stale, close }: {
         <div><dt>Station</dt><dd>{row.station}</dd></div>
         <div><dt>Paid at</dt><dd><time dateTime={row.paidAt}>{new Date(row.paidAt).toLocaleTimeString('en-AU')}</time></dd></div>
         <div><dt>{row.acknowledgedAt ? 'Time to acknowledge' : 'Elapsed wait'}</dt><dd>{elapsed}</dd></div>
-        <div><dt>Station connection</dt><dd>Not monitored</dd></div>
+        <div><dt>Station check-in</dt><dd><StationPresence at={lastSeenAt} stale={stale || !row.stationAvailable} now={now} /></dd></div>
       </dl>
       <h4>Outstanding dishes at this station</h4>
       <ul className="rs-stalled-dishes">
@@ -192,6 +193,7 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
   const detailItems = selected ? rows.filter(row =>
     row.orderId === selected.orderId && row.stationId === selected.stationId && count(row) > 0) : [];
   const detailOpen = mode === 'management' && !!ticket;
+  const stationCheckIn = snapshot?.stations.find(station => station.id === selected?.stationId)?.lastSeenAt;
   return <section className="service-board" aria-label={title}>
     <div className="service-board-heading">
       <div><p className="rs-eyebrow">Paid items only</p><h2 ref={queueHeading} tabIndex={-1}>{title}</h2></div>
@@ -205,7 +207,7 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
         <option value="">All floors</option>{floors.map(f => <option key={f}>{f}</option>)}
       </select></label></div>}
     {detailOpen && <StalledTicketDetail row={selected} items={detailItems} warning={warning}
-      now={stale && snapshot ? Date.parse(snapshot.asOf) : now} stale={stale}
+      now={stale && snapshot ? Date.parse(snapshot.asOf) : now} stale={stale} lastSeenAt={stationCheckIn}
       close={() => { restoreFocus.current = true; setTicket(undefined); }} />}
     {snapshot && !detailOpen && <>
       {mode === 'kitchen' && <div className="service-controls">
@@ -214,7 +216,14 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
         </select></label>
         <button type="button" id="station-completed-filter" aria-pressed={completed} onClick={() => setCompleted(!completed)}>{completed ? 'Showing ready and cancelled' : 'Show ready and cancelled'}</button>
       </div>}
+      {mode === 'kitchen' && selectedStation && <StationCheckIns key={`${venue}:${selectedStation}`}
+        venue={venue} stationId={selectedStation} online={online} />}
       {mode === 'management' && <>
+        {snapshot.stations.length > 0 && <section className="rs-station-presence" aria-label="Station check-ins">
+          <h3>Station check-ins</h3>
+          <ul>{snapshot.stations.map(station => <li key={station.id}><strong>{station.name}</strong>
+            <StationPresence at={station.lastSeenAt} now={now} stale={stale} /></li>)}</ul>
+        </section>}
         {!stale && waiting.length > 0 && <div className="service-warning rs-stalled-alerts">
           <h3 ref={warningHeading} tabIndex={-1}>{warning}+ minutes without kitchen acknowledgement</h3>
           <p>Open a stalled ticket to check which dishes are waiting.</p>

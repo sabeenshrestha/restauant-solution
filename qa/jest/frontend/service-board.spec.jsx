@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueueViewButton, ServiceFilters } from '../../../src/app/staff/venues/[venue]/service-filters';
 import { ServiceBoard } from '../../../src/app/staff/venues/[venue]/service-board';
 import { RunnerHandoverPanel } from '../../../src/app/staff/venues/[venue]/runner-assignment-panel';
 import { staffApi } from '../../../src/state/staff-api';
 
 jest.mock('../../../src/state/staff-api', () => ({
-  staffApi: { useServiceQueueQuery: jest.fn(), useSubmitServiceActionMutation: jest.fn(),
+  staffApi: { useServiceQueueQuery: jest.fn(), useSubmitServiceActionMutation: jest.fn(), useReportStationHeartbeatMutation: jest.fn(),
     useRunnerAssignmentsQuery: jest.fn(), useAssignRunnerMutation: jest.fn() },
 }));
 const refetch = jest.fn();
 const save = jest.fn();
+const heartbeat = jest.fn();
 const assign = jest.fn();
 const quantities = { awaitingDispatch: 0, sent: 0, preparing: 2, ready: 1, served: 0, cancelled: 0 };
 const dish = { ticketId: 'ticket-1', version: 4, orderId: 'o12', reference: 'ORD-12',
@@ -24,6 +25,8 @@ const set = (rows, meta = {}) => staffApi.useServiceQueueQuery.mockReturnValue({
 
 beforeEach(() => {
   set([dish]);
+  heartbeat.mockReset().mockReturnValue({ unwrap: async () => ({ lastSeenAt: new Date().toISOString() }), abort: jest.fn() });
+  staffApi.useReportStationHeartbeatMutation.mockReturnValue([heartbeat]);
   save.mockReturnValue({ unwrap: async () => ({ version: 5 }) });
   assign.mockReturnValue({ unwrap: async () => ({ version: 6 }) });
   staffApi.useSubmitServiceActionMutation.mockReturnValue([save, {}]);
@@ -186,4 +189,44 @@ test('manager can inspect a stalled ticket and see it resolve without writing', 
   expect(screen.queryByText('5+ minutes without kitchen acknowledgement')).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Live kitchen queue' })).toHaveFocus();
   expect(save).not.toHaveBeenCalled();
+});
+
+test('Cook check-ins are opt-in, repeat only while running and stop when changing station', async () => {
+  jest.useFakeTimers();
+  const shown = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    render(<ServiceBoard venue="bistro" mode="kitchen" />);
+    const selector = screen.getByRole('combobox', { name: 'Preparation station' });
+    fireEvent.change(selector, { target: { value: 'kitchen' } });
+    expect(heartbeat).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Start station check-ins' }));
+    await act(async () => {});
+    expect(heartbeat).toHaveBeenCalledWith({ venue: 'bistro', stationId: 'kitchen' });
+    await act(async () => { jest.advanceTimersByTime(15_000); });
+    expect(heartbeat).toHaveBeenCalledTimes(2);
+    shown.mockReturnValue('hidden');
+    await act(async () => { jest.advanceTimersByTime(15_000); });
+    expect(heartbeat).toHaveBeenCalledTimes(2);
+    fireEvent.change(selector, { target: { value: '' } });
+    shown.mockReturnValue('visible');
+    await act(async () => { jest.advanceTimersByTime(15_000); });
+    expect(heartbeat).toHaveBeenCalledTimes(2);
+  } finally { jest.useRealTimers(); }
+});
+
+test('Manager station status distinguishes recent, late, unreported and stale queue data', () => {
+  const now = Date.now();
+  const stations = [{ id: 'recent', name: 'Grill', lastSeenAt: new Date(now - 1000).toISOString() },
+    { id: 'late', name: 'Bar', lastSeenAt: new Date(now - 50_000).toISOString() },
+    { id: 'never', name: 'Pass', lastSeenAt: null }];
+  const currentData = { startedAt: performance.now(), asOf: new Date(now).toISOString(), rows: [], stations };
+  set([], { currentData });
+  const { rerender } = render(<ServiceBoard venue="bistro" mode="management" />);
+  expect(screen.getByText(/Checked in recently/)).toBeVisible();
+  expect(screen.getByText(/No recent check-in/)).toBeVisible();
+  expect(screen.getByText('No check-in recorded')).toBeVisible();
+  set([], { currentData, isError: true });
+  rerender(<ServiceBoard venue="bistro" mode="management" />);
+  expect(screen.getAllByText(/Last known check-in/)).toHaveLength(2);
+  expect(screen.queryByText(/Checked in recently/)).not.toBeInTheDocument();
 });

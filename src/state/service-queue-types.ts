@@ -7,10 +7,14 @@ export type ServiceRow = {
   quantities: Record<ServiceStage, number>; purchasedQty: number; paidAt: string; acknowledged: boolean; acknowledgedAt?: string; overdue: boolean;
   assignment?: 'unassigned' | 'assigned' | 'mine';
 };
+export const heartbeatInterval = 15_000;
+export const heartbeatStaleAfter = 45_000;
+export type ServiceStation = { id: string; name: string; lastSeenAt?: string | null };
+
 export type ServiceQueue = {
   role: 'cook' | 'runner' | 'manager' | 'super_admin';
   acknowledgementWarningMinutes: 2 | 5;
-  asOf: string; nextCursor?: string; truncated: boolean; stations: { id: string; name: string }[]; rows: ServiceRow[];
+  asOf: string; nextCursor?: string; truncated: boolean; stations: ServiceStation[]; rows: ServiceRow[];
 };
 export type ServiceAction = {
   actionId: string; ticketId: string; expectedVersion: number; quantity: number;

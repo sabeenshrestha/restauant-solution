@@ -45,6 +45,31 @@ async function grant(db, identity, publicId, session) {
   return { venue, access, member };
 }
 
+const stationPresenceId = (venueId, station) => createHash('sha256')
+  .update(JSON.stringify([hex(venueId), station])).digest('hex');
+
+export async function reportStationHeartbeat(db, identity, publicId, stationId, now = new Date()) {
+  if (typeof stationId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(stationId))
+    throw new ServiceQueueError(400, 'Choose a valid station.');
+  return run(db, async session => {
+    const { venue, access, member } = await grant(db, identity, publicId, session);
+    if (access.role !== 'cook') throw denied();
+    // Serialize with station removal, venue deactivation and membership revocation.
+    const v = await db.collection('venues').updateOne({ _id: venue._id, active: activeVenue, 'stations.id': stationId },
+      { $inc: { stationPresenceSequence: 1 } }, { session });
+    if (!v.matchedCount) throw new ServiceQueueError(404, 'This station is unavailable.');
+    const m = await db.collection('memberships').updateOne({ _id: member._id, role: 'cook', active: true,
+      pending: { $ne: true }, unclaimed: { $ne: true } }, { $inc: { administrationSequence: 1 } }, { session });
+    if (!m.matchedCount) throw denied();
+    const row = await db.collection('stationPresence').findOneAndUpdate(
+      { _id: stationPresenceId(venue._id, stationId) },
+      { $setOnInsert: { venueId: venue._id, stationId }, $max: { lastSeenAt: now } },
+      { upsert: true, returnDocument: 'after', session },
+    );
+    return { lastSeenAt: row.lastSeenAt.toISOString() };
+  });
+}
+
 async function runnerForTable(db, table, session) {
   if (!hex(table?.assignedRunnerMembershipId) || !hex(table?.assignedRunnerId)) return null;
   const member = await db.collection('memberships').findOne({
@@ -136,9 +161,16 @@ export async function readServiceQueue(db, identity, publicId, now = new Date(),
       if (row) result.push(row);
     }
     const last = rows.length > cap ? rows[cap - 1] : null;
+    const manages = role === 'manager' || role === 'super_admin';
+    const stations = venue.stations ?? [];
+    const presence = manages && stations.length ? await db.collection('stationPresence').find(
+      { _id: { $in: stations.map(station => stationPresenceId(venue._id, station.id)) }, venueId: venue._id },
+      { session, projection: { stationId: 1, lastSeenAt: 1 } },
+    ).toArray() : [];
+    const seen = new Map(presence.filter(x => validDate(x.lastSeenAt)).map(x => [x.stationId, x.lastSeenAt.toISOString()]));
     return { role, asOf: now.toISOString(), acknowledgementWarningMinutes: warning, truncated: Boolean(last),
       ...(last && { nextCursor: `${last.working ? 1 : 0}:${last.order.paidAt.getTime()}:${hex(last._id)}` }),
-      stations: (venue.stations ?? []).map(({ id, name }) => ({ id, name })), rows: result };
+      stations: stations.map(({ id, name }) => ({ id, name, ...(manages && { lastSeenAt: seen.get(id) ?? null }) })), rows: result };
   });
 }
 
