@@ -1,4 +1,7 @@
-import { feedbackReturn } from '../../server/staff-return';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { feedbackReturn, staffVenueLanding } from '../../server/staff-return';
+import { readIdentity, sessionCookie, settings } from '../../server/staff-session.mjs';
 import { signIn } from './actions';
 import SignInButton from './sign-in-button';
 
@@ -15,6 +18,11 @@ export default async function StaffSignIn({
   searchParams: Promise<{ state?: string; returnTo?: string | string[] }>;
 }) {
   const { state, returnTo } = await searchParams;
+  const cookie = (await cookies()).get(sessionCookie)?.value;
+  if (cookie && await readIdentity(settings(), cookie)) {
+    redirect(staffVenueLanding(returnTo));
+  }
+
   const target = feedbackReturn(returnTo);
   const message =
     state && Object.hasOwn(messages, state) ? messages[state] : undefined;

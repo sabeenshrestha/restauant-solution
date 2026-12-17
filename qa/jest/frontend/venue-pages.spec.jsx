@@ -105,7 +105,18 @@ beforeEach(() => {
   isTableQrToken.mockReturnValue(true);
 });
 
+test('signed-in staff skip sign-in and retain only approved feedback destinations', async () => {
+  const visit = params => StaffSignIn({ searchParams: Promise.resolve(params) });
+  const target = '/staff/venues/bistro.v2/management/feedback?reference=FB-0123456789ABCDEF01234567';
+  await expect(visit({})).rejects.toThrow(/^redirect:\/staff\/venues$/);
+  await expect(visit({ state: 'expired', returnTo: target })).rejects.toThrow(
+    new Error(`redirect:/staff/venues?${new URLSearchParams({ returnTo: target })}`),
+  );
+  await expect(visit({ returnTo: 'https://example.test' })).rejects.toThrow(/^redirect:\/staff\/venues$/);
+});
+
 test('sign-in pages and session actions recover from expired and failed sign-ins', async () => {
+  readIdentity.mockResolvedValue(null);
   const view = render(await StaffLayout({children:await StaffSignIn({ searchParams: Promise.resolve({ state:'expired' }) })}));
   expect(screen.getByRole('alert')).toHaveTextContent('session has expired');
   expect(screen.getByRole('button', { name: /sign in/i })).toBeVisible();
@@ -143,6 +154,7 @@ test('a feedback email link resumes its case after staff sign-in only for venue 
   readIdentity.mockResolvedValueOnce(null);
   await expect(requireIdentity()).rejects.toThrow(`redirect:/staff?state=expired&${returnQuery}`);
 
+  cookieJar.get.mockReturnValueOnce(undefined);
   const page = render(await StaffSignIn({ searchParams: Promise.resolve({ returnTo: target }) }));
   const form = screen.getByRole('button', { name: /sign in/i }).closest('form');
   beginLogin.mockResolvedValueOnce({ transaction:'transaction', location:'https://identity.example.test/start' });
@@ -169,6 +181,7 @@ test('a feedback email link resumes its case after staff sign-in only for venue 
   expect(screen.getByRole('alert')).toHaveTextContent('can’t open that feedback case');
 
   const external = `https://example.test${target}`;
+  cookieJar.get.mockReturnValueOnce(undefined);
   page.rerender(await StaffSignIn({ searchParams: Promise.resolve({ returnTo: external }) }));
   expect(new FormData(screen.getByRole('button', { name: /sign in/i }).closest('form')).has('returnTo')).toBe(false);
 });
