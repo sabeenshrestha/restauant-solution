@@ -57,3 +57,13 @@ test('failed status requests can be retried without opening a checkout', async (
   expect(await screen.findByRole('button', { name: 'Resume secure checkout' })).toBeVisible();
   expect(global.fetch.mock.calls.map(([, options]) => JSON.parse(options.body).action)).toEqual(['status', 'status']);
 });
+
+test('reports only the confirmed sandbox dispatch outcome', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ kind: 'paid', dispatch: 'sent' }) });
+  render(<PaymentHandoff {...props} returned />);
+  expect(await screen.findByText('Test order sent to the kitchen. No receipt was issued.')).toBeVisible();
+  cleanup();
+  render(<PaymentHandoff {...props} summary={{ ...summary, state: 'paid', dispatch: 'held' }} />);
+  expect(screen.getByText(/Payment was confirmed, but the test order was not sent/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
+});

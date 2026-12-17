@@ -101,3 +101,7 @@ A minute schedule can process up to 20 jobs per invocation under healthy conditi
 ### Reusable QA preview
 
 Use [the disposable QA preview](DOC/QA_PREVIEW.md) to test a committed branch with five synthetic staff roles, sample tables, and QR images. It leaves your checkout and existing database untouched.
+
+### Protected Preview: Stripe-to-kitchen sandbox QA
+
+Scope `SANDBOX_KITCHEN_DISPATCH_VENUE=shrestha-family-test` to **Preview / develop** only, then redeploy the correct develop commit. Use the isolated Preview database and existing Stripe sandbox setup; never use this for real payment or production service. In the test venue, publish one item assigned to its kitchen station, scan a current test table QR, and create a **new** test bill. Complete one sandbox payment, return to the bill, and verify that one order reference and its routed quantities appear in the kitchen/staff queues; reopen the same bill and verify the counts do not increase. The paid A$16 S14 regression bill is historical and will not be sent to the kitchen. This opt-in trial depends on guest return or reopening and does not replace webhook fulfillment.

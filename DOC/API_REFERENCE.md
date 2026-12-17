@@ -18,6 +18,8 @@ A table QR identifies the venue and table. The guest session grants access to th
 
 **S14 sandbox status:** The same Preview-only endpoint accepts `{action: "status", key}`. It exposes only `paid`, `open`, `expired`, `checking`, or `not_started` for a matching private bill. It retrieves the stored Stripe session (or narrowly looks up an older S13 session) and verifies test mode, reference, amount, currency and the exact private success URL. A completed, paid session with a PaymentIntent is required for payment confirmation. A browser return flag is never proof of payment. No provider ID, customer data, receipt or dispatch is returned.
 
+**Sandbox kitchen handoff:** With Preview-only `SANDBOX_KITCHEN_DISPATCH_VENUE=shrestha-family-test` and sandbox checkout already configured, `open` refuses `routing_unavailable` before Stripe when a dish or fixed-deal component has no configured station. A server-verified payment recovered by `status` creates one routed test order plus station tickets atomically and returns `dispatch: "sent"`; an unavailable destination returns `dispatch: "held"` while the sandbox payment remains confirmed. Other venues and older attempts are unaffected. This is a guest-return QA path, not webhook-based production fulfillment.
+
 
 1. Resolve the table token, fetch the menu and show the table and total. Send the menu revision and confirmed total when submitting the cart.
 2. A guest submits on their own phone using `submitGuestOrder`. For an assisted order, staff use `submitAssistedOrder` on their device and give the guest the returned application link. The guest’s phone exchanges its secret using `resolvePaymentLink`, then follows the indicated action.

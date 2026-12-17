@@ -13,7 +13,7 @@ import { type GuestService, type NextService, type PublicMenu, menuDays } from '
 type Table = { venueName: string; floorName: string; tableLabel: string };
 type Ordering = GuestService | 'table_unavailable';
 type Props = { scope: string; menu: PublicMenu; table: Table; ordering: GuestService;
-  nextService?: NextService; helpUrl?: string; reviewUrl?: string; statusUrl?: string; checkoutUrl?: string };
+  nextService?: NextService; helpUrl?: string; reviewUrl?: string; statusUrl?: string; checkoutUrl?: string; dispatchPreview?: boolean };
 const statusInterval = 30_000;
 const hour = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -48,7 +48,7 @@ function monitorView(notify: () => void) {
   return () => window.removeEventListener('hashchange', notify);
 }
 
-function Cart({ scope, checkoutUrl, menu: initialMenu, table, ordering, nextService, helpUrl, reviewUrl, statusUrl, canSave }: Props & { canSave: boolean }) {
+function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, ordering, nextService, helpUrl, reviewUrl, statusUrl, canSave }: Props & { canSave: boolean }) {
   const [customising, setCustomising] = useState<{ itemId: string; line?: CartLine }>();
   const opener = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(initialMenu);
@@ -439,7 +439,7 @@ function Cart({ scope, checkoutUrl, menu: initialMenu, table, ordering, nextServ
         {result?.kind === 'error' && <p className="cart-notice" role="alert">{result.message}</p>}
         {(!online || readOnly || !reviewUrl || result?.kind === 'ready') && <button className="cart-primary cart-checkout" type="button"
           disabled={!checkoutUrl || !online || readOnly || result?.kind !== 'ready' || preparing} onClick={() => void preparePayment()} aria-describedby="cart-checkout-hint">{preparing ? 'Preparing checkout…' : 'Continue to payment'}{!online ? ' (Offline)' : ''} · {money.format(cents / 100)}</button>}
-        <p className="cart-secondary cart-checkout-hint" id="cart-checkout-hint">{checkoutUrl ? 'Stripe test mode only. No real charge or kitchen order.' : 'Ordering and payment aren’t available yet.'}</p>
+        <p className="cart-secondary cart-checkout-hint" id="cart-checkout-hint">{checkoutUrl ? (dispatchPreview ? 'Stripe test mode only. A successful test payment sends a test kitchen order.' : 'Stripe test mode only. No real charge or kitchen order.') : 'Ordering and payment aren’t available yet.'}</p>
         <p className="cart-continue"><a href="#menu">{readOnly ? 'Browse menu (read-only)' : 'Add more items'}</a></p>
       </>}
     </section> : service === 'table_unavailable' ? null : <>
