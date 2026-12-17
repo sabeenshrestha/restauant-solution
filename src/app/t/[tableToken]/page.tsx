@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { staffDatabase } from '../../../server/staff-db.mjs';
 import { isTableQrToken } from '../../../server/table-qr.mjs';
 import { readGuestMenu } from '../../../server/menu.mjs';
+import { previewCheckoutConfig } from '../../../server/guest-checkout.mjs';
 import { GuestCart } from './guest-cart';
 import '../table-entry.css';
 
@@ -29,6 +30,6 @@ export default async function TableEntry({ params }: { params: Promise<{ tableTo
   const scope = createHash('sha256').update(`guest-cart-v1:${tableToken}`).digest('hex');
   const root = `/api/v1/tables/${encodeURIComponent(tableToken)}`;
   return <main className="table-entry">
-    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} nextService={nextService} statusUrl={`${root}/menu?view=status`} reviewUrl={`${root}/cart-review`} helpUrl={`${root}/requests`} />
+    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} nextService={nextService} statusUrl={`${root}/menu?view=status`} reviewUrl={`${root}/cart-review`} helpUrl={`${root}/requests`} checkoutUrl={previewCheckoutConfig() ? `${root}/checkout` : undefined} />
   </main>;
 }
