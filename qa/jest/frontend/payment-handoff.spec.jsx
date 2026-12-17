@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PaymentHandoff } from '../../../src/app/t/[tableToken]/pay/payment-handoff';
 
 const summary = { reference: 'ORD-4821', state: 'ready', table: { venueName: 'The Hearth & Vine', floorName: 'Upstairs', tableLabel: 'Table 12' },
@@ -13,6 +13,10 @@ test('renders the S13 reference, confirmed quantities and amount without inventi
   render(<PaymentHandoff {...props} />);
   expect(screen.getByRole('heading', { name: 'Review & pay your bill' })).toBeVisible();
   expect(screen.getByText('#ORD-4821')).toBeVisible();
+  const header = within(screen.getByRole('banner'));
+  expect(header.getByText('The Hearth & Vine')).toBeVisible();
+  expect(header.queryByText(/Upstairs Table 12/)).not.toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Order reference' })).getByText('Upstairs Table 12')).toBeVisible();
   expect(screen.getByText('5 items')).toBeVisible();
   expect(screen.getByText('A$52.00')).toBeVisible();
   expect(screen.getAllByText('A$74.50')).toHaveLength(2);
