@@ -29,7 +29,8 @@ export default async function TableEntry({ params }: { params: Promise<{ tableTo
   const { table, menu, nextService, ordering = 'hours_unavailable' } = result;
   const scope = createHash('sha256').update(`guest-cart-v1:${tableToken}`).digest('hex');
   const root = `/api/v1/tables/${encodeURIComponent(tableToken)}`;
+  const checkout = previewCheckoutConfig();
   return <main className="table-entry">
-    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} nextService={nextService} statusUrl={`${root}/menu?view=status`} reviewUrl={`${root}/cart-review`} helpUrl={`${root}/requests`} checkoutUrl={previewCheckoutConfig() ? `${root}/checkout` : undefined} />
+    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} nextService={nextService} statusUrl={`${root}/menu?view=status`} reviewUrl={`${root}/cart-review`} helpUrl={`${root}/requests`} checkoutUrl={checkout ? `${root}/checkout` : undefined} dispatchPreview={checkout?.dispatchVenue === table.venueId} />
   </main>;
 }

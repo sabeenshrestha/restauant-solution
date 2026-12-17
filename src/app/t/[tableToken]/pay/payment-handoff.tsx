@@ -9,6 +9,7 @@ type Summary = {
   lines: { id: string; name: string; choices: string[]; quantity: number; unitCents: number }[];
   totalCents: number;
   state: string;
+  dispatch?: 'sent' | 'held';
 };
 type IconName = 'restaurant' | 'receipt' | 'lock' | 'info' | 'check' | 'refresh';
 const icons: Record<IconName, string> = {
@@ -35,6 +36,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const initial = summary.state === 'paid' ? 'paid' : summary.state === 'expired' ? 'expired'
     : returned || cancelled || summary.state === 'started' || summary.state === 'uncertain' ? 'checking' : 'ready';
   const [stage, setStage] = useState(initial);
+  const [dispatch, setDispatch] = useState(summary.dispatch);
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
   const running = useRef(false);
@@ -55,6 +57,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
     setRefreshing(true);
     try {
       const { response, result } = await post('status');
+      if (response.ok && result.kind === 'paid' && ['sent', 'held'].includes(result.dispatch)) setDispatch(result.dispatch);
       setStage(current => current === 'paid' ? current : response.ok && ['paid', 'open', 'expired'].includes(result.kind)
         ? result.kind : 'checking');
     } catch {
@@ -88,11 +91,14 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         window.location.assign(result.url);
         return;
       }
-      if (result.kind === 'paid' || result.kind === 'expired') {
+      if (response.ok && (result.kind === 'paid' || result.kind === 'expired')) {
+        if (result.kind === 'paid' && ['sent', 'held'].includes(result.dispatch)) setDispatch(result.dispatch);
         setStage(result.kind);
       } else if (response.status === 409) {
         setBlocked(true);
-        setNotice('The bill or table availability changed before payment. Return to your cart to check the latest details.');
+        setNotice(result.kind === 'routing_unavailable'
+          ? 'An item has no available kitchen station. Ask staff to check its menu setup. No payment was started.'
+          : 'The bill or table availability changed before payment. Return to your cart to check the latest details.');
       } else {
         setStage('checking');
         setNotice('Checkout couldn’t be confirmed. Try opening this same link again; don’t start a new order for this bill.');
@@ -144,7 +150,9 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         </div>
       </section>
       {notice && stage !== 'paid' && <p className="s13-message" role="alert">{notice}</p>}
-      {stage === 'paid' ? <p className="s13-message">No kitchen order or receipt was issued by this test.</p>
+      {stage === 'paid' ? <p className="s13-message">{dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
+        : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
+        : 'No kitchen order or receipt was issued by this test.'}</p>
         : stage === 'checking' ? <button className="s13-checkout" type="button" disabled={refreshing || offline}
           onClick={() => void check()}><Icon name="refresh" />{refreshing ? 'Checking status…' : 'Check status again'}</button>
         : blocked || expired ? <a href={cartHref}>Return to cart</a>
@@ -154,7 +162,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       <aside className="s13-security" aria-label="Payment security information"><Icon name="info" /><p>
         Stripe hosts card entry securely. Opening this same link on a second phone uses the same payment attempt.
       </p></aside>
-      <p className="s13-test">Stripe test mode only. No real charge or kitchen order.</p>
+      <p className="s13-test">Stripe test mode only. No real charge.</p>
     </main>
   </div>;
 }

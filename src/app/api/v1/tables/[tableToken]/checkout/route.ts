@@ -30,17 +30,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
     const db = await staffDatabase();
     if (input.action === 'status') {
       const result = await recoverGuestCheckout(db, tableToken, key, config, path);
-      return reply({ kind: result.kind }, result.kind === 'missing' ? 404 : 200);
+      return reply({ kind: result.kind, ...('dispatch' in result && { dispatch: result.dispatch }) }, result.kind === 'missing' ? 404 : 200);
     }
     if (input.action !== 'open') return reply({ kind: 'invalid_request' }, 400);
-    const { row, failure } = await startGuestCheckout(db, tableToken, key);
+    const { row, failure } = await startGuestCheckout(db, tableToken, key, new Date(), config);
     // If an earlier attempt can no longer be replayed, try only a read:
     // it may be a completed S13 session whose provider ID was never saved.
     if (failure && failure.kind !== 'expired') return reply({ kind: failure.kind }, 409);
     if (!row || row.stripeSessionId || row.paidConfirmedAt) {
       const status = await recoverGuestCheckout(db, tableToken, key, config, path);
       if (status.kind === 'open' && status.url) return reply({ kind: 'checkout', url: status.url }, 200);
-      if (status.kind === 'paid' || status.kind === 'expired') return reply({ kind: status.kind }, 200);
+      if (status.kind === 'paid' || status.kind === 'expired') return reply({ kind: status.kind, ...('dispatch' in status && { dispatch: status.dispatch }) }, 200);
       return reply({ kind: failure && status.kind === 'not_started' ? 'expired' : 'checking' }, 200);
     }
     const checkout = await stripeTestCheckout(config, row, path);

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { checkoutLines, reviewGuestCart } from './cart-review.mjs';
 import { readGuestMenuInSnapshot } from './menu.mjs';
 import { runSnapshot } from './table-qr.mjs';
+import { confirmSandboxPayment, snapshotSandboxDispatch } from './sandbox-kitchen-dispatch.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 export const validCheckoutKey = key => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key);
@@ -21,7 +22,9 @@ export function previewCheckoutConfig(env = process.env) {
     const url = new URL(env.STAFF_APP_URL);
     if (url.username || url.password || (url.protocol !== 'https:' &&
       !(local && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)))) return null;
-    return { origin: url.origin, key: env.STRIPE_CHECKOUT_TEST_KEY };
+    const dispatchVenue = env.SANDBOX_KITCHEN_DISPATCH_VENUE;
+    return { origin: url.origin, key: env.STRIPE_CHECKOUT_TEST_KEY,
+      ...((local || env.VERCEL_ENV === 'preview') && dispatchVenue === 'shrestha-family-test' && { dispatchVenue }) };
   } catch { return null; }
 }
 
@@ -67,11 +70,12 @@ export async function guestCheckoutSummary(db, token, key, now = new Date()) {
   const row = await db.collection(collection).findOne({ _id: checkoutId(token, key) });
   if (!row) return null;
   const { reference, table, lines, totalCents, createdAt, startedAt } = row;
-  return { reference, table, lines, totalCents,
+  return { reference, table, lines, totalCents, dispatch: row.dispatchState,
     state: row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : now.getTime() - createdAt.getTime() >= startWindow ? 'expired' : 'ready' };
 }
 
-export async function startGuestCheckout(db, token, key, now = new Date()) {
+/** @param {{dispatchVenue?: string}} [config] */
+export async function startGuestCheckout(db, token, key, now = new Date(), config = undefined) {
   const _id = checkoutId(token, key);
   return runSnapshot(db, async session => {
     const rows = db.collection(collection);
@@ -85,14 +89,20 @@ export async function startGuestCheckout(db, token, key, now = new Date()) {
     if (JSON.stringify(snapshot.table) !== JSON.stringify(row.table) ||
       JSON.stringify(lines) !== JSON.stringify(row.lines)) return { failure: mismatch };
 
+    const dispatchEnabled = config?.dispatchVenue === snapshot.table.venueId;
+    const dispatchSnapshot = dispatchEnabled
+      ? await snapshotSandboxDispatch(db, snapshot, digest(token), row.cart, row.lines, session) : null;
+    if (dispatchEnabled && !dispatchSnapshot) return { failure: { kind: 'routing_unavailable' } };
+
     // Conflict with publication, settings, ordering pause, venue retirement, and QR changes.
     const venue = await db.collection('venues').updateOne({ _id: snapshot.venue._id, active },
       { $inc: { guestCheckoutTestSequence: 1 } }, { session });
     const table = await db.collection('diningTables').updateOne({ venueId: snapshot.venue._id,
       orderingTokenDigest: digest(token), active }, { $inc: { guestCheckoutTestSequence: 1 } }, { session });
     if (!venue.matchedCount || !table.matchedCount) return { failure: notFound };
-    await rows.updateOne({ _id }, { $set: { startedAt: now } }, { session });
-    return { row: { ...row, startedAt: now } };
+    const updates = { startedAt: now, ...(dispatchSnapshot && { dispatchSnapshot }) };
+    await rows.updateOne({ _id }, { $set: updates }, { session });
+    return { row: { ...row, ...updates } };
   });
 }
 
@@ -178,7 +188,7 @@ export async function recoverGuestCheckout(db, token, key, config, returnPath, s
   const rows = db.collection(collection);
   const row = await rows.findOne({ _id: checkoutId(token, key) });
   if (!row) return { kind: 'missing' };
-  if (row.paidConfirmedAt) return { kind: 'paid' };
+  if (row.paidConfirmedAt) return { kind: 'paid', ...(row.dispatchState && { dispatch: row.dispatchState }) };
   if (!row.startedAt) return { kind: 'not_started' };
   let session;
   if (row.stripeSessionId) {
@@ -194,10 +204,7 @@ export async function recoverGuestCheckout(db, token, key, config, returnPath, s
   if (!row.stripeSessionId && !await linkStripeSession(db, row, session.id)) return { kind: 'checking' };
   if (session.status === 'complete' && session.payment_status === 'paid' &&
       typeof session.payment_intent === 'string' && /^pi_[A-Za-z0-9]+$/.test(session.payment_intent)) {
-    // paidConfirmedAt is when we verified with Stripe, not Stripe's payment timestamp.
-    await rows.updateOne({ _id: row._id, stripeSessionId: session.id, paidConfirmedAt: { $exists: false } },
-      { $set: { paidConfirmedAt: new Date() } });
-    return { kind: 'paid' };
+    return confirmSandboxPayment(db, row, session.id, config);
   }
   if (session.status === 'expired' && session.payment_status === 'unpaid') return { kind: 'expired' };
   const url = session.status === 'open' && session.payment_status === 'unpaid' ? checkoutUrl(session) : null;

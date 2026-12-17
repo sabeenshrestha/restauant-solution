@@ -66,6 +66,10 @@ jest.mock('../../../src/server/table-qr.mjs', () => ({
   isTableQrToken: jest.fn(), listTableQr: jest.fn(),
   TableQrError: class extends Error { constructor(status) { super(); this.status = status; } },
 }));
+// Guest page rendering uses checkout configuration, not database dispatch.
+jest.mock('../../../src/server/sandbox-kitchen-dispatch.mjs', () => ({
+  confirmSandboxPayment: jest.fn(), snapshotSandboxDispatch: jest.fn(),
+}));
 jest.mock('../../../src/server/menu.mjs', () => ({
   readGuestMenu: jest.fn(), readAssistedMenu: jest.fn(), readMenuEditor: jest.fn(),
   MenuError: class extends Error { constructor(status) { super(); this.status = status; } },

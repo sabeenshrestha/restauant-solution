@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { MongoClient, ObjectId } from 'mongodb';
+import { applyServiceAction, readServiceQueue } from '../src/server/service-queue.mjs';
+import { updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
+import { kitchenLines } from '../src/server/sandbox-kitchen-dispatch.mjs';
+import { linkStripeSession, prepareGuestCheckout, previewCheckoutConfig, recoverGuestCheckout, startGuestCheckout } from '../src/server/guest-checkout.mjs';
+
+const config = { origin: 'https://preview.example', key: 'sk_test_Synthetic', dispatchVenue: 'shrestha-family-test' };
+const now = new Date('2026-12-17T03:00:00Z');
+const stations = [{ id: 'kitchen', type: 'kitchen' }, { id: 'bar', type: 'bar' }];
+const draft = { revision: 1, totalCents: 3200, lines: [{ id: 'momo', quantity: 2, unitPriceCents: 1600 }] };
+const solo = { id: 'momo', name: 'Momo', categoryId: 'mains', priceCents: 1600, stationId: 'kitchen' };
+
+test('sandbox dispatch only enables the designated venue and never Production', () => {
+  const env = { VERCEL_ENV: 'preview', GUEST_CHECKOUT_TEST_ENABLED: 'true', STAFF_APP_URL: config.origin,
+    STRIPE_CHECKOUT_TEST_KEY: config.key, SANDBOX_KITCHEN_DISPATCH_VENUE: config.dispatchVenue };
+  assert.deepEqual(previewCheckoutConfig(env), config);
+  assert.equal(previewCheckoutConfig({ ...env, VERCEL_ENV: 'production' }), null);
+  assert.equal(previewCheckoutConfig({ ...env, SANDBOX_KITCHEN_DISPATCH_VENUE: 'another-venue' }).dispatchVenue, undefined);
+});
+
+test('prepared station snapshots preserve choices and reconcile fixed-deal allocations', () => {
+  const drink = { id: 'tea', name: 'Tea', stationId: 'bar' };
+  const deal = { id: 'deal', name: 'Momo and tea', dealComponents: [
+    { itemId: 'momo', stationId: 'kitchen', quantity: 1, shareCents: 1300 },
+    { itemId: 'tea', stationId: 'bar', quantity: 2, shareCents: 100 },
+  ] };
+  const priced = [{ quantity: 2, unitCents: 1600, choices: ['Size: Large'], name: 'Momo' }];
+  assert.match(kitchenLines(draft, priced, [solo], stations)[0].modifiers[0], /Large/);
+  assert.equal(kitchenLines(draft, priced, [{ ...solo, stationId: 'missing' }], stations), null);
+  const draftDeal = { totalCents: 4500, lines: [{ id: 'deal', quantity: 3, unitPriceCents: 1500 }] };
+  const pricedDeal = [{ name: deal.name, quantity: 3, unitCents: 1500, choices: [] }];
+  const components = kitchenLines(draftDeal, pricedDeal, [solo, drink, deal], stations)[0].components;
+  assert.deepEqual(components.map(x => [x.name, x.stationId, x.quantity, x.shareCents]), [['Momo','kitchen',1,1300],['Tea','bar',2,100]]);
+  assert.equal(kitchenLines(draftDeal, [{ ...pricedDeal[0], unitCents: 1400 }], [solo, drink, deal], stations), null);
+  assert.equal(kitchenLines(draftDeal, pricedDeal, [solo, drink, deal], stations.slice(0, 1)), null);
+  const wrongDeal = { ...deal, dealComponents: deal.dealComponents.map(x => ({ ...x, shareCents: 10 })) };
+  assert.equal(kitchenLines(draftDeal, pricedDeal, [solo, drink, wrongDeal], stations), null);
+});
+
+test('a verified sandbox payment writes one paid order and ticket set; retirement holds later payments safely',
+  { skip: !process.env.STAFF_TEST_MONGO_URI }, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`rs_dispatch_test_${randomBytes(5).toString('hex')}`);
+  const venueId = new ObjectId(), tableId = new ObjectId();
+  const token = 'A'.repeat(43), key = 'a'.repeat(64), heldKey = 'b'.repeat(64);
+  const pathFor = k => `/t/${token}/pay?attempt=${k}`;
+  const stripeId = 'cs_test_SyntheticDispatch';
+  const provider = (row, key, paid = true) => async () => Response.json({
+    id: stripeId, livemode: false, mode: 'payment', client_reference_id: row.reference, currency: 'aud',
+    amount_total: draft.totalCents, success_url: `${config.origin}${pathFor(key)}&stripe=returned`,
+    status: 'complete', payment_status: paid ? 'paid' : 'unpaid', payment_intent: 'pi_SyntheticA',
+  });
+  try {
+    await db.collection('venues').insertOne({ _id: venueId, active: true, name: 'Test bistro', publicId: config.dispatchVenue,
+      timeZone: 'Australia/Sydney', floors: [{ id: 'floor', name: 'Upstairs' }], stations,
+      serviceHours: [{ day: 3, opensAt: '00:00', closesAt: '23:59' }] });
+    await db.collection('diningTables').insertOne({ _id: tableId, venueId, publicId: 'table', label: 'Table 12', floorId: 'floor',
+      orderingTokenDigest: createHash('sha256').update(token).digest('hex') });
+    await db.collection('menus').insertOne({ _id: venueId, venueId, revision: 1,
+      categories: [{ id: 'mains', name: 'Mains', windows: [] }], items: [{ ...solo, stationId: 'not-configured' }] });
+    assert.equal((await prepareGuestCheckout(db, token, key, draft, now)).kind, 'prepared');
+    assert.equal((await startGuestCheckout(db, token, key, now, config)).failure.kind, 'routing_unavailable');
+    await db.collection('menus').updateOne({ _id: venueId }, { $set: { 'items.0.stationId': 'kitchen' } });
+    const { row } = await startGuestCheckout(db, token, key, now, config);
+    assert.equal(row.dispatchSnapshot.lines[0].components[0].stationId, 'kitchen');
+    assert.equal(await linkStripeSession(db, row, stripeId), true);
+    assert.equal((await recoverGuestCheckout(db, token, key, config, pathFor(key), provider(row, key, false))).kind, 'checking');
+    assert.equal(await db.collection('orders').countDocuments(), 0);
+    await db.collection('venues').updateOne({ _id: venueId }, { $set: { orderingPaused: true } });
+    await db.collection('menus').updateOne({ _id: venueId }, { $set: { 'items.0.stationId': 'bar' } });
+    const paid = () => recoverGuestCheckout(db, token, key, config, pathFor(key), provider(row, key));
+    assert.deepEqual(await Promise.all([paid(), paid()]), [{ kind: 'paid', dispatch: 'sent' }, { kind: 'paid', dispatch: 'sent' }]);
+    const [order] = await db.collection('orders').find().toArray();
+    const [ticket] = await db.collection('tickets').find().toArray();
+    assert.equal(await db.collection('orders').countDocuments(), 1);
+    assert.equal(await db.collection('tickets').countDocuments(), 1);
+    assert.equal(order.sandboxTest, true);
+    assert.equal(order.reference, row.reference);
+    assert.equal(order.totalCents, 3200);
+    assert.equal(order.paymentState, 'paid');
+    assert.ok(order.paidAt instanceof Date);
+    assert.equal(ticket.stationId, 'kitchen');
+    assert.equal(ticket.stages.sent, 2);
+    assert.equal(ticket.orderId.toHexString(), order._id.toHexString());
+    const actors = {};
+    let runnerMembership;
+    for (const role of ['cook', 'manager', 'runner']) {
+      const staffId = new ObjectId();
+      await db.collection('staffIdentities').insertOne({ _id: staffId, identityIssuer: 'qa', identitySubject: role });
+      const m = await db.collection('memberships').insertOne({ staffId, venueId, role, active: true, version: 1 });
+      if (role === 'runner') runnerMembership = m.insertedId;
+      actors[role] = { issuer: 'qa', subject: role };
+    }
+    const read = role => readServiceQueue(db, actors[role], config.dispatchVenue, new Date());
+    const action = (role, kind, expectedVersion, quantity, extra = {}) => applyServiceAction(
+      db, actors[role], config.dispatchVenue, { ticketId: ticket._id.toHexString(), actionId: randomUUID(),
+        expectedVersion, kind, quantity, ...extra }, new Date());
+    const cook = (await read('cook')).rows[0];
+    assert.equal(cook.reference, order.reference);
+    assert.equal(cook.quantities.sent, 2);
+    assert.equal(cook.destination.label, 'Table 12');
+    assert.equal((await action('cook', 'acknowledge', 0, 0)).version, 1);
+    assert.equal((await action('cook', 'start', 1, 2)).version, 2);
+    assert.equal((await action('cook', 'ready', 2, 1)).version, 3);
+    await updateRunnerAssignment(db, actors.manager, config.dispatchVenue, 'table',
+      { runnerId: runnerMembership.toHexString(), runnerVersion: 1 }, 0);
+    const runner = (await read('runner')).rows[0];
+    assert.equal(runner.assignment, 'mine');
+    assert.equal(runner.quantities.ready, 1);
+    assert.equal((await action('runner', 'serve', 3, 1, { tableId: 'table', assignmentVersion: 1 })).version, 4);
+    assert.equal((await read('manager')).rows[0].quantities.served, 1);
+
+    // An already-confirmed reload stays paid without another provider call.
+    assert.deepEqual(await recoverGuestCheckout(db, token, key, config, pathFor(key), async () => assert.fail()), { kind: 'paid', dispatch: 'sent' });
+
+    await db.collection('venues').updateOne({ _id: venueId }, { $set: { orderingPaused: false } });
+    assert.equal((await prepareGuestCheckout(db, token, heldKey, draft, now)).kind, 'prepared');
+    const { row: held } = await startGuestCheckout(db, token, heldKey, now, config);
+    assert.equal(await linkStripeSession(db, held, stripeId), true);
+    await db.collection('diningTables').updateOne({ _id: tableId }, { $set: { active: false } });
+    assert.deepEqual(await recoverGuestCheckout(db, token, heldKey, config, pathFor(heldKey), provider(held, heldKey)), { kind: 'paid', dispatch: 'held' });
+    assert.equal(await db.collection('orders').countDocuments(), 1);
+    assert.equal(await db.collection('tickets').countDocuments(), 1);
+  } finally {
+    await db.dropDatabase();
+    await client.close();
+  }
+});
