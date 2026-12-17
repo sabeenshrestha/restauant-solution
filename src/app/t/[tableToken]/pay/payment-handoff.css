@@ -52,3 +52,7 @@
 .s13-security { padding: 16px; display: flex; gap: 12px; align-items: flex-start; background: #f5f3f0; color: #3f4947; font-size: 14px; line-height: 20px; }
 .s13-security svg { color: #004340; margin-top: 2px; }
 .s13-test, .s13-message { color: #3f4947; font-size: 13px; }
+
+.s14-status { display: grid; justify-items: center; text-align: center; gap: 14px; padding: 22px 16px; }
+.s14-status > p:not(.s13-pill) { color: #3f4947; font-size: 14px; max-width: 36ch; }
+.s14-icon { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #abefe9; color: #004340; }

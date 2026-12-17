@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { guestCheckoutSummary, prepareGuestCheckout, previewCheckoutConfig, startGuestCheckout, stripeTestCheckout, validCheckoutKey } from '../src/server/guest-checkout.mjs';
+import { guestCheckoutSummary, prepareGuestCheckout, previewCheckoutConfig, startGuestCheckout, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../src/server/guest-checkout.mjs';
 
 const config = { origin: 'https://preview.example', key: 'sk_test_Synthetic' };
 const now = new Date('2026-12-16T03:00:00Z');
@@ -24,7 +24,8 @@ test('test checkout requires opt-in, a test credential and Preview or local deve
 test('Stripe receives stable test-only pricing parameters; unverified/unexpected replies cannot redirect guests', async () => {
   const row = { _id: '88', reference: 'ORD-A', startedAt: now, totalCents: 1800,
     lines: [{ name: 'Momo', choices: ['Mild'], quantity: 2, unitCents: 900 }] };
-  const success = { livemode: false, currency: 'aud', status: 'open', url: 'https://checkout.stripe.com/c/pay/cs_test_A', amount_total: 1800 };
+  const success = { id: 'cs_test_SyntheticCheckoutA', mode: 'payment', client_reference_id: row.reference,
+    success_url: 'https://preview.example/pay?attempt=a&stripe=returned', livemode: false, currency: 'aud', status: 'open', url: 'https://checkout.stripe.com/c/pay/cs_test_A', amount_total: 1800 };
   const requests = [];
   const send = async (url, init) => {
     requests.push([url, init.headers['Idempotency-Key'], init.body.toString()]);
@@ -37,8 +38,8 @@ test('Stripe receives stable test-only pricing parameters; unverified/unexpected
     assert.equal(init.body.get('success_url'), 'https://preview.example/pay?attempt=a&stripe=returned');
     return Response.json(success);
   };
-  assert.equal(await stripeTestCheckout(config, row, '/pay?attempt=a', send), success.url);
-  assert.equal(await stripeTestCheckout(config, row, '/pay?attempt=a', send), success.url);
+  assert.deepEqual(await stripeTestCheckout(config, row, '/pay?attempt=a', send), { id: success.id, url: success.url });
+  assert.deepEqual(await stripeTestCheckout(config, row, '/pay?attempt=a', send), { id: success.id, url: success.url });
   assert.deepEqual(requests[0], requests[1]);
   for (const variant of [{ livemode: true }, { amount_total: 1801 }, { currency: 'usd' }, { status: 'complete' },
     { url: undefined }, { url: 'https://checkout.stripe.com.example/c/pay' }]) {
@@ -70,6 +71,7 @@ test('Preview bill reserves one attempt, checking current service, table QR, cat
     assert.equal(one.row._id, two.row._id);
     assert.equal(one.row.startedAt.getTime(), two.row.startedAt.getTime());
     assert.equal((await guestCheckoutSummary(db, token, key, now)).state, 'started');
+    assert.equal((await guestCheckoutSummary(db, token, key, new Date(now.getTime() + 16 * 60_000))).state, 'uncertain');
     assert.equal((await startGuestCheckout(db, token, key, new Date(now.getTime() + 16 * 60_000))).failure.kind, 'expired');
     assert.equal((await prepareGuestCheckout(db, token, other, cart, now)).kind, 'prepared');
     await db.collection('venues').updateOne({ _id: venueId }, { $set: { orderingPaused: true } });
@@ -81,6 +83,47 @@ test('Preview bill reserves one attempt, checking current service, table QR, cat
     assert.equal((await startGuestCheckout(db, token, stale, now)).failure.kind, 'changed');
     await db.collection('diningTables').updateOne({ venueId }, { $unset: { orderingTokenDigest: '' } });
     assert.equal((await startGuestCheckout(db, token, other, now)).failure.kind, 'table_unavailable');
+    const path = `/t/${token}/pay?attempt=${key}`;
+    const expected = { id: 'cs_test_SyntheticCheckoutA', livemode: false, mode: 'payment',
+      amount_total: cart.totalCents, currency: 'aud', client_reference_id: one.row.reference,
+      success_url: `${config.origin}${path}&stripe=returned`, status: 'complete',
+      payment_status: 'paid', payment_intent: 'pi_SyntheticA' };
+    const status = async (fixture, hasMore = false) => recoverGuestCheckout(db, token, key, config, path, async (url, options) => {
+      assert.equal(options.method, undefined); // Never start a payment to check an outcome.
+      const requestUrl = new URL(url);
+      assert.equal(requestUrl.origin, 'https://api.stripe.com');
+      if (requestUrl.pathname.endsWith('/sessions')) {
+        assert.equal(requestUrl.searchParams.get('created[gte]'), String(now.getTime() / 1000 - 5));
+        return Response.json({ data: Array.isArray(fixture) ? fixture : [fixture], has_more: hasMore });
+      }
+      assert.equal(requestUrl.pathname, `/v1/checkout/sessions/${expected.id}`);
+      return Response.json(fixture);
+    });
+    for (const foreign of [{ livemode: true }, { amount_total: 1801 }, { currency: 'usd' },
+      { success_url: `${config.origin}/other` }, { client_reference_id: 'ORD-WRONG' }]) {
+      assert.deepEqual(await status({ ...expected, ...foreign }), { kind: 'checking' });
+    }
+    assert.deepEqual(await status([expected, { ...expected, id: 'cs_test_SyntheticCheckoutB' }]), { kind: 'checking' });
+    let pages = 0;
+    const exhaustive = await recoverGuestCheckout(db, token, key, config, path, async () => {
+      pages++;
+      return Response.json({ data: [{ ...expected, id: `cs_test_SyntheticCheckout${pages}` }], has_more: true });
+    });
+    assert.equal(pages, 2);
+    assert.equal(exhaustive.kind, 'checking');
+    assert.equal((await guestCheckoutSummary(db, token, key, now)).state, 'started');
+    const openUrl = 'https://checkout.stripe.com/g/pay/cs_test_SyntheticCheckoutA';
+    assert.deepEqual(await status({ ...expected, status: 'open', payment_status: 'unpaid', url: openUrl }), { kind: 'open', url: openUrl });
+    assert.equal(await linkStripeSession(db, one.row, 'cs_test_DifferentCheckout'), false);
+    assert.deepEqual(await status({ ...expected, status: 'expired', payment_status: 'unpaid' }), { kind: 'expired' });
+    assert.deepEqual(await status({ ...expected, payment_status: 'unpaid' }), { kind: 'checking' });
+    assert.deepEqual(await status({ ...expected, id: 'cs_test_SyntheticCheckoutB' }), { kind: 'checking' });
+    assert.deepEqual(await Promise.all([status(expected), status(expected)]), [{ kind: 'paid' }, { kind: 'paid' }]);
+    assert.equal((await guestCheckoutSummary(db, token, key, now)).state, 'paid');
+    assert.deepEqual(await recoverGuestCheckout(db, token, key, config, path, async () => assert.fail('Paid is durable')), { kind: 'paid' });
+    assert.equal((await startGuestCheckout(db, token, key, now)).row.stripeSessionId, expected.id);
+    assert.equal(await db.collection('guestCheckoutTests').countDocuments({ paidConfirmedAt: { $exists: true } }), 1);
+    assert.equal(await db.collection('tickets').countDocuments(), 0);
     assert.equal(await db.collection('orders').countDocuments(), 0);
   } finally {
     await db.dropDatabase();

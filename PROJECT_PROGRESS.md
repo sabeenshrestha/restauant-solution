@@ -1,5 +1,7 @@
 # Phase 1 project progress
 
+**S14 Payment return and recovery:** The private test bill now checks its associated Stripe Checkout Session server-side. A matching sandbox payment is recorded once and reopened as Payment Confirmed. Missing or unconfirmed Stripe outcomes remain Checking payment. Existing S13 bills can be looked up via a bounded read-only Stripe search; no new session is created during a status check. On an open checkout the guest can resume the same attempt. Hosted verification remains open. S15 receipts, expired-attempt replacement and payment-to-kitchen dispatch remain separate.
+
 **S13 Guest payment handoff (16 December):** Stitch bill review and opt-in Stripe test checkout implemented for protected Preview. Hosted test requires `GUEST_CHECKOUT_TEST_ENABLED=true` and a Stripe sandbox server key in `STRIPE_CHECKOUT_TEST_KEY`, scoped to Preview only, with the matching `STAFF_APP_URL` and isolated Preview MongoDB. Verify one sandbox session across repeated opens and confirm no payment is recorded or dispatched by this slice. S14 recovery and S15 receipts remain open.
 
 Updated 16 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature. For the full history of bugs fixed by each PR, see the [pull request fix history](DOC/PR_FIX_HISTORY.md). Update that ledger after each merge with the symptom, fix and verification.

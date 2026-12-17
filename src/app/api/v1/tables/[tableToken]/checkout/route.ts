@@ -1,5 +1,5 @@
 import { parseCartReview } from '../../../../../../server/cart-review.mjs';
-import { prepareGuestCheckout, startGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey } from '../../../../../../server/guest-checkout.mjs';
+import { prepareGuestCheckout, startGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 import { isTableQrToken } from '../../../../../../server/table-qr.mjs';
@@ -27,11 +27,25 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
       const result = await prepareGuestCheckout(await staffDatabase(), tableToken, key, cart);
       return result.kind === 'prepared' ? reply({ kind: 'prepared', path }, 200) : reply(result, 409);
     }
+    const db = await staffDatabase();
+    if (input.action === 'status') {
+      const result = await recoverGuestCheckout(db, tableToken, key, config, path);
+      return reply({ kind: result.kind }, result.kind === 'missing' ? 404 : 200);
+    }
     if (input.action !== 'open') return reply({ kind: 'invalid_request' }, 400);
-    const { row, failure } = await startGuestCheckout(await staffDatabase(), tableToken, key);
-    if (failure) return reply({ kind: failure.kind }, 409);
-    const url = await stripeTestCheckout(config, row, path);
-    return url ? reply({ kind: 'checkout', url }, 200) : reply({ kind: 'checking' }, 503);
+    const { row, failure } = await startGuestCheckout(db, tableToken, key);
+    // If an earlier attempt can no longer be replayed, try only a read:
+    // it may be a completed S13 session whose provider ID was never saved.
+    if (failure && failure.kind !== 'expired') return reply({ kind: failure.kind }, 409);
+    if (!row || row.stripeSessionId || row.paidConfirmedAt) {
+      const status = await recoverGuestCheckout(db, tableToken, key, config, path);
+      if (status.kind === 'open' && status.url) return reply({ kind: 'checkout', url: status.url }, 200);
+      if (status.kind === 'paid' || status.kind === 'expired') return reply({ kind: status.kind }, 200);
+      return reply({ kind: failure && status.kind === 'not_started' ? 'expired' : 'checking' }, 200);
+    }
+    const checkout = await stripeTestCheckout(config, row, path);
+    return checkout && await linkStripeSession(db, row, checkout.id)
+      ? reply({ kind: 'checkout', url: checkout.url }, 200) : reply({ kind: 'checking' }, 503);
   } catch {
     return reply({ kind: 'checking' }, 503);
   }
