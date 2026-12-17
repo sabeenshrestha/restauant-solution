@@ -97,7 +97,7 @@ export async function stripeTestCheckout(config, row, returnPath, send = fetch) 
   const cancelUrl = new URL(returnUrl);
   returnUrl.searchParams.set('stripe', 'returned');
   cancelUrl.searchParams.set('stripe', 'cancelled');
-  const form = new URLSearchParams({ mode: 'payment', 'payment_method_types[0]': 'card',
+  const form = new URLSearchParams({ mode: 'payment', 'allowed_payment_method_types[0]': 'card',
     success_url: returnUrl.href, cancel_url: cancelUrl.href,
     client_reference_id: row.reference, expires_at: String(Math.floor(row.startedAt.getTime() / 1000) + 3600) });
   row.lines.forEach((line, index) => {
@@ -110,7 +110,7 @@ export async function stripeTestCheckout(config, row, returnPath, send = fetch) 
   });
   const response = await send('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10_000), redirect: 'error',
-    headers: { Authorization: `Bearer ${config.key}`, 'Idempotency-Key': `s13-test-${row._id}` }, body: form,
+    headers: { Authorization: `Bearer ${config.key}`, 'Idempotency-Key': `s13-test-${row._id}`, 'Stripe-Version': '2026-11-18.endive' }, body: form,
   });
   if (!response.ok) return null;
   const session = await response.json();
