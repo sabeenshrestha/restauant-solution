@@ -33,6 +33,27 @@ test('stale checkout returns to cart; an uncertain Stripe return cannot start a 
   expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ action: 'open', key: props.attempt });
   view.unmount();
   render(<PaymentHandoff {...props} returned />);
-  expect(screen.getByText('Checking payment')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Checking payment' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Continue to secure checkout' })).not.toBeInTheDocument();
+});
+
+test('only a verified response displays Paid and does not offer another checkout', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ status: 200, ok: true, json: async () => ({ kind: 'paid' }) });
+  render(<PaymentHandoff {...props} returned />);
+  expect(await screen.findByText('Payment Confirmed')).toBeVisible();
+  expect(screen.getByText(/No kitchen order or receipt/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ action: 'status', key: props.attempt });
+});
+
+test('failed status requests can be retried without opening a checkout', async () => {
+  global.fetch = jest.fn()
+    .mockRejectedValueOnce(new Error('Network offline'))
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ kind: 'open' }) });
+  render(<PaymentHandoff {...props} />);
+  cleanup();
+  render(<PaymentHandoff {...props} summary={{ ...summary, state: 'started' }} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check status again' }));
+  expect(await screen.findByRole('button', { name: 'Resume secure checkout' })).toBeVisible();
+  expect(global.fetch.mock.calls.map(([, options]) => JSON.parse(options.body).action)).toEqual(['status', 'status']);
 });

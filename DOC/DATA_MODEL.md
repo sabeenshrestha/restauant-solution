@@ -95,7 +95,7 @@ Use a partial unique index on an optional provider ID only when it contains an a
 
 ### S13 protected Preview bills
 
-The isolated `guestCheckoutTests` collection uses the built-in unique `_id` (hash of table token and private bill key), a cart fingerprint, a confirmed AUD line snapshot, an opaque bill reference, `createdAt` and optional `startedAt`. The first open serialises against venue/settings/menu and table-QR writes. Retry uses the same provider parameters and idempotency key during a bounded 15-minute retry window, never a different key for that bill. Test bills are not production orders and store no card data. Use only an isolated Preview database and remove test rows according to the test database cleanup process.
+The isolated `guestCheckoutTests` collection uses the built-in unique `_id` (hash of table token and private bill key), a cart fingerprint, a confirmed AUD line snapshot, an opaque bill reference, `createdAt` and optional `startedAt`. The first open serialises against venue/settings/menu and table-QR writes. Retry uses the same provider parameters and idempotency key during a bounded 15-minute retry window, never a different key for that bill. S14 additionally stores the verified sandbox session ID and a write-once time when Stripe confirmed the payment to this application (not the provider payment timestamp). It never stores a card, Stripe response body or customer details. Test bills are not production orders. Use only an isolated Preview database and remove test rows according to the test database cleanup process.
 
 ### Menu, checkout and dispatch
 

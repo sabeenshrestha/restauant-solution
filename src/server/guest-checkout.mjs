@@ -8,6 +8,9 @@ export const validCheckoutKey = key => typeof key === 'string' && /^[a-f0-9]{64}
 const active = { $ne: false };
 const minute = 60_000;
 const collection = 'guestCheckoutTests';
+const stripeVersion = '2026-11-18.endive';
+const stripeSessions = 'https://api.stripe.com/v1/checkout/sessions';
+const sandboxSessionId = /^cs_test_[A-Za-z0-9]{10,160}$/;
 
 export function previewCheckoutConfig(env = process.env) {
   if (env.GUEST_CHECKOUT_TEST_ENABLED !== 'true' ||
@@ -65,7 +68,7 @@ export async function guestCheckoutSummary(db, token, key, now = new Date()) {
   if (!row) return null;
   const { reference, table, lines, totalCents, createdAt, startedAt } = row;
   return { reference, table, lines, totalCents,
-    state: startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : now.getTime() - createdAt.getTime() >= startWindow ? 'expired' : 'ready' };
+    state: row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : now.getTime() - createdAt.getTime() >= startWindow ? 'expired' : 'ready' };
 }
 
 export async function startGuestCheckout(db, token, key, now = new Date()) {
@@ -74,6 +77,7 @@ export async function startGuestCheckout(db, token, key, now = new Date()) {
     const rows = db.collection(collection);
     const row = await rows.findOne({ _id }, { session });
     if (!row) return { failure: notFound };
+    if (row.paidConfirmedAt || row.stripeSessionId) return { row };
     if (row.startedAt) return mayReplay(row, now) ? { row } : { failure: close };
     if (now.getTime() - row.createdAt.getTime() >= startWindow) return { failure: close };
     const { snapshot, lines, failure } = await readCartEligibility(db, token, row.cart, now, session);
@@ -92,13 +96,32 @@ export async function startGuestCheckout(db, token, key, now = new Date()) {
   });
 }
 
+function callbackUrl(config, returnPath, state) {
+  const url = new URL(returnPath, config.origin);
+  url.searchParams.set('stripe', state);
+  return url.href;
+}
+
+function checkoutUrl(session) {
+  if (typeof session.url !== 'string') return null;
+  try {
+    const url = new URL(session.url);
+    return url.origin === 'https://checkout.stripe.com' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
+function matchesBill(session, config, row, returnPath) {
+  return session?.livemode === false && session.mode === 'payment' && sandboxSessionId.test(session.id) &&
+    session.amount_total === row.totalCents && session.currency === 'aud' && session.client_reference_id === row.reference &&
+    session.success_url === callbackUrl(config, returnPath, 'returned');
+}
+
+const stripeOptions = config => ({ cache: 'no-store', signal: AbortSignal.timeout(10_000), redirect: 'error',
+  headers: { Authorization: `Bearer ${config.key}`, 'Stripe-Version': stripeVersion } });
+
 export async function stripeTestCheckout(config, row, returnPath, send = fetch) {
-  const returnUrl = new URL(returnPath, config.origin);
-  const cancelUrl = new URL(returnUrl);
-  returnUrl.searchParams.set('stripe', 'returned');
-  cancelUrl.searchParams.set('stripe', 'cancelled');
   const form = new URLSearchParams({ mode: 'payment', 'allowed_payment_method_types[0]': 'card',
-    success_url: returnUrl.href, cancel_url: cancelUrl.href,
+    success_url: callbackUrl(config, returnPath, 'returned'), cancel_url: callbackUrl(config, returnPath, 'cancelled'),
     client_reference_id: row.reference, expires_at: String(Math.floor(row.startedAt.getTime() / 1000) + 3600) });
   row.lines.forEach((line, index) => {
     const prefix = `line_items[${index}]`;
@@ -108,14 +131,75 @@ export async function stripeTestCheckout(config, row, returnPath, send = fetch) 
     form.set(`${prefix}[price_data][product_data][name]`, line.name);
     if (line.choices.length) form.set(`${prefix}[price_data][product_data][description]`, line.choices.join(' · '));
   });
-  const response = await send('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10_000), redirect: 'error',
-    headers: { Authorization: `Bearer ${config.key}`, 'Idempotency-Key': `s13-test-${row._id}`, 'Stripe-Version': '2026-11-18.endive' }, body: form,
+  const options = stripeOptions(config);
+  const response = await send(stripeSessions, {
+    ...options, method: 'POST', headers: { ...options.headers, 'Idempotency-Key': `s13-test-${row._id}` }, body: form,
   });
   if (!response.ok) return null;
   const session = await response.json();
-  if (session.livemode !== false || session.amount_total !== row.totalCents || session.currency !== 'aud' ||
-    session.status !== 'open' || typeof session.url !== 'string') return null;
-  const url = new URL(session.url);
-  return url.origin === 'https://checkout.stripe.com' && !url.username && !url.password ? url.href : null;
+  if (!matchesBill(session, config, row, returnPath) || session.status !== 'open') return null;
+  const url = checkoutUrl(session);
+  return url ? { id: session.id, url } : null;
+}
+
+// Existing S13 attempts did not store a session ID. Search a bounded window
+// using read-only requests, and require an exact private callback URL match.
+async function findLegacySession(config, row, returnPath, send) {
+  const start = Math.floor(row.startedAt.getTime() / 1000);
+  const query = new URLSearchParams({ limit: '100', 'created[gte]': String(start - 5),
+    'created[lte]': String(start + 15 * 60 + 5) });
+  let matched;
+  for (let page = 0; page < 2; page++) {
+    const response = await send(`${stripeSessions}?${query}`, stripeOptions(config));
+    if (!response.ok) return null;
+    const { data, has_more: hasMore } = await response.json();
+    if (!Array.isArray(data) || typeof hasMore !== 'boolean') return null;
+    for (const session of data) {
+      if (!matchesBill(session, config, row, returnPath)) continue;
+      if (matched && matched.id !== session.id) return null;
+      matched = session;
+    }
+    if (!hasMore) return matched;
+    const cursor = data.at(-1)?.id;
+    if (!sandboxSessionId.test(cursor) || query.get('starting_after') === cursor) return null;
+    query.set('starting_after', cursor);
+  }
+  return null;
+}
+
+export async function linkStripeSession(db, row, id) {
+  if (!sandboxSessionId.test(id)) return false;
+  const linked = await db.collection(collection).updateOne({ _id: row._id, startedAt: row.startedAt,
+    $or: [{ stripeSessionId: { $exists: false } }, { stripeSessionId: id }] }, { $set: { stripeSessionId: id } });
+  return linked.matchedCount === 1;
+}
+
+export async function recoverGuestCheckout(db, token, key, config, returnPath, send = fetch) {
+  const rows = db.collection(collection);
+  const row = await rows.findOne({ _id: checkoutId(token, key) });
+  if (!row) return { kind: 'missing' };
+  if (row.paidConfirmedAt) return { kind: 'paid' };
+  if (!row.startedAt) return { kind: 'not_started' };
+  let session;
+  if (row.stripeSessionId) {
+    if (!sandboxSessionId.test(row.stripeSessionId)) return { kind: 'checking' };
+    const response = await send(`${stripeSessions}/${row.stripeSessionId}`, stripeOptions(config));
+    if (!response.ok) return { kind: 'checking' };
+    session = await response.json();
+    if (session?.id !== row.stripeSessionId) return { kind: 'checking' };
+  } else {
+    session = await findLegacySession(config, row, returnPath, send);
+  }
+  if (!matchesBill(session, config, row, returnPath)) return { kind: 'checking' };
+  if (!row.stripeSessionId && !await linkStripeSession(db, row, session.id)) return { kind: 'checking' };
+  if (session.status === 'complete' && session.payment_status === 'paid' &&
+      typeof session.payment_intent === 'string' && /^pi_[A-Za-z0-9]+$/.test(session.payment_intent)) {
+    // paidConfirmedAt is when we verified with Stripe, not Stripe's payment timestamp.
+    await rows.updateOne({ _id: row._id, stripeSessionId: session.id, paidConfirmedAt: { $exists: false } },
+      { $set: { paidConfirmedAt: new Date() } });
+    return { kind: 'paid' };
+  }
+  if (session.status === 'expired' && session.payment_status === 'unpaid') return { kind: 'expired' };
+  const url = session.status === 'open' && session.payment_status === 'unpaid' ? checkoutUrl(session) : null;
+  return url ? { kind: 'open', url } : { kind: 'checking' };
 }
