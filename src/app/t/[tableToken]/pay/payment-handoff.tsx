@@ -62,7 +62,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   return <div className="s13-page">
     <header className="s13-bar"><div>
       <span className="s13-restaurant"><Icon name="restaurant" /></span>
-      <span className="s13-venue" title={`${summary.table.venueName} • ${location}`}>{summary.table.venueName} • {location}</span>
+      <span className="s13-venue" title={summary.table.venueName}>{summary.table.venueName}</span>
       <a className="s13-receipt" href="#bill-summary" aria-label="View order summary"><Icon name="receipt" /></a>
     </div></header>
     <main className="s13-main">

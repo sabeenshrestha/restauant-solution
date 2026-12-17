@@ -29,6 +29,9 @@ test('Stripe receives stable test-only pricing parameters; unverified/unexpected
   const send = async (url, init) => {
     requests.push([url, init.headers['Idempotency-Key'], init.body.toString()]);
     assert.equal(init.body.get('line_items[0][price_data][unit_amount]'), '900');
+    assert.equal(init.headers['Stripe-Version'], '2026-11-18.endive');
+    assert.equal(init.body.get('allowed_payment_method_types[0]'), 'card');
+    assert.equal(init.body.has('payment_method_types[0]'), false);
     assert.equal(init.body.get('line_items[0][quantity]'), '2');
     assert.equal(init.body.get('line_items[0][price_data][product_data][description]'), 'Mild');
     assert.equal(init.body.get('success_url'), 'https://preview.example/pay?attempt=a&stripe=returned');

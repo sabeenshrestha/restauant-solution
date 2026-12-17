@@ -1,5 +1,10 @@
 # Pull request fix history
 
+### S13 Stripe sandbox checkout compatibility (17 December 2026)
+
+Protected Preview created a A$15.00 test bill but Stripe Workbench showed HTTP 400 because Checkout Sessions no longer accepts `payment_method_types` in the Endive API. Specify a card-only `allowed_payment_method_types` list and pin the tested Endive API version. Regression coverage checks the exact outgoing request and preserves one idempotency key per bill. No Stripe dashboard configuration or Production settings changed. Hosted verification requires the fixed develop Preview with the existing sandbox credentials. The checkout header shows only the venue name; the labelled order reference card retains the floor and table.
+
+
 Backfilled 11 December 2026. This ledger covers PRs #1–#43, #46 and #74–#76 merged into `develop`. The merge SHA and **post-merge** GitHub Actions run are included for each row. CI does not substitute for live QA.
 
 | PR | Merge SHA | Verified changes, fixes and evidence | Post-merge CI |
