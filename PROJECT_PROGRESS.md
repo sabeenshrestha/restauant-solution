@@ -25,12 +25,12 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 | FB-04 · Close and anonymise feedback | In progress | Closure writes a durable erasure marker outside the application database before removing the original sensitive subdocument; failed closures can resume. | Provision and verify the independent backup boundary, run a restore drill, and obtain privacy sign-off. Live intake stays off. |
 | RUN-03 · Simultaneous cancellation and delivery | In progress | S30 and Runner delivery share ticket-version guards; one action wins and stale controls refresh. | Verify on protected Preview and in the paid-order pilot. |
 | KIT-04 · S24 record offline staff work | Done | [Protected Preview technical QA](#kit-04--s24-offline-work-verification): Cook replay and a Runner action surviving tab close and reopening online, applied once. | Physical-device pilot QA remains separate. No pilot release. |
-| KIT-05 · S24 replay and exceptions | In progress | Replays on reconnect, deduplicates actions, and records conflicts and blocked dependencies. | S25 manager reconciliation and hosted device QA remain. |
+| KIT-05 · S24 replay and exceptions | In progress | [S25 Manager review](#kit-05--s25-conflict-review-verification) passed on Preview for a Cook action that conflicted with an order transfer. Replay deduplicates actions and records conflicts and blocked dependencies. | Run the offline Runner delivery vs Manager cancellation check on Preview. Pilot QA remains separate. |
 | PAY-05 · S31 refund decisions and history | In progress | Manager decision ledger, close without refund, and local simulation of refund states and duplicate prevention. | Real provider integration, guest receipts, manual payout and hosted workflow QA remain open. |
 | PAY-04 · S30 cancel unserved quantities | In progress | Manager cancellation, conflict review, queue updates, audit history and awaiting-refund-decision record. | Hosted QA and live paid-order pilot remain; S31 handles financial resolution. |
 | PAY-03 · S28 staff order lookup | In progress | Read-only venue order and saved payment lookup by exact reference or table and approximate time. | Guest receipt, live payment verification and financial adjustments remain separate. |
 | VEN-04 · Transfer one order | In progress | S29 moves one active paid order, retains its original table, refreshes role queues and logs before/after destinations. | Verify on protected Preview and in genuine paid-order pilot QA. |
-| VEN-05 · Audit sensitive actions | In progress | Scoped read-only settings, staff, QR, menu, ordering and assignment history. S32 adds a chronological list, a selected-event detail pane and the current page number. | Order transfers recorded by S29; cancellation and refund history remain separate. |
+| VEN-05 · Audit sensitive actions | In progress | Scoped settings, staff, QR, menu, ordering and assignment history. [S32 Preview QA](#venue-audit-verification) passed search, one-day venue-local filtering and filtered CSV export. | S32 evidence is narrower than VEN-05 acceptance. Verify remaining sensitive events, including cancellation reasons and refund authorisation. |
 | VEN-06 · Pause and resume orders | In progress | Venue-scoped Manager and Super Admin control and local service-hours evaluation are implemented; no writes to existing paid work. | Connect both checkout paths and confirm paid receipt and service during a pause. |
 | RUN-01 · Assign or hand over a table | In progress | S22 shows outstanding work before confirmation. S21 checks the effective assignment, its revision and the current order destination before accepting delivery. | Pilot QA after paid dispatch is wired. |
 | QUE-04 · Stalled ticket detail | In progress | S27 opens individual flagged tickets and follows kitchen acknowledgement. Venue Settings → Stations offers a two- or five-minute warning (default two). | Cook station check-ins show their last update in the Manager queue and detail. Manual contact and live paid-order pilot QA remain separate. |
@@ -48,6 +48,12 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 Revision references: [S24 implementation, PR #88](https://github.com/sabeenshrestha/restauant-solution/pull/88) and [sandbox fixture build `638a80f`, PR #98](https://github.com/sabeenshrestha/restauant-solution/pull/98). At the Runner check, the protected Preview alias pointed to `159d031`, the manual-guide-only follow-up to `638a80f`.
 
 This does not sign off physical-device or pilot testing. Starting the board from scratch while offline is not supported; reopen online to replay saved work. The offline Runner delivery versus Manager cancellation scenario remains open under KIT-05. No Production changes or new payments were made.
+
+## KIT-05 / S25 conflict review verification
+
+**Protected Preview QA, 17 December 2026.** On the sandbox fixture `ORD-4EDCB03A` (app revision `638a80f`, [PR #98](https://github.com/sabeenshrestha/restauant-solution/pull/98)), the Cook queued a Ready action offline. The Manager transferred the order from Lhotse to Ama Dablam before the Cook reconnected. The stale action produced one conflict and did not change the ready quantity. In [S25](https://github.com/sabeenshrestha/restauant-solution/pull/92), the Manager retained the server quantities with a reason. Audit History showed one resolution for that order, after which the order was returned to Lhotse.
+
+This verifies the hosted transfer-conflict scenario only. The [O06 offline Runner delivery vs online Manager cancellation check](DOC/PHASE_ONE_MANUAL_TESTING.md#7-offline-work-and-manager-reconciliation) still needs to run on Preview. KIT-05 remains In progress; no pilot sign-off.
 
 ## Runner assignment verification
 
@@ -74,6 +80,9 @@ Review found that stored pause/resume events were missing from Manager Audit his
 Before sign-off: connect the availability check to the guest and staff-assisted checkout entry points, test a pause with existing carts and a paid order, and confirm only new checkout is blocked and service can continue. Keep this feature In progress until that full flow is verified.
 
 ## Venue audit verification
+
+**S32 protected Preview QA, 17 December 2026.** Management → Audit history found a known QR event by search, narrowed the results with the same venue-local date in From and To, and downloaded the resulting filtered CSV. This confirms those hosted actions for [S32 / PR #90](https://github.com/sabeenshrestha/restauant-solution/pull/90), not every boundary case in D09–D10 or the wider VEN-05 criteria. Cancellation reasons and refund authorisation still need end-to-end acceptance; no pilot sign-off.
+
 
 **Management → Audit history** lists the current venue’s settings, staff access and feedback QR events. Managers and Super Admins can filter by type and page through events. The view uses the recorded event role and a venue-scoped staff reference; it hides addresses, raw audit fields and QR codes. Apply the audit index migration to a test database before deployment.
 
