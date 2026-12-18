@@ -20,7 +20,7 @@
 .s15-pill svg { width: 16px; height: 16px; }
 .s15-paid > p { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .s15-paid h1 { font: 700 28px/1.2 "Plus Jakarta Sans Variable", sans-serif; }
-.s15-meta { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid #b3c2bf; margin-top: 16px !important; padding-top: 10px; gap: 8px; }
+.s15 .s15-meta { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid #b3c2bf; margin-top: 16px; padding-top: 10px; gap: 8px; }
 .s15-meta div:last-child { text-align: right; }
 .s15-meta dt { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
 .s15-meta dd { font-weight: 600; overflow-wrap: anywhere; }
