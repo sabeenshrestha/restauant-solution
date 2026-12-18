@@ -249,6 +249,54 @@ export async function publishMenu(db, identity, venuePublicId, input, expectedRe
   }
 }
 
+/** @param {{soldOut: boolean, optionId?: string}} input */
+export async function changeMenuAvailability(db, identity, venuePublicId, itemId, input, expectedRevision) {
+  const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+  if (!validId(itemId) || !input || typeof input.soldOut !== 'boolean' ||
+      (Object.hasOwn(input, 'optionId') && !validId(input.optionId)) ||
+      !Number.isSafeInteger(expectedRevision) || expectedRevision < 1 || expectedRevision >= Number.MAX_SAFE_INTEGER)
+    fail('Send a valid dish, availability and published menu revision.');
+  return runSnapshot(db, async session => {
+    const { venue, grant } = await venueGrant(db, identity, venuePublicId, publishers, session);
+    const existing = await readPublished(db, venue, session);
+    if (existing?.revision !== expectedRevision)
+      throw new MenuError(409, 'The live menu changed. Reload it before choosing availability again.');
+    const index = existing.items.findIndex(row => row.id === itemId);
+    if (index < 0) throw new MenuError(404, 'This dish is not in the published menu.');
+    const item = existing.items[index];
+    const option = input.optionId && item.choices?.flatMap(group => group.options).find(row => row.id === input.optionId);
+    if (input.optionId && !option) throw new MenuError(404, 'This option is not in the published dish.');
+    const before = (option || item).soldOut === true;
+    const current = { revision: expectedRevision, itemId, soldOut: input.soldOut };
+    if (before === input.soldOut) return current;
+    const membership = await db.collection('memberships').updateOne({
+      venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true,
+    }, { $inc: { administrationSequence: 1 } }, { session });
+    if (!membership.matchedCount) throw new MenuError(403, 'You no longer have permission to change availability.');
+    const revision = expectedRevision + 1, now = new Date();
+    const active = await db.collection('venues').updateOne({ _id: venue._id, active: { $ne: false } },
+      { $set: { menuPublicationRevision: revision } }, { session });
+    if (!active.matchedCount) throw new MenuError(403, 'This venue is no longer active.');
+    let field = `items.${index}.soldOut`;
+    if (option) {
+      const groupIndex = item.choices.findIndex(group => group.options.includes(option));
+      const optionIndex = item.choices[groupIndex].options.indexOf(option);
+      field = `items.${index}.choices.${groupIndex}.options.${optionIndex}.soldOut`;
+    }
+    const flag = input.soldOut ? { [field]: true } : {};
+    const updated = await db.collection('menus').updateOne({ ...key(venue), revision: expectedRevision },
+      { $set: { revision, updatedAt: now, ...flag }, ...(!input.soldOut && { $unset: { [field]: '' } }) }, { session });
+    if (!updated.matchedCount) throw conflict();
+    await db.collection('auditEvents').insertOne({
+      venueId: venue._id, actorId: grant.staffId, roleAtAction: grant.role,
+      resourceType: 'menu', resourceId: venue._id, action: 'menu-availability-changed', at: now,
+      safeChange: { previousRevision: expectedRevision, revision, availabilityItem: item.name,
+        ...(option && { availabilityOption: option.name }), beforeSoldOut: before, afterSoldOut: input.soldOut },
+    }, { session });
+    return { ...current, revision };
+  });
+}
+
 export async function readGuestService(db, token, now = new Date()) {
   if (!isTableQrToken(token)) return null;
   return runSnapshot(db, async session => {

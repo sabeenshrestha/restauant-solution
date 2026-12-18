@@ -298,6 +298,8 @@ export function MenuEditor({ venue, initial, venueName = 'Venue', roleLabel = 'S
   return <StaffWorkspaceFrame navigation={<VenueNavigation venue={venue} venueName={venueName} roleLabel={roleLabel} feedbackQr={feedbackQr}
       current="menu" beforeNavigate={beforeNavigate} />}>
     {heading}
+    <p><Link href={`/staff/venues/${encodeURIComponent(venue)}/management/menu/availability`}
+      prefetch={false} onNavigate={beforeNavigate}>Manage live availability</Link></p>
     <form id="menu-header-form" className="menu-editor venue-settings s08-editor" onSubmit={submit}>
       <header className="s08-toolbar">
         <div>

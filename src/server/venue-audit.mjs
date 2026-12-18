@@ -24,6 +24,7 @@ const actions = new Map([
   ['invitation-closed-on-reactivation', { category: 'staff', resource: 'membership', title: 'Invitation closed on reactivation' }],
   ['duplicate-invitation-closed', { category: 'staff', resource: 'membership', title: 'Duplicate invitation closed' }],
   ['invitation-accepted', { category: 'staff', resource: 'membership', title: 'Invitation accepted' }],
+  ['menu-availability-changed', { category: 'menu', resource: 'menu', title: 'Menu availability changed' }],
   ['menu-published', { category: 'menu', resource: 'menu', title: 'Menu published' }],
   ['refund-decision-updated', { category: 'refunds', resource: 'order', title: 'Refund decision updated' }],
   ['unserved-quantity-cancelled', { category: 'cancellations', resource: 'order', title: 'Unserved quantity cancelled' }],
@@ -52,6 +53,8 @@ const eventProjection = { action: 1, at: 1, actorId: 1, roleAtAction: 1, resourc
   ...Object.fromEntries(['fromTable', 'toTable'].flatMap(side =>
     ['id', 'tableLabel', 'tableFloorName', 'tableFloorNumber'].map(field => [`safeChange.${side}.${field}`, 1]))),
   'safeChange.feedbackRecipientChanged': 1, 'safeChange.previousVersion': 1, 'safeChange.version': 1, 'safeChange.role': 1,
+  'safeChange.availabilityItem': 1, 'safeChange.availabilityOption': 1,
+  'safeChange.beforeSoldOut': 1, 'safeChange.afterSoldOut': 1,
   'safeChange.previousRevision': 1, 'safeChange.revision': 1, 'safeChange.priceChanges.itemName': 1,
   'safeChange.priceChanges.beforeCents': 1, 'safeChange.priceChanges.afterCents': 1,
   ...Object.fromEntries(['before', 'after'].flatMap(side =>
@@ -262,6 +265,14 @@ export function auditChanges(action, safe, tableReference = '', venueId = undefi
     const update = assignmentChanges.get(safe?.assignmentChange);
     if (update) details.push({ label: 'Assignment', after: update });
     change(details, 'Assignment version', integer(safe?.previousVersion), integer(safe?.version));
+  } else if (action === 'menu-availability-changed') {
+    const item = visibleTableLabel(safe?.availabilityItem);
+    const option = visibleTableLabel(safe?.availabilityOption);
+    if (item) details.push({ label: 'Dish', after: item });
+    if (option) details.push({ label: 'Option', after: option });
+    change(details, 'Availability', bool(safe?.beforeSoldOut, 'Sold out', 'Available'),
+      bool(safe?.afterSoldOut, 'Sold out', 'Available'));
+    change(details, 'Menu revision', integer(safe?.previousRevision), integer(safe?.revision));
   } else if (action === 'menu-published') {
     menuChanges(details, safe);
   } else if (action === 'feedback-qr-issued' || action === 'table-ordering-qr-issued') {
