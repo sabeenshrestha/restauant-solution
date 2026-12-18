@@ -69,12 +69,14 @@ For each feature push, include the affected ID and update its row and the matchi
 
 ## 5. Kitchen preparation
 
+Technical build status: **1 of 5 Done**. Pilot release is tracked separately.
+
 | ID | Feature | Acceptance check | Build status | Pilot release |
 |---|---|---|---|---|
 | KIT-01 | Route paid items | Each preparable item has a station before sale. A paid burger-and-drink deal produces the correct grill and bar work, with quantities, modifiers, notes, table, reference and waiting time. | Planned | — |
 | KIT-02 | Progress by dish quantity | The cook acknowledges receipt, starts preparation and marks quantities ready independently. One of three identical mains can become ready while two continue cooking. Station acknowledgement is visible before preparation starts. | In progress | S19 online board; paid-dispatch acceptance remains. |
 | KIT-03 | Expedite a whole order | The expediter can locate one order and see progress across all its stations. The bar can release a drink while the kitchen prepares the main. | In progress | S20 read-only management view; existing Cook and Runner boards retain their actions. |
-| KIT-04 | Record offline work | A disconnected cook or runner sees Offline, the last sync time and cached open tickets. A progress action on an existing ticket shows Waiting to sync and survives closing and reopening the app. Payments and refunds require connectivity. | In progress | S24 caches existing signed-in boards and retains pending work in IndexedDB; cold offline launch is not included. |
+| KIT-04 | Record offline work | A disconnected cook or runner sees Offline, the last sync time and cached open tickets. A progress action on an existing ticket shows Waiting to sync and survives closing and reopening the app. Payments and refunds require connectivity. | Done | — ([S24 technical QA](../PROJECT_PROGRESS.md#kit-04--s24-offline-work-verification); no pilot release.) |
 | KIT-05 | Reconnect and reconcile | Reconnection restores outstanding tickets and submits pending actions automatically. Repeated sync counts an action once. If an offline delivery conflicts with a cancellation, preserve both reported actions for manager reconciliation and prevent double-counting. Staff can coordinate manually during a prolonged outage. | In progress | S24 automatically replays and records exceptions. S25 Manager review retains current state or records a confirmed delivery from ready units. Hosted device QA remains; no balance edits or signed-out device import. |
 
 ## 6. Runner delivery and table help
