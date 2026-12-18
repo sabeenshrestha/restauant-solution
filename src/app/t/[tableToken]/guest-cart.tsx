@@ -242,7 +242,10 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
       const payload = await response.json();
       if (response.ok && payload.kind === 'prepared' &&
         payload.path === `${window.location.pathname}/pay?attempt=${key}`) {
-        window.location.assign(payload.path);
+        const destination = new URL(payload.path, window.location.origin);
+        const round = new URLSearchParams(window.location.search).get('round');
+        if (round && /^[a-f0-9]{32}$/.test(round)) destination.searchParams.set('round', round);
+        window.location.assign(destination.pathname + destination.search);
       } else if (response.status === 409 && ['changed', 'blocked'].includes(payload.kind)) {
         if (payload.kind === 'blocked') setServiceBlock(payload.reason);
         setReview({ key: reviewKey, response: payload });
@@ -315,8 +318,8 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
     {statusNotice && <p className="cart-notice" role="status">{statusNotice}</p>}
     {!canSave && <p className="cart-notice" role="status">This browser can’t save your cart. Keep this page open to retain it.</p>}
     {!isOrder && !isStatus && !customising && service !== 'table_unavailable' && (helpUrl
-      ? <TableHelp url={helpUrl} destination={`${table.floorName} · ${table.tableLabel}`} online={online} />
-      : <details className="s09-table-help">
+      ? <TableHelp url={helpUrl} destination={`${table.floorName} · ${table.tableLabel}`} online={online} expanded={hash === '#table-help'} />
+      : <details className="s09-table-help" id="table-help" open={hash === '#table-help' || undefined}>
       <summary>Need table help?</summary>
       <p>Ask a staff member in person and mention {table.floorName} · {table.tableLabel}. This page does not send a notification.</p>
     </details>)}
