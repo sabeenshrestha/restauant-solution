@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { checkoutLines, reviewGuestCart } from './cart-review.mjs';
 import { readGuestMenuInSnapshot } from './menu.mjs';
-import { runSnapshot } from './table-qr.mjs';
+import { isTableQrToken, runSnapshot } from './table-qr.mjs';
 import { confirmSandboxPayment, snapshotSandboxDispatch } from './sandbox-kitchen-dispatch.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -184,6 +184,38 @@ export async function linkStripeSession(db, row, id) {
   return linked.matchedCount === 1;
 }
 
+const isPaidSession = session => session.status === 'complete' && session.payment_status === 'paid' &&
+  typeof session.payment_intent === 'string' && /^pi_[A-Za-z0-9]+$/.test(session.payment_intent);
+
+/**
+ * The signed event selects a session, not an order. Resolve the bill from the
+ * canonical Stripe session and require the session link saved before redirect.
+ */
+export async function reconcileSandboxCheckoutCompletion(db, config, sessionId, send = fetch) {
+  if (!config.dispatchVenue || typeof sessionId !== 'string' || !sandboxSessionId.test(sessionId)) return 'ignored';
+  const response = await send(`${stripeSessions}/${sessionId}`, stripeOptions(config));
+  if (!response.ok) return 'retry';
+  const session = await response.json();
+  if (session?.id !== sessionId || session.livemode !== false || session.mode !== 'payment') return 'ignored';
+  if (!isPaidSession(session)) return 'retry';
+
+  let callback;
+  if (typeof session.success_url !== 'string') return 'ignored';
+  try { callback = new URL(session.success_url); } catch { return 'ignored'; }
+  const token = /^\/t\/([^/]+)\/pay$/.exec(callback.pathname)?.[1];
+  const key = callback.searchParams.get('attempt');
+  if (callback.origin !== config.origin || !isTableQrToken(token) || !validCheckoutKey(key)) return 'ignored';
+  const row = await db.collection(collection).findOne({ _id: checkoutId(token, key), stripeSessionId: sessionId });
+  if (!row?.startedAt || row.table?.venueId !== config.dispatchVenue ||
+      row.dispatchSnapshot?.venuePublicId !== config.dispatchVenue ||
+      !matchesBill(session, config, row, `/t/${token}/pay?attempt=${key}`)) return 'ignored';
+
+  // Same atomic confirmation and release as the browser-return path. Parallel
+  // deliveries, Stripe retries and a simultaneous guest return create one order.
+  const result = await confirmSandboxPayment(db, row, sessionId, config);
+  return result.kind === 'paid' ? 'acknowledged' : 'retry';
+}
+
 export async function recoverGuestCheckout(db, token, key, config, returnPath, send = fetch) {
   const rows = db.collection(collection);
   const row = await rows.findOne({ _id: checkoutId(token, key) });
@@ -202,8 +234,7 @@ export async function recoverGuestCheckout(db, token, key, config, returnPath, s
   }
   if (!matchesBill(session, config, row, returnPath)) return { kind: 'checking' };
   if (!row.stripeSessionId && !await linkStripeSession(db, row, session.id)) return { kind: 'checking' };
-  if (session.status === 'complete' && session.payment_status === 'paid' &&
-      typeof session.payment_intent === 'string' && /^pi_[A-Za-z0-9]+$/.test(session.payment_intent)) {
+  if (isPaidSession(session)) {
     return confirmSandboxPayment(db, row, session.id, config);
   }
   if (session.status === 'expired' && session.payment_status === 'unpaid') return { kind: 'expired' };
