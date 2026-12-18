@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { GuestReceipt } from '../../../src/app/t/[tableToken]/receipt/guest-receipt';
 
