@@ -24,7 +24,7 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 | FB-03 · Assign and resolve feedback | In progress | S33 status and recovery views; S34 versioned case assignment to an active venue Manager or Super Admin and a manager-reviewed closure flow. | Guest contact access, outreach logging and pilot sign-off remain separate. |
 | FB-04 · Close and anonymise feedback | In progress | Closure writes a durable erasure marker outside the application database before removing the original sensitive subdocument; failed closures can resume. | Provision and verify the independent backup boundary, run a restore drill, and obtain privacy sign-off. Live intake stays off. |
 | RUN-03 · Simultaneous cancellation and delivery | In progress | S30 and Runner delivery share ticket-version guards; one action wins and stale controls refresh. | Verify on protected Preview and in the paid-order pilot. |
-| KIT-04 · S24 record offline staff work | In progress | Authenticated Cook and Runner boards show scoped cached tickets and persist local actions. | Reopen while online after closing the app; hosted device QA pending. |
+| KIT-04 · S24 record offline staff work | Done | [Protected Preview technical QA](#kit-04--s24-offline-work-verification): Cook replay and a Runner action surviving tab close and reopening online, applied once. | Physical-device pilot QA remains separate. No pilot release. |
 | KIT-05 · S24 replay and exceptions | In progress | Replays on reconnect, deduplicates actions, and records conflicts and blocked dependencies. | S25 manager reconciliation and hosted device QA remain. |
 | PAY-05 · S31 refund decisions and history | In progress | Manager decision ledger, close without refund, and local simulation of refund states and duplicate prevention. | Real provider integration, guest receipts, manual payout and hosted workflow QA remain open. |
 | PAY-04 · S30 cancel unserved quantities | In progress | Manager cancellation, conflict review, queue updates, audit history and awaiting-refund-decision record. | Hosted QA and live paid-order pilot remain; S31 handles financial resolution. |
@@ -40,6 +40,14 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 | RUN-02 · Deliver partial quantities | In progress | S21 serves a partial ready quantity while preparing work stays visible. | Pilot QA after paid dispatch is wired; cancellation writes are separate. |
 
 **S03 invitation delivery.** New invites can automatically email the staff sign-in link after the pending membership is saved. Delivery is disabled until configured separately in each deployment; Preview is restricted to a nominated test inbox. No password or access token is emailed. Existing invitations are not mailed retroactively, and failed delivery does not grant or remove access.
+
+## KIT-04 / S24 offline work verification
+
+**Technical QA signed off on 18 December 2026 (Sydney).** On protected Preview, the assigned Runner opened the ready portion on the Lhotse sandbox order `ORD-4EDCB03A`, went offline and marked one Vegetable Samosa served. The board showed one action waiting to sync. After the tab was closed and reopened online under the same Runner account, the queue showed **Applied (1)**. Retry Sync left the count at one. This records the Runner restart scenario in [manual case O03](DOC/PHASE_ONE_MANUAL_TESTING.md#7-offline-work-and-manager-reconciliation). The Cook’s offline acknowledgement and start also replayed once on Preview on 17 December.
+
+Revision references: [S24 implementation, PR #88](https://github.com/sabeenshrestha/restauant-solution/pull/88) and [sandbox fixture build `638a80f`, PR #98](https://github.com/sabeenshrestha/restauant-solution/pull/98). At the Runner check, the protected Preview alias pointed to `159d031`, the manual-guide-only follow-up to `638a80f`.
+
+This does not sign off physical-device or pilot testing. Starting the board from scratch while offline is not supported; reopen online to replay saved work. The offline Runner delivery versus Manager cancellation scenario remains open under KIT-05. No Production changes or new payments were made.
 
 ## Runner assignment verification
 
