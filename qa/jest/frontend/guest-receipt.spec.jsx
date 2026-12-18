@@ -4,7 +4,7 @@ import { GuestReceipt } from '../../../src/app/t/[tableToken]/receipt/guest-rece
 test('S15 shows paid snapshot data and a separate round without inventing GST or refund information', () => {
   render(<GuestReceipt receipt={{ reference: 'ORD-TEST', totalCents: 1600, paidAt: '2026-12-18T00:20:30Z',
     timeZone: 'Australia/Sydney', table: { venueName: 'Test Venue', floorName: 'Upstairs', tableLabel: 'Table 12' },
-    lines: [{ name: 'Samosa', choices: ['Extra sauce'], quantity: 2, unitCents: 800 }] }}
+    lines: [{ id: 'samosa-sauce', name: 'Samosa', choices: ['Extra sauce'], quantity: 2, unitCents: 800 }] }}
     menuHref="/t/test" roundHref="/t/test?round=new" />);
   expect(screen.getByText('Paid • Receipt Granted')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'A$16.00' })).toBeVisible();
