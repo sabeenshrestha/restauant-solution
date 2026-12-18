@@ -15,7 +15,9 @@ export const metadata: Metadata = {
   referrer: 'no-referrer',
 };
 
-export default async function TableEntry({ params }: { params: Promise<{ tableToken: string }> }) {
+export default async function TableEntry({ params, searchParams }: {
+  params: Promise<{ tableToken: string }>; searchParams?: Promise<{ round?: string }>;
+}) {
   const { tableToken } = await params;
   if (!isTableQrToken(tableToken)) notFound();
   let result: Awaited<ReturnType<typeof readGuestMenu>>;
@@ -27,7 +29,9 @@ export default async function TableEntry({ params }: { params: Promise<{ tableTo
   }
   if (!result) notFound();
   const { table, menu, nextService, ordering = 'hours_unavailable' } = result;
-  const scope = createHash('sha256').update(`guest-cart-v1:${tableToken}`).digest('hex');
+  const round = (await searchParams)?.round;
+  const roundScope = typeof round === 'string' && /^[a-f0-9]{32}$/.test(round) ? `:${round}` : '';
+  const scope = createHash('sha256').update(`guest-cart-v1:${tableToken}${roundScope}`).digest('hex');
   const root = `/api/v1/tables/${encodeURIComponent(tableToken)}`;
   const checkout = previewCheckoutConfig();
   return <main className="table-entry">
