@@ -23,6 +23,6 @@ export async function readSandboxReceipt(db, token, attempt, device) {
   if (!(row?.paidConfirmedAt instanceof Date) || !Number.isFinite(row.paidConfirmedAt.getTime())) return null;
   const { table, lines, totalCents, reference } = row;
   return { table: { venueName: table.venueName, floorName: table.floorName, tableLabel: table.tableLabel },
-    lines: lines.map(({ name, choices, quantity, unitCents }) => ({ name, choices, quantity, unitCents })),
+    lines: lines.map(({ id, name, choices, quantity, unitCents }) => ({ id, name, choices, quantity, unitCents })),
     totalCents, reference, paidAt: row.paidConfirmedAt.toISOString(), timeZone: row.receiptTimeZone ?? 'UTC' };
 }
