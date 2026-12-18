@@ -1,0 +1,53 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AssistedOrder } from '../../../src/app/staff/venues/[venue]/assisted-order/assisted-order';
+
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
+jest.mock('next/image', () => () => null);
+const workspace = { venue: 'Test bistro', role: 'runner', ordering: 'open',
+  tables: [{ tableId: 'table-a', floorName: 'Upstairs', tableLabel: 'Table 12' }],
+  menu: { revision: 1, categories: [{ id: 'mains', name: 'Mains' }],
+    items: [{ id: 'samosa', categoryId: 'mains', name: 'Samosa', priceCents: 800 }] } };
+const venueId = 'shrestha-family-test';
+const button = name => screen.getByRole('button', { name });
+const response = (kind, fields = {}, status = 200) => ({ status, ok: status === 200, json: async () => ({ kind, ...fields }) });
+const seed = () => {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Table' }), { target: { value: 'table-a' } });
+  fireEvent.click(button('Add'));
+};
+const prepared = { reference: 'ORD-TEST', url: 'https://preview.example/pay', qr: 'data:image/png;base64,QA' };
+const originalFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = originalFetch; });
+
+test('the final review submits only after selecting table and item; unknown result retries the same key', async () => {
+  globalThis.fetch = jest.fn().mockRejectedValueOnce(new Error('connection lost')).mockResolvedValueOnce(response('prepared', prepared));
+  render(<AssistedOrder venueId={venueId} workspace={workspace} />);
+  expect(button('Submit Order & Generate Guest Link')).toBeDisabled();
+  seed();
+  fireEvent.click(button('Submit Order & Generate Guest Link'));
+  expect(await screen.findByText(/Couldn’t confirm the link/)).toBeVisible();
+  expect(button('Add')).toBeDisabled();
+  fireEvent.click(button('Retry same order'));
+  expect(await screen.findByText('#ORD-TEST')).toBeVisible();
+  const requests = globalThis.fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+  expect(requests[0]).toEqual(requests[1]);
+  expect(requests[0]).toMatchObject({ action: 'submit', table: 'table-a', cart: { totalCents: 800 } });
+});
+
+test('price changes require explicit staff reconfirmation before a new link is created', async () => {
+  const menu = { ...workspace.menu, revision: 2, items: [{ ...workspace.menu.items[0], priceCents: 900 }] };
+  globalThis.fetch = jest.fn().mockResolvedValueOnce(response('changed', { menu }, 409)).mockResolvedValueOnce(response('prepared', prepared));
+  render(<AssistedOrder venueId={venueId} workspace={workspace} />);
+  seed();
+  fireEvent.click(button('Submit Order & Generate Guest Link'));
+  expect(await screen.findByRole('heading', { name: 'Cart Updated Before Submission' })).toBeVisible();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(button('Accept Updated Total & Submit'));
+  await waitFor(() => expect(screen.getByText('#ORD-TEST')).toBeVisible());
+  expect(JSON.parse(globalThis.fetch.mock.calls[1][1].body).cart).toMatchObject({ revision: 2, totalCents: 900 });
+});
+
+test('paused ordering does not offer submission', () => {
+  render(<AssistedOrder venueId={venueId} workspace={{ ...workspace, ordering: 'paused' }} />);
+  expect(screen.getByRole('heading', { name: 'Assisted ordering is currently unavailable' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Submit Order & Generate Guest Link' })).not.toBeInTheDocument();
+});

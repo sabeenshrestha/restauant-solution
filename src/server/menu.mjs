@@ -167,7 +167,7 @@ const timeZoneOf = venue => venue.timeZone || 'Australia/Sydney';
 const key = venue => ({ _id: venue._id, venueId: venue._id });
 const readPublished = (db, venue, session) => db.collection('menus').findOne(key(venue), { session });
 const stationOptions = venue => (venue.stations ?? []).map(({ id, name, type }) => ({ id, name, type }));
-const publicView = (menu, timeZone, now) => {
+export const publicView = (menu, timeZone, now) => {
   const result = visibleMenu(menu, timeZone, now);
   const display = displayMenuItems(result.items);
   const visible = new Set(display.map(item => item.categoryId));

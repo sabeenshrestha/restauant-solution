@@ -103,6 +103,8 @@ For the separate gated sandbox dispatch slice, the first checkout open pins a st
 
 The optional Preview webhook and guest return use the same bill, linked Stripe session and transactional write-once marker. The webhook derives the bill binding from canonical Stripe data, requires the existing stored session link and pinned test-venue snapshot, and does not persist the raw event. Duplicate deliveries need no extra event record for this Sandbox slice because both paths share the same transaction and reserved order identity.
 
+The S18 Sandbox slice uses the existing test bills collection with an isolated order-link digest, submitting staff ID, venue ID and selected table ID. The bearer payment link does not contain a reusable table QR. The same bill can be reopened; cancellation before Checkout prevents starting that bill. Verified dispatch uses the same atomic payment transition, recording staff origin and submitter on the test order.
+
 ### Menu, checkout and dispatch
 
 1. Resolve the QR and table. Recheck venue hours, pause, availability, required selections, menu revision and the confirmed total on the server. Reject a changed cart for review.

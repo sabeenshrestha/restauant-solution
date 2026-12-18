@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { previewCheckoutConfig } from '../../../../../server/guest-checkout.mjs';
 import { notFound } from 'next/navigation';
 import { MenuDisplay } from '../../../../menu-display';
 import { staffDatabase } from '../../../../../server/staff-db.mjs';
@@ -22,7 +24,9 @@ export default async function AssistedMenu({ params }: { params: Promise<{ venue
     : <VenueNavigation venue={venue} venueName={result.venueName} current="browse" feedbackQr={feedbackEnabled()}
       roleLabel={result.role === 'super_admin' ? 'Super Admin' : 'Manager'} />}>
     <h1>{result.venueName}</h1>
-    <p>Use this menu to help guests browse. Orders aren’t submitted from this screen.</p>
+    <p>Use this menu to help guests browse.</p>
+    {previewCheckoutConfig()?.dispatchVenue === venue && <Link href={`/staff/venues/${encodeURIComponent(venue)}/assisted-order`}
+      prefetch={false}>Start assisted order (Sandbox)</Link>}
     <MenuDisplay menu={result.menu} />
   </StaffWorkspaceFrame>;
 }
