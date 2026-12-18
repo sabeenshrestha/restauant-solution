@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { applyServiceAction, readServiceQueue } from '../src/server/service-queue.mjs';
 import { updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
+import { createHmac } from 'node:crypto';
+import { handleStripeSandboxWebhook } from '../src/server/stripe-sandbox-webhook.mjs';
 import { kitchenLines } from '../src/server/sandbox-kitchen-dispatch.mjs';
 import { linkStripeSession, prepareGuestCheckout, previewCheckoutConfig, recoverGuestCheckout, startGuestCheckout } from '../src/server/guest-checkout.mjs';
 
@@ -53,6 +55,19 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     amount_total: draft.totalCents, success_url: `${config.origin}${pathFor(key)}&stripe=returned`,
     status: 'complete', payment_status: paid ? 'paid' : 'unpaid', payment_intent: 'pi_SyntheticA',
   });
+  const env = { VERCEL_ENV: 'preview', GUEST_CHECKOUT_TEST_ENABLED: 'true', STAFF_APP_URL: config.origin,
+    STRIPE_CHECKOUT_TEST_KEY: config.key, SANDBOX_KITCHEN_DISPATCH_VENUE: config.dispatchVenue,
+    STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET: 'whsec_TestSigningSecretOnly' };
+  const hook = async (send, eventId) => {
+    const body = JSON.stringify({ id: eventId, type: 'checkout.session.completed', livemode: false,
+      data: { object: { id: stripeId, object: 'checkout.session', livemode: false, payment_status: 'paid' } } });
+    const stamp = Math.floor(now.getTime() / 1000);
+    const sign = createHmac('sha256', env.STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET).update(`${stamp}.${body}`).digest('hex');
+    const request = new Request(`${config.origin}/api/v1/webhooks/stripe`, { method: 'POST', body,
+      headers: { 'Stripe-Signature': `t=${stamp},v1=${sign}` } });
+    const result = await handleStripeSandboxWebhook(request, { database: async () => db, env, send, now: now.getTime() });
+    return [result.status, (await result.json()).kind];
+  };
   try {
     await db.collection('venues').insertOne({ _id: venueId, active: true, name: 'Test bistro', publicId: config.dispatchVenue,
       timeZone: 'Australia/Sydney', floors: [{ id: 'floor', name: 'Upstairs' }], stations,
@@ -71,8 +86,18 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     assert.equal(await db.collection('orders').countDocuments(), 0);
     await db.collection('venues').updateOne({ _id: venueId }, { $set: { orderingPaused: true } });
     await db.collection('menus').updateOne({ _id: venueId }, { $set: { 'items.0.stationId': 'bar' } });
-    const paid = () => recoverGuestCheckout(db, token, key, config, pathFor(key), provider(row, key));
-    assert.deepEqual(await Promise.all([paid(), paid()]), [{ kind: 'paid', dispatch: 'sent' }, { kind: 'paid', dispatch: 'sent' }]);
+    const paid = provider(row, key);
+    const altered = change => async () => Response.json({ ...await (await paid()).json(), ...change });
+    assert.deepEqual(await hook(async () => new Response(null, { status: 503 }), 'evt_retry'), [503, 'retry']);
+    assert.deepEqual(await hook(altered({ amount_total: 100 }), 'evt_amount'), [200, 'ignored']);
+    assert.deepEqual(await hook(altered({ success_url: `${config.origin}${pathFor(heldKey)}&stripe=returned` }), 'evt_wrong_bill'), [200, 'ignored']);
+    assert.deepEqual(await hook(altered({ currency: 'usd' }), 'evt_currency'), [200, 'ignored']);
+    assert.deepEqual(await hook(provider(row, key, false), 'evt_not_paid'), [503, 'retry']);
+    assert.equal(await db.collection('orders').countDocuments(), 0);
+    // No browser has requested status with a paid provider result. The webhook
+    // alone releases the order, even under a repeated event and a second delivery.
+    assert.deepEqual(await Promise.all([hook(paid, 'evt_success'), hook(paid, 'evt_success'), hook(paid, 'evt_parallel')]),
+      [[200, 'acknowledged'], [200, 'acknowledged'], [200, 'acknowledged']]);
     const [order] = await db.collection('orders').find().toArray();
     const [ticket] = await db.collection('tickets').find().toArray();
     assert.equal(await db.collection('orders').countDocuments(), 1);
@@ -121,7 +146,10 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     const { row: held } = await startGuestCheckout(db, token, heldKey, now, config);
     assert.equal(await linkStripeSession(db, held, stripeId), true);
     await db.collection('diningTables').updateOne({ _id: tableId }, { $set: { active: false } });
-    assert.deepEqual(await recoverGuestCheckout(db, token, heldKey, config, pathFor(heldKey), provider(held, heldKey)), { kind: 'paid', dispatch: 'held' });
+    assert.deepEqual(await Promise.all([
+      hook(provider(held, heldKey), 'evt_held'),
+      recoverGuestCheckout(db, token, heldKey, config, pathFor(heldKey), provider(held, heldKey)),
+    ]), [[200, 'acknowledged'], { kind: 'paid', dispatch: 'held' }]);
     assert.equal(await db.collection('orders').countDocuments(), 1);
     assert.equal(await db.collection('tickets').countDocuments(), 1);
   } finally {

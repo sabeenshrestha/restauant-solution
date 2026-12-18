@@ -20,6 +20,9 @@ A table QR identifies the venue and table. The guest session grants access to th
 
 **Sandbox kitchen handoff:** With Preview-only `SANDBOX_KITCHEN_DISPATCH_VENUE=shrestha-family-test` and sandbox checkout already configured, `open` refuses `routing_unavailable` before Stripe when a dish or fixed-deal component has no configured station. A server-verified payment recovered by `status` creates one routed test order plus station tickets atomically and returns `dispatch: "sent"`; an unavailable destination returns `dispatch: "held"` while the sandbox payment remains confirmed. Other venues and older attempts are unaffected. This is a guest-return QA path, not webhook-based production fulfillment.
 
+**Stripe Sandbox callback (Preview only):** POST `/api/v1/webhooks/stripe` accepts signed `checkout.session.completed` events for the configured test venue. It verifies the raw body and delivery timestamp, then retrieves the exact linked Sandbox Checkout Session from Stripe and verifies the private bill binding, paid status, intent, currency and amount. It reuses the same atomic confirmation and release as guest return. An invalid signature is rejected before database access; unrelated or unbound events are ignored; transient provider or database failures return 503 for retry. No guest or provider identifiers are returned. Missing Preview/test configuration returns 404.
+
+
 
 1. Resolve the table token, fetch the menu and show the table and total. Send the menu revision and confirmed total when submitting the cart.
 2. A guest submits on their own phone using `submitGuestOrder`. For an assisted order, staff use `submitAssistedOrder` on their device and give the guest the returned application link. The guest’s phone exchanges its secret using `resolvePaymentLink`, then follows the indicated action.
