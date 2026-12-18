@@ -3,7 +3,7 @@ import './guest-receipt.css';
 type Receipt = {
   reference: string; paidAt: string; timeZone: string; totalCents: number;
   table: { venueName: string; floorName: string; tableLabel: string };
-  lines: { name: string; choices: string[]; quantity: number; unitCents: number }[];
+  lines: { id: string; name: string; choices: string[]; quantity: number; unitCents: number }[];
 };
 const glyphs = {
   place: 'M4 3v7a3 3 0 0 0 6 0V3M7 3v19M16 3v11h4M20 3c-2 0-4 2-4 4v7m4-11v19',
@@ -24,7 +24,7 @@ const aud = (cents: number) => `A$${(cents / 100).toFixed(2)}`;
 
 function receiptTime(iso: string, timeZone: string) {
   try { return new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso)); }
-  catch { return new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(iso)) + ' UTC'; }
+  catch { return `${new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(iso))} UTC`; }
 }
 
 export function GuestReceipt({ receipt, menuHref, roundHref }: { receipt: Receipt; menuHref: string; roundHref: string }) {
@@ -47,7 +47,7 @@ export function GuestReceipt({ receipt, menuHref, roundHref }: { receipt: Receip
       </section>
       <section className="s15-card s15-lines" id="purchased-lines" aria-labelledby="purchase-title">
         <div className="s15-lines-head"><h2 id="purchase-title">Purchased Lines</h2><span>{count} {count === 1 ? 'item' : 'items'}</span></div>
-        <ul>{lines.map((line, index) => <li key={`${line.name}-${line.unitCents}-${index}`}>
+        <ul>{lines.map(line => <li key={line.id}>
           <b>{line.quantity}x</b><span>{line.name}{line.choices.length > 0 && <small>{line.choices.join(' · ')}</small>}</span>
           <strong>{aud(line.quantity * line.unitCents)}</strong>
         </li>)}</ul>
