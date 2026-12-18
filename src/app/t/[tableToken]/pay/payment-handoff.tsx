@@ -28,7 +28,7 @@ function Icon({ name }: { name: IconName }) {
 const format = (value: number) => `A$${(value / 100).toFixed(2)}`;
 
 export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled, cartHref, receiptHref }: {
-  summary: Summary; endpoint: string; attempt: string; returned: boolean; cancelled: boolean; cartHref: string; receiptHref?: string;
+  summary: Summary; endpoint: string; attempt: string; returned: boolean; cancelled: boolean; cartHref?: string; receiptHref?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -98,7 +98,8 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         setBlocked(true);
         setNotice(result.kind === 'routing_unavailable'
           ? 'An item has no available kitchen station. Ask staff to check its menu setup. No payment was started.'
-          : 'The bill or table availability changed before payment. Return to your cart to check the latest details.');
+          : cartHref ? 'The bill or table availability changed before payment. Return to your cart to check the latest details.'
+          : 'This bill is no longer available at the agreed terms. Ask staff to review it. No payment was started.');
       } else {
         setStage('checking');
         setNotice('Checkout couldn’t be confirmed. Try opening this same link again; don’t start a new order for this bill.');
@@ -157,7 +158,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.'}</p>
         : stage === 'checking' ? <button className="s13-checkout" type="button" disabled={refreshing || offline}
           onClick={() => void check()}><Icon name="refresh" />{refreshing ? 'Checking status…' : 'Check status again'}</button>
-        : blocked || expired ? <a href={cartHref}>Return to cart</a>
+        : blocked || expired ? cartHref ? <a href={cartHref}>Return to cart</a> : <p className="s13-message">Ask staff for help with this bill.</p>
         : <button className="s13-checkout" type="button" disabled={busy || offline} onClick={() => void checkout()}>
           <Icon name="lock" />{busy ? 'Connecting to Stripe…' : stage === 'open' ? 'Resume secure checkout' : 'Continue to secure checkout'}
         </button>}

@@ -32,11 +32,11 @@ export function kitchenLines(cart, priced, items, stations) {
   return total === cart.totalCents ? lines : null;
 }
 
-export async function snapshotSandboxDispatch(db, snapshot, digest, cart, priced, session) {
+export async function snapshotSandboxDispatch(db, snapshot, tableLookup, cart, priced, session) {
   const venueId = snapshot.venue._id;
   const filter = { _id: venueId, publicId: snapshot.table.venueId, active };
   const venue = await db.collection('venues').findOne(filter, { session, projection: { stations: 1 } });
-  const table = await db.collection('diningTables').findOne({ venueId, orderingTokenDigest: digest, active }, { session });
+  const table = await db.collection('diningTables').findOne({ venueId, ...tableLookup, active }, { session });
   const menu = await db.collection('menus').findOne({ _id: venueId, venueId, revision: cart.revision }, { session });
   if (!venue || !table || !Array.isArray(menu?.items)) return null;
   const lines = kitchenLines(cart, priced, menu.items, venue.stations ?? []);
@@ -70,7 +70,7 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, no
         const { orderId, venueId, tableId, location, lines } = snapshot;
         await db.collection('orders').insertOne({ _id: orderId, publicId: orderId.toHexString(), venueId,
           reference: row.reference, tableId, originalTableId: tableId, originalTableLocation: location,
-          origin: 'guest', sandboxTest: true, currency: 'AUD', totalCents: row.totalCents, lines,
+          origin: row.assistedBy ? 'staff' : 'guest', ...(row.assistedBy && { submittedBy: row.assistedBy }), sandboxTest: true, currency: 'AUD', totalCents: row.totalCents, lines,
           paymentState: 'paid', paidAt: now, createdAt: row.createdAt }, { session });
         await db.collection('tickets').insertMany(lines.flatMap(line => line.components.map(part => {
           const purchasedQty = line.quantity * part.quantity;

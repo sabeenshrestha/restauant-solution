@@ -53,6 +53,12 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 
 **Still open:** Hosted verification of automatic dispatch when a paid guest closes Checkout without returning, recovery after an expired payment attempt, and S15 guest receipts. The Preview-only callback verifies Stripe and uses the same write-once transaction as the return path. No pilot or Production sign-off.
 
+## ORD-03 / S18 Assisted ordering
+
+In progress. The protected Preview slice uses existing Sandbox dispatch configuration for the test venue. Runner, Manager and Super Admin can select a table, prepare a cart, review changed terms and generate an order-specific QR/link. The guest checks the table and AUD total, then opens the existing retry-safe Stripe Sandbox checkout. Confirmation writes at most one paid order and corresponding kitchen tickets. The test venue’s published dishes must have station routing.
+
+Targeted Jest screen tests and disposable MongoDB tests cover retries, access, paused service, price changes, unpaid-link cancellation before Checkout, and a browser-return/webhook race with one kitchen ticket. The hosted guest phone checkout and rendered Stitch comparison are still pending. Assisted receipts, post-Checkout cancellation and production payments are out of scope.
+
 ## KIT-04 / S24 offline work verification
 
 **Technical QA signed off on 18 December 2026 (Sydney).** On protected Preview, the assigned Runner opened the ready portion on the Lhotse sandbox order `ORD-4EDCB03A`, went offline and marked one Vegetable Samosa served. The board showed one action waiting to sync. After the tab was closed and reopened online under the same Runner account, the queue showed **Applied (1)**. Retry Sync left the count at one. This records the Runner restart scenario in [manual case O03](DOC/PHASE_ONE_MANUAL_TESTING.md#7-offline-work-and-manager-reconciliation). The Cook’s offline acknowledgement and start also replayed once on Preview on 17 December.

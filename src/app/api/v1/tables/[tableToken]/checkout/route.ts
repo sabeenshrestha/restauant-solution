@@ -1,10 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { receiptCookieName, requestReceiptDevice } from '../../../../../../server/guest-sandbox-receipt.mjs';
 import { parseCartReview } from '../../../../../../server/cart-review.mjs';
-import { prepareGuestCheckout, startGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
+import { assistedCheckoutChannel, isCheckoutChannel, prepareGuestCheckout, startGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
-import { isTableQrToken } from '../../../../../../server/table-qr.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' };
 const reply = (payload: object, status: number) => Response.json(payload, { headers, status });
@@ -12,7 +11,7 @@ const reply = (payload: object, status: number) => Response.json(payload, { head
 export async function POST(req: Request, { params }: { params: Promise<{ tableToken: string }> }) {
   const config = previewCheckoutConfig();
   const { tableToken } = await params;
-  if (!config || !isTableQrToken(tableToken)) return reply({ kind: 'unavailable' }, 404);
+  if (!config || !isCheckoutChannel(tableToken) || (tableToken === assistedCheckoutChannel && !config.dispatchVenue)) return reply({ kind: 'unavailable' }, 404);
   if (req.headers.get('origin') !== config.origin) return reply({ kind: 'invalid_request' }, 403);
   if (req.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
     return reply({ kind: 'invalid_request' }, 400);
@@ -23,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
   const { key } = input;
   const path = `/t/${tableToken}/pay?attempt=${key}`;
   try {
-    if (input.action === 'prepare') {
+    if (input.action === 'prepare' && tableToken !== assistedCheckoutChannel) {
       const cart = parseCartReview(input.cart);
       if (!cart) return reply({ kind: 'invalid_request' }, 400);
       const secure = config.origin.startsWith('https://');
