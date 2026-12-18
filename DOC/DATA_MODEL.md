@@ -99,6 +99,8 @@ The isolated `guestCheckoutTests` collection uses the built-in unique `_id` (has
 
 For the separate gated sandbox dispatch slice, the first checkout open pins a station/quantity/price snapshot and reserved order ID in the test bill. Verified payment commits the paid marker and the test order (with `sandboxTest: true`) and sent tickets in a single transaction. Venue, active table/floor and station membership are checked at dispatch; the test order's `paidAt` uses the verification time. A held result has no order or ticket writes. No historical bills are backfilled and no production fulfillment is enabled.
 
+The optional Preview webhook and guest return use the same bill, linked Stripe session and transactional write-once marker. The webhook derives the bill binding from canonical Stripe data, requires the existing stored session link and pinned test-venue snapshot, and does not persist the raw event. Duplicate deliveries need no extra event record for this Sandbox slice because both paths share the same transaction and reserved order identity.
+
 ### Menu, checkout and dispatch
 
 1. Resolve the QR and table. Recheck venue hours, pause, availability, required selections, menu revision and the confirmed total on the server. Reject a changed cart for review.
