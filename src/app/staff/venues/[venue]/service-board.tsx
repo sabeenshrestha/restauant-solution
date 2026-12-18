@@ -11,7 +11,7 @@ import { staffApi } from '../../../../state/staff-api';
 import '../../service-board.css';
 import { queueLifetime, type ServiceAction, type ServiceRow, type ServiceStage } from '../../../../state/service-queue-types';
 
-const interval = 10_000;
+export const serviceQueuePollInterval = 10_000;
 const names: Record<ServiceStage, string> = {
   awaitingDispatch: 'Yet to be sent', sent: 'Sent to kitchen', preparing: 'In preparation',
   ready: 'Ready at pass', served: 'Served', cancelled: 'Cancelled',
@@ -35,7 +35,7 @@ function errorMessage(value: unknown) {
 
 export function useLiveServiceQueue(venue: string) {
   const online = useSyncExternalStore(subscribe, () => navigator.onLine, () => true);
-  const query = staffApi.useServiceQueueQuery(venue, { pollingInterval: online ? interval : 0, skipPollingIfUnfocused: true });
+  const query = staffApi.useServiceQueueQuery(venue, { pollingInterval: online ? serviceQueuePollInterval : 0, skipPollingIfUnfocused: true });
   const [, tickClock] = useState(0);
   const { refetch } = query;
   useEffect(() => {
@@ -189,6 +189,7 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
   const shownResult = lastTerminal && dismissed !== lastTerminal.body.actionId;
   const showCache = mode !== 'management' && !!offline.state &&
     (unreachable || showOffline || offline.replaying || shownResult || offline.state.edits.some(edit => edit.status === 'pending'));
+  const [readyForMe, setReadyForMe] = useState(false);
   const [filter, setFilter] = useState<ServiceStage | 'all'>('all');
   const [ticket, setTicket] = useState<string>();
   const warningHeading = useRef<HTMLHeadingElement>(null);
@@ -213,7 +214,11 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
   const filtered = rows.filter(row => mode === 'kitchen'
     ? (!selectedStation || selectedStation === row.stationId) && (completed ? row.quantities.ready + row.quantities.cancelled > 0 : row.quantities.sent + row.quantities.preparing > 0)
     : mode === 'runner' ? (!selectedFloor || row.destination?.floor === selectedFloor) : filter === 'all' || row.quantities[filter] > 0);
+  const canDeliver = (row: ServiceRow) => row.quantities.ready > 0 &&
+    row.destination !== null && (row.assignment === 'mine' || row.assignment === 'unassigned');
   const groups = orderGroups(filtered);
+  const readyGroups = mode === 'runner' ? groups.filter(items => items.some(canDeliver)) : [];
+  const visibleGroups = mode === 'runner' && readyForMe ? readyGroups : groups;
   const warning = acknowledgementWarningMinutes(snapshot?.acknowledgementWarningMinutes);
   const waiting = rows.filter(row => row.overdue);
   const selected = mode === 'management' ? rows.find(row => row.ticketId === ticket) : undefined;
@@ -246,6 +251,13 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
     {mode === 'runner' && <div className="service-controls" id="runner-floor-filter"><label>Filter by floor<select disabled={!snapshot} value={selectedFloor} onChange={event => setFloor(event.target.value)}>
         <option value="">All floors</option>{floors.map(f => <option key={f}>{f}</option>)}
       </select></label></div>}
+    {mode === 'runner' && <fieldset className="service-controls" disabled={!snapshot}>
+      <legend>Delivery view</legend>
+      <button type="button" aria-pressed={!readyForMe} onClick={() => setReadyForMe(false)}>All outstanding</button>
+      <button type="button" aria-pressed={readyForMe} onClick={() => setReadyForMe(true)}>
+        Ready for me{!stale && ` (${readyGroups.length})`}
+      </button>
+    </fieldset>}
     {detailOpen && <StalledTicketDetail row={selected} items={detailItems} warning={warning}
       now={stale && snapshot ? Date.parse(snapshot.asOf) : now} stale={stale} lastSeenAt={stationCheckIn}
       close={() => { restoreFocus.current = true; setTicket(undefined); }} />}
@@ -284,9 +296,11 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
           </li>)}</ul>
         </div>}
       </>}
-      {groups.length === 0 && <p>No {mode === 'kitchen' && completed ? 'ready or cancelled items' : 'paid work'} in this view.</p>}
+      {visibleGroups.length === 0 && <p>{mode === 'runner' && readyForMe
+        ? stale ? 'No deliverable orders in the last loaded view.' : selectedFloor ? 'No orders ready for you on this floor.' : 'No orders ready for you.'
+        : `No ${mode === 'kitchen' && completed ? 'ready or cancelled items' : 'paid work'} in this view.`}</p>}
       <div className="service-orders">
-        {groups.map(items => {
+        {visibleGroups.map(items => {
           const first = items[0];
           return <article className="rs-guest-card service-order" key={first.orderId}>
             {mode === 'runner' && <DeliverySummary items={items} />}
