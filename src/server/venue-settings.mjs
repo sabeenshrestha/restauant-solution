@@ -167,6 +167,40 @@ export async function readVenueSettings(db, identity, venuePublicId) {
   });
 }
 
+// A setup check is about saved configuration, not whether service is open now.
+export function venueSetupChecks(venue, tables) {
+  let scheduleValid = false;
+  try {
+    if (typeof venue.timeZone === 'string' && venue.timeZone.trim() &&
+        new Intl.DateTimeFormat('en-AU', { timeZone: venue.timeZone }).resolvedOptions().timeZone)
+      scheduleValid = serviceWindows(venue.serviceHours).length > 0;
+  } catch (error) {
+    if (!(error instanceof VenueSettingsError || error instanceof RangeError)) throw error;
+  }
+  const serviceHours = Array.isArray(venue.serviceHours) ? venue.serviceHours.length : 0;
+  const hasLabel = value => typeof value === 'string' && value.trim().length > 0;
+  const floors = new Set((Array.isArray(venue.floors) ? venue.floors : [])
+    .filter(row => hasLabel(row?.id) && hasLabel(row?.name)).map(row => row.id));
+  const floorTables = tables.filter(table => floors.has(table.floorId) && hasLabel(table.label)).length;
+  const stations = Array.isArray(venue.stations) ? venue.stations : [];
+  const validStations = new Set(stations.filter(row =>
+    hasLabel(row?.id) && hasLabel(row?.name) && ['kitchen', 'bar'].includes(row.type)).map(row => row.id)).size;
+  return { scheduleValid, serviceHours, floorTables, unlinkedTables: tables.length - floorTables,
+    validStations, invalidStations: stations.length - validStations };
+}
+
+export async function readVenueSetupChecklist(db, identity, venuePublicId) {
+  return transaction(db, async session => {
+    // Do not load feedback addresses, credentials or any ordering/payment state.
+    const grant = await scopedVenue(db, identity, venuePublicId, session, {
+      name: 1, timeZone: 1, serviceHours: 1, floors: 1, stations: 1,
+    });
+    if (!grant || !['manager', 'super_admin'].includes(grant.access.role)) return null;
+    const tables = await activeTables(db, grant.venue._id, session);
+    return { venueName: grant.venue.name || 'Venue', role: grant.access.role, ...venueSetupChecks(grant.venue, tables) };
+  });
+}
+
 /**
  * @returns {Promise<{
  *   name: string,
