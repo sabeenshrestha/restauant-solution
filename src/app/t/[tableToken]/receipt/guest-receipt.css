@@ -1,0 +1,51 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/plus-jakarta-sans';
+
+.s15, .s15 * { box-sizing: border-box; }
+.s15 { color: #1b1c1a; background: #faf8f5; min-height: 100dvh; display: flex; flex-direction: column; font: 400 16px/1.45 "Inter Variable", Inter, sans-serif; font-variant-numeric: tabular-nums; }
+.s15 h1, .s15 h2, .s15 p, .s15 dl, .s15 dd, .s15 ul { margin: 0; }
+.s15 svg { width: 22px; height: 22px; flex-shrink: 0; }
+.s15 a { color: inherit; text-decoration: none; }
+.s15 a:focus-visible { outline: 2px solid #0f5c58; outline-offset: 2px; }
+.s15-bar { position: sticky; top: 0; z-index: 2; background: white; box-shadow: 0 1px 4px #1b1c1a12; }
+.s15-bar > div { max-width: 512px; margin: auto; min-height: 64px; padding: 0 24px; display: flex; align-items: center; gap: 16px; }
+.s15-bar > div > span { font: 700 18px/1.3 "Plus Jakarta Sans Variable", sans-serif; letter-spacing: -.035em; flex: 1; text-align: center; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s15-bar svg { color: #004340; }
+.s15-bar a { display: grid; place-items: center; min-width: 28px; min-height: 44px; }
+.s15-main { width: 100%; max-width: 512px; margin: 0 auto; padding: 16px 16px 36px; flex: 1; display: grid; align-content: start; gap: 16px; }
+.s15-card { border: 1px solid #b3c2bf; border-radius: 12px; background: #fff; overflow: hidden; }
+.s15-paid { padding: 20px; }
+.s15-paid-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; font-size: 13px; font-weight: 600; }
+.s15-pill { display: inline-flex; align-items: center; gap: 7px; border-radius: 999px; padding: 6px 12px; background: #abefe9; color: #004340; }
+.s15-pill svg { width: 16px; height: 16px; }
+.s15-paid > p { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.s15-paid h1 { font: 700 28px/1.2 "Plus Jakarta Sans Variable", sans-serif; }
+.s15 .s15-meta { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid #b3c2bf; margin-top: 16px; padding-top: 10px; gap: 8px; }
+.s15-meta div:last-child { text-align: right; }
+.s15-meta dt { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.s15-meta dd { font-weight: 600; overflow-wrap: anywhere; }
+.s15-lines, #s15-status, #purchased-lines { scroll-margin-top: 76px; }
+.s15 h2 { font: 700 16px/1.4 "Plus Jakarta Sans Variable", sans-serif; }
+.s15-lines-head, .s15-total { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 13px 16px; background: #f5f3f0; }
+.s15-lines-head span { font-size: 12px; font-weight: 600; }
+.s15-lines ul { list-style: none; padding: 0; }
+.s15-lines li { border-top: 1px solid #b3c2bf; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 13px 16px; }
+.s15-lines li b, .s15-total strong:last-child { color: #004340; }
+.s15-lines li small { display: block; color: #3f4947; margin-top: 1px; overflow-wrap: anywhere; }
+.s15-total { border-top: 1px solid #b3c2bf; }
+.s15-refund { display: flex; gap: 10px; align-items: center; padding: 12px 16px; }
+.s15-refund > span { margin-left: auto; background: #ecebe8; border-radius: 999px; padding: 4px 9px; font-size: 12px; font-weight: 600; text-align: center; }
+.s15-note { display: flex; gap: 14px; padding: 17px 16px; font-size: 14px; background: #f5f3f0; }
+.s15-note svg, .s15-secondary svg { color: #004340; }
+.s15-actions { display: grid; gap: 12px; margin-top: 4px; }
+.s15-actions a { display: flex; justify-content: center; align-items: center; gap: 10px; border-radius: 8px; min-height: 54px; padding: 10px; text-align: center; font-weight: 700; font-size: 15px; }
+.s15-actions .s15-primary { background: #0f5c58; color: #fff; }
+.s15-actions .s15-secondary { background: #fff; border: 1px solid #b3c2bf; }
+.s15-nav { position: sticky; bottom: 0; z-index: 2; padding-bottom: env(safe-area-inset-bottom); background: #fff; box-shadow: 0 -3px 10px #1b1c1a0a; }
+.s15-nav > div { max-width: 512px; margin: auto; display: grid; grid-template-columns: repeat(3, 1fr); justify-items: center; gap: 8px; padding: 8px 12px 7px; }
+.s15-nav a { min-width: 72px; min-height: 55px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; }
+.s15-nav a[aria-current] { background: #0f5c58; color: #d2f2ef; }
+@media (max-width: 360px) {
+  .s15-paid-top { flex-wrap: wrap; gap: 7px; }
+  .s15-refund { flex-wrap: wrap; }
+}

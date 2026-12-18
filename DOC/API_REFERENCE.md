@@ -132,6 +132,8 @@ S25 uses the documented conflict routes above. List open or resolved reports wit
 
 ### Guest ordering and receipts
 
+**S15 Sandbox receipt:** A new prepared guest bill can set a private HTTP-only browser grant. The paid receipt page (`/t/{tableToken}/receipt?attempt={key}`) requires the exact bill key, originating browser grant and a recorded Sandbox payment confirmation. The table QR or copied receipt link alone does not grant access. It reads only the saved purchase snapshot, hides Stripe and guest identifiers, and has no payment, refund or dispatch side effects. The planned general receipt API remains separate.
+
 | Method and path | Operation ID | Caller | Success | Key | PRD |
 |---|---|---|---:|---|---|
 | `GET /tables/{tableToken}` | `resolveTable` | public | 200 | — | VEN-03 |

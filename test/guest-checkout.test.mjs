@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
+import { readSandboxReceipt } from '../src/server/guest-sandbox-receipt.mjs';
 import { guestCheckoutSummary, prepareGuestCheckout, previewCheckoutConfig, startGuestCheckout, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../src/server/guest-checkout.mjs';
 
 const config = { origin: 'https://preview.example', key: 'sk_test_Synthetic' };
@@ -63,7 +64,12 @@ test('Preview bill reserves one attempt, checking current service, table QR, cat
     const menu = { _id: venueId, venueId, revision: 1, categories: [{ id: 'mains', name: 'Mains', windows: [] }],
       items: [{ id: 'momo', categoryId: 'mains', name: 'Momo', priceCents: 900 }] };
     await db.collection('menus').insertOne(menu);
-    assert.equal((await prepareGuestCheckout(db, token, key, cart, now)).kind, 'prepared');
+    const receiptDevice = 'a1'.repeat(32), otherDevice = 'b2'.repeat(32);
+    assert.deepEqual(await prepareGuestCheckout(db, token, key, cart, now, receiptDevice), { kind: 'prepared', receiptGranted: true });
+    assert.deepEqual(await prepareGuestCheckout(db, token, key, cart, now, otherDevice), { kind: 'prepared' });
+    assert.equal((await guestCheckoutSummary(db, token, key, now, receiptDevice)).receiptAvailable, true);
+    assert.equal((await guestCheckoutSummary(db, token, key, now, otherDevice)).receiptAvailable, false);
+    assert.equal(await readSandboxReceipt(db, token, key, receiptDevice), null);
     assert.equal((await prepareGuestCheckout(db, token, key, { ...cart, revision: 2 }, now)).kind, 'mismatch');
     assert.equal(await guestCheckoutSummary(db, 'B'.repeat(43), key, now), null);
     assert.equal((await guestCheckoutSummary(db, token, key, now)).state, 'ready');
@@ -120,6 +126,11 @@ test('Preview bill reserves one attempt, checking current service, table QR, cat
     assert.deepEqual(await status({ ...expected, id: 'cs_test_SyntheticCheckoutB' }), { kind: 'checking' });
     assert.deepEqual(await Promise.all([status(expected), status(expected)]), [{ kind: 'paid' }, { kind: 'paid' }]);
     assert.equal((await guestCheckoutSummary(db, token, key, now)).state, 'paid');
+    const receipt = await readSandboxReceipt(db, token, key, receiptDevice);
+    assert.equal(receipt.reference, one.row.reference);
+    assert.equal(receipt.totalCents, cart.totalCents);
+    assert.equal(receipt.table.tableLabel, 'Table 12');
+    assert.equal(await readSandboxReceipt(db, token, key, otherDevice), null);
     assert.deepEqual(await recoverGuestCheckout(db, token, key, config, path, async () => assert.fail('Paid is durable')), { kind: 'paid' });
     assert.equal((await startGuestCheckout(db, token, key, now)).row.stripeSessionId, expected.id);
     assert.equal(await db.collection('guestCheckoutTests').countDocuments({ paidConfirmedAt: { $exists: true } }), 1);

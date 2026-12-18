@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { receiptCookieName, requestReceiptDevice } from '../../../../../../server/guest-sandbox-receipt.mjs';
 import { parseCartReview } from '../../../../../../server/cart-review.mjs';
 import { prepareGuestCheckout, startGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
@@ -24,8 +26,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
     if (input.action === 'prepare') {
       const cart = parseCartReview(input.cart);
       if (!cart) return reply({ kind: 'invalid_request' }, 400);
-      const result = await prepareGuestCheckout(await staffDatabase(), tableToken, key, cart);
-      return result.kind === 'prepared' ? reply({ kind: 'prepared', path }, 200) : reply(result, 409);
+      const secure = config.origin.startsWith('https://');
+      const cookieName = receiptCookieName(tableToken, key, secure);
+      const existing = requestReceiptDevice(req, cookieName);
+      const device = existing ?? randomBytes(32).toString('hex');
+      const result = await prepareGuestCheckout(await staffDatabase(), tableToken, key, cart, new Date(), device);
+      if (result.kind !== 'prepared') return reply(result, 409);
+      const response = reply({ kind: 'prepared', path }, 200);
+      if ('receiptGranted' in result && result.receiptGranted && !existing) {
+        response.headers.append('Set-Cookie', `${cookieName}=${device}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure ? '; Secure' : ''}`);
+      }
+      return response;
     }
     const db = await staffDatabase();
     if (input.action === 'status') {
