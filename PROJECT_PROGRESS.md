@@ -1,10 +1,10 @@
 # Phase 1 project progress
 
-**Sandbox Stripe-to-kitchen (PAY-01/KIT-01):** The gated test venue snapshots each selected dish and required station before starting a new sandbox checkout. Verified payment creates exactly one paid test order and its sent station tickets together. Reloads and repeated status checks cannot dispatch it twice. Untestable destinations are held, and S13/S14 bills created before dispatch was enabled are never backfilled. Local integration verified Cook actions and assigned Runner delivery. Hosted verification, automatic webhook fulfillment, receipts, and Production remain separate.
+**Sandbox Stripe-to-kitchen (PAY-01/KIT-01):** [Preview accepted one confirmed payment and one kitchen ticket](#sandbox-payment-qa) in the gated test venue; reload did not duplicate either. Automatic dispatch without a guest return and wider routing acceptance remain open.
 
-**S14 Payment return and recovery:** The private test bill now checks its associated Stripe Checkout Session server-side. A matching sandbox payment is recorded once and reopened as Payment Confirmed. Missing or unconfirmed Stripe outcomes remain Checking payment. Existing S13 bills can be looked up via a bounded read-only Stripe search; no new session is created during a status check. On an open checkout the guest can resume the same attempt. Hosted verification remains open. S15 receipts, expired-attempt replacement and payment-to-kitchen dispatch remain separate.
+**S14 Payment return and recovery:** [Preview confirmed the original Sandbox bill on return and reopen](#sandbox-payment-qa) without a second payment. An unconfirmed outcome stays at Checking payment; an open checkout can resume. Expired-payment recovery and S15 receipts are not signed off.
 
-**S13 Guest payment handoff (16 December):** Stitch bill review and opt-in Stripe test checkout implemented for protected Preview. Hosted test requires `GUEST_CHECKOUT_TEST_ENABLED=true` and a Stripe sandbox server key in `STRIPE_CHECKOUT_TEST_KEY`, scoped to Preview only, with the matching `STAFF_APP_URL` and isolated Preview MongoDB. Verify one sandbox session across repeated opens and confirm no payment is recorded or dispatched by this slice. S14 recovery and S15 receipts remain open.
+**S13 Guest payment handoff:** [Protected Preview successfully handed off to Stripe Sandbox](#sandbox-payment-qa). Test checkout uses `GUEST_CHECKOUT_TEST_ENABLED=true`, a Sandbox server key in `STRIPE_CHECKOUT_TEST_KEY`, matching `STAFF_APP_URL`, and isolated Preview MongoDB. Production is separate.
 
 Updated 16 December 2026. The planning baseline is main at eb66486. That revision contains the five planning documents under DOC. Feature statuses mirror [the Phase 1 PRD](DOC/PRD.md). This tracker records the QA evidence and remaining acceptance work for each active feature. For the full history of bugs fixed by each PR, see the [pull request fix history](DOC/PR_FIX_HISTORY.md). Update that ledger after each merge with the symptom, fix and verification.
 
@@ -28,6 +28,8 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 | KIT-05 · S24 replay and exceptions | In progress | [S25 Manager review](#kit-05--s25-conflict-review-verification) passed on Preview for a Cook action that conflicted with an order transfer. Replay deduplicates actions and records conflicts and blocked dependencies. | Run the offline Runner delivery vs Manager cancellation check on Preview. Pilot QA remains separate. |
 | PAY-05 · S31 refund decisions and history | In progress | Manager decision ledger, close without refund, and local simulation of refund states and duplicate prevention. | Real provider integration, guest receipts, manual payout and hosted workflow QA remain open. |
 | PAY-04 · S30 cancel unserved quantities | In progress | Manager cancellation, conflict review, queue updates, audit history and awaiting-refund-decision record. | Hosted QA and live paid-order pilot remain; S31 handles financial resolution. |
+| PAY-01 · Confirm payment before dispatch | In progress | [Sandbox handoff and return-triggered dispatch](#sandbox-payment-qa) produced one ticket without duplication on reload. | Automatic dispatch without guest return and wider payment/dispatch acceptance remain open. |
+| PAY-02 · Recover an interrupted payment | In progress | [S14 confirmed and reopened the original Sandbox bill](#sandbox-payment-qa) without another payment. | Expired-payment recovery is not signed off. |
 | PAY-03 · S28 staff order lookup | In progress | Read-only venue order and saved payment lookup by exact reference or table and approximate time. | Guest receipt, live payment verification and financial adjustments remain separate. |
 | VEN-04 · Transfer one order | In progress | S29 moves one active paid order, retains its original table, refreshes role queues and logs before/after destinations. | Verify on protected Preview and in genuine paid-order pilot QA. |
 | VEN-05 · Audit sensitive actions | In progress | Scoped settings, staff, QR, menu, ordering and assignment history. [S32 Preview QA](#venue-audit-verification) passed search, one-day venue-local filtering and filtered CSV export. | S32 evidence is narrower than VEN-05 acceptance. Verify remaining sensitive events, including cancellation reasons and refund authorisation. |
@@ -40,6 +42,16 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 | RUN-02 · Deliver partial quantities | In progress | S21 serves a partial ready quantity while preparing work stays visible. | Pilot QA after paid dispatch is wired; cancellation writes are separate. |
 
 **S03 invitation delivery.** New invites can automatically email the staff sign-in link after the pending membership is saved. Delivery is disabled until configured separately in each deployment; Preview is restricted to a nominated test inbox. No password or access token is emailed. Existing invitations are not mailed retroactively, and failed delivery does not grant or remove access.
+
+## Sandbox payment QA
+
+**Protected Preview, 17 December 2026 (Sydney).**
+
+- **S13 handoff:** One A$16.00 payment completed in Stripe Sandbox and showed Succeeded in Stripe. The guest returned to the app. This exercised [PR #94](https://github.com/sabeenshrestha/restauant-solution/pull/94) and the Stripe compatibility update [PR #95](https://github.com/sabeenshrestha/restauant-solution/pull/95) at `35188b2`.
+- **S14 confirmation:** After [PR #97](https://github.com/sabeenshrestha/restauant-solution/pull/97) at `47144c4`, the original A$16.00 bill showed Payment Confirmed and stayed confirmed on reopen. No second payment was submitted for that bill.
+- **Sandbox dispatch:** On [PR #98](https://github.com/sabeenshrestha/restauant-solution/pull/98) at `638a80f`, one separate A$8.00 Sandbox payment for one Vegetable Samosa created one paid order (`ORD-4EDCB03A`) and one kitchen ticket at Lhotse after the app verified payment on return. Reload did not create a duplicate order or ticket. This was one test venue and one station, not multi-station or Production acceptance.
+
+**Still open:** Automatic dispatch when a paid guest closes Checkout without returning, recovery after an expired payment attempt, and S15 guest receipts. No pilot or Production sign-off.
 
 ## KIT-04 / S24 offline work verification
 
