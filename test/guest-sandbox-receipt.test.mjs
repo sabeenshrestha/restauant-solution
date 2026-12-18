@@ -7,7 +7,7 @@ const key = 'b'.repeat(64), device = 'c'.repeat(64), wrongDevice = 'd'.repeat(64
 const row = { _id: sandboxBillId(token, key), receiptDeviceHash: receiptDeviceHash(device), receiptTimeZone: 'Australia/Sydney',
   paidConfirmedAt: new Date('2026-12-18T00:20:30Z'), reference: 'ORD-TEST', totalCents: 2500, stripeSessionId: 'private',
   table: { venueName: 'Test Venue', floorName: 'Upstairs', tableLabel: 'Table 12', venueId: 'private' },
-  lines: [{ name: 'Momo', choices: ['Large'], quantity: 2, unitCents: 1250, stationId: 'private' }] };
+  lines: [{ id: 'momo-large', name: 'Momo', choices: ['Large'], quantity: 2, unitCents: 1250, stationId: 'private' }] };
 const mockDb = bill => ({ collection(name) {
   assert.equal(name, 'guestCheckoutTests');
   return { async findOne(query) {
@@ -24,7 +24,7 @@ test('receipt is bound to both the bill and the checkout browser, and never avai
   assert.equal(await readSandboxReceipt(mockDb({ ...row, receiptDeviceHash: undefined }), token, key, device), null);
   assert.deepEqual(await readSandboxReceipt(mockDb(row), token, key, device), {
     table: { venueName: 'Test Venue', floorName: 'Upstairs', tableLabel: 'Table 12' },
-    lines: [{ name: 'Momo', choices: ['Large'], quantity: 2, unitCents: 1250 }], totalCents: 2500,
+    lines: [{ id: 'momo-large', name: 'Momo', choices: ['Large'], quantity: 2, unitCents: 1250 }], totalCents: 2500,
     reference: 'ORD-TEST', timeZone: 'Australia/Sydney', paidAt: '2026-12-18T00:20:30.000Z',
   });
 });
