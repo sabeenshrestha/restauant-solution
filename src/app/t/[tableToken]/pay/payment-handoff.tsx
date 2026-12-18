@@ -27,8 +27,8 @@ function Icon({ name }: { name: IconName }) {
 
 const format = (value: number) => `A$${(value / 100).toFixed(2)}`;
 
-export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled, cartHref }: {
-  summary: Summary; endpoint: string; attempt: string; returned: boolean; cancelled: boolean; cartHref: string;
+export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled, cartHref, receiptHref }: {
+  summary: Summary; endpoint: string; attempt: string; returned: boolean; cancelled: boolean; cartHref: string; receiptHref?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -150,9 +150,11 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         </div>
       </section>
       {notice && stage !== 'paid' && <p className="s13-message" role="alert">{notice}</p>}
-      {stage === 'paid' ? <p className="s13-message">{dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
+      {stage === 'paid' && receiptHref && <a className="s13-checkout" href={receiptHref}><Icon name="receipt" />View receipt</a>}
+      {stage === 'paid' ? <p className="s13-message">{dispatch === 'sent' && receiptHref ? 'Test order sent to the kitchen.'
+        : dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
         : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
-        : 'No kitchen order or receipt was issued by this test.'}</p>
+        : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.'}</p>
         : stage === 'checking' ? <button className="s13-checkout" type="button" disabled={refreshing || offline}
           onClick={() => void check()}><Icon name="refresh" />{refreshing ? 'Checking status…' : 'Check status again'}</button>
         : blocked || expired ? <a href={cartHref}>Return to cart</a>
