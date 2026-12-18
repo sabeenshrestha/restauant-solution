@@ -65,8 +65,8 @@ function HelpChoice({ url, online, kind }: Omit<Setup, 'destination'> & { kind: 
   </section>;
 }
 
-export function TableHelp({ url, destination, online }: Setup) {
-  return <details className="s09-table-help rs-table-help">
+export function TableHelp({ url, destination, online, expanded }: Setup & { expanded?: boolean }) {
+  return <details className="s09-table-help rs-table-help" id="table-help" open={expanded || undefined}>
     <summary>Need table help?</summary>
     <div className="rs-table-help-panel">
       <h2>Immediate table help</h2>

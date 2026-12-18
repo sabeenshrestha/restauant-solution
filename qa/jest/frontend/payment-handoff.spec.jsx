@@ -67,3 +67,11 @@ test('reports only the confirmed sandbox dispatch outcome', async () => {
   expect(screen.getByText(/Payment was confirmed, but the test order was not sent/)).toBeVisible();
   expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
 });
+
+
+test('the verified paid handoff offers a receipt only for the device grant', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ kind: 'paid', dispatch: 'sent' }) });
+  render(<PaymentHandoff {...props} returned receiptHref="/private-receipt" />);
+  expect(await screen.findByRole('link', { name: 'View receipt' })).toHaveAttribute('href', '/private-receipt');
+  expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
+});

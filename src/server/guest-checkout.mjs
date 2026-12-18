@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { checkoutLines, reviewGuestCart } from './cart-review.mjs';
 import { readGuestMenuInSnapshot } from './menu.mjs';
 import { isTableQrToken, runSnapshot } from './table-qr.mjs';
+import { hasReceiptDevice, isReceiptDevice, receiptDeviceHash, sandboxBillId } from './guest-sandbox-receipt.mjs';
 import { confirmSandboxPayment, snapshotSandboxDispatch } from './sandbox-kitchen-dispatch.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -31,7 +32,7 @@ export function previewCheckoutConfig(env = process.env) {
 const notFound = { kind: 'table_unavailable' };
 const close = { kind: 'expired' };
 const mismatch = { kind: 'mismatch' };
-const checkoutId = (token, key) => digest(`s13:v1:${token}:${key}`);
+const checkoutId = sandboxBillId;
 const startWindow = 15 * minute;
 const mayReplay = (row, now) => now.getTime() - row.startedAt.getTime() < 15 * minute;
 const readCartEligibility = async (db, token, cart, now, session) => {
@@ -45,32 +46,37 @@ const readCartEligibility = async (db, token, cart, now, session) => {
   return { snapshot, lines: checkoutLines(cart, snapshot.menu) };
 };
 
-export async function prepareGuestCheckout(db, token, key, cart, now = new Date()) {
+/** @param {string} [device] */
+export async function prepareGuestCheckout(db, token, key, cart, now = new Date(), device = undefined) {
+  const prepared = row => ({ kind: 'prepared', ...(hasReceiptDevice(row, device) && { receiptGranted: true }) });
   const _id = checkoutId(token, key);
   const cartHash = digest(JSON.stringify(cart));
   try {
     return await runSnapshot(db, async session => {
       const rows = db.collection(collection);
       const row = await rows.findOne({ _id }, { session });
-      if (row) return row.cartHash === cartHash ? { kind: 'prepared' } : mismatch;
+      if (row) return row.cartHash === cartHash ? prepared(row) : mismatch;
       const { snapshot, lines, failure } = await readCartEligibility(db, token, cart, now, session);
       if (failure) return failure;
-      await rows.insertOne({ _id, cartHash, cart, lines, table: snapshot.table, totalCents: cart.totalCents,
-        reference: `ORD-${randomBytes(4).toString('hex').toUpperCase()}`, createdAt: now }, { session });
-      return { kind: 'prepared' };
+      const receiptGrant = isReceiptDevice(device) ? { receiptDeviceHash: receiptDeviceHash(device), receiptTimeZone: snapshot.venue.timeZone ?? 'Australia/Sydney' } : {};
+      const bill = { _id, cartHash, cart, lines, table: snapshot.table, totalCents: cart.totalCents,
+        reference: `ORD-${randomBytes(4).toString('hex').toUpperCase()}`, createdAt: now, ...receiptGrant };
+      await rows.insertOne(bill, { session });
+      return prepared(bill);
     });
   } catch (error) {
     if (error?.code !== 11000) throw error;
     const row = await db.collection(collection).findOne({ _id });
-    return row?.cartHash === cartHash ? { kind: 'prepared' } : mismatch;
+    return row?.cartHash === cartHash ? prepared(row) : mismatch;
   }
 }
 
-export async function guestCheckoutSummary(db, token, key, now = new Date()) {
+/** @param {string} [device] */
+export async function guestCheckoutSummary(db, token, key, now = new Date(), device = undefined) {
   const row = await db.collection(collection).findOne({ _id: checkoutId(token, key) });
   if (!row) return null;
   const { reference, table, lines, totalCents, createdAt, startedAt } = row;
-  return { reference, table, lines, totalCents, dispatch: row.dispatchState,
+  return { reference, table, lines, totalCents, dispatch: row.dispatchState, receiptAvailable: hasReceiptDevice(row, device),
     state: row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : now.getTime() - createdAt.getTime() >= startWindow ? 'expired' : 'ready' };
 }
 
