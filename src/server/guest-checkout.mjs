@@ -38,6 +38,7 @@ const close = { kind: 'expired' };
 const mismatch = { kind: 'mismatch' };
 const checkoutId = sandboxBillId;
 const startWindow = 15 * minute;
+const unopenedLinkExpired = (row, now) => now.getTime() - row.createdAt.getTime() >= startWindow;
 const mayReplay = (row, now) => now.getTime() - row.startedAt.getTime() < 15 * minute;
 export const assistedCheckoutChannel = 'staff-assisted';
 export const renderAssistedPayQr = url => QRCode.toDataURL(url, { errorCorrectionLevel: 'M', width: 384, margin: 4 });
@@ -183,9 +184,9 @@ export async function prepareGuestCheckout(db, token, key, cart, now = new Date(
 export async function guestCheckoutSummary(db, token, key, now = new Date(), device = undefined) {
   const row = await db.collection(collection).findOne({ _id: checkoutId(token, key) });
   if (!row) return null;
-  const { reference, table, lines, totalCents, createdAt, startedAt } = row;
+  const { reference, table, lines, totalCents, startedAt } = row;
   return { reference, table, lines, totalCents, dispatch: row.dispatchState, receiptAvailable: hasReceiptDevice(row, device),
-    state: row.cancelledAt ? 'expired' : row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : now.getTime() - createdAt.getTime() >= startWindow ? 'expired' : 'ready' };
+    state: row.cancelledAt ? 'expired' : row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : unopenedLinkExpired(row, now) ? 'expired' : 'ready' };
 }
 
 /** @param {{dispatchVenue?: string}} [config] */
@@ -198,7 +199,7 @@ export async function startGuestCheckout(db, token, key, now = new Date(), confi
     if (row.cancelledAt) return { failure: close };
     if (row.paidConfirmedAt || row.stripeSessionId) return { row };
     if (row.startedAt) return mayReplay(row, now) ? { row } : { failure: close };
-    if (now.getTime() - row.createdAt.getTime() >= startWindow) return { failure: close };
+    if (unopenedLinkExpired(row, now)) return { failure: close };
     const { snapshot, lines, failure } = await readCartEligibility(db, token, row.cart, now, session, row);
     if (failure) return { failure };
     if (JSON.stringify(snapshot.table) !== JSON.stringify(row.table) ||
@@ -333,13 +334,13 @@ export async function reconcileSandboxCheckoutCompletion(db, config, sessionId, 
   return result.kind === 'paid' ? 'acknowledged' : 'retry';
 }
 
-export async function recoverGuestCheckout(db, token, key, config, returnPath, send = fetch) {
+export async function recoverGuestCheckout(db, token, key, config, returnPath, send = fetch, now = new Date()) {
   const rows = db.collection(collection);
   const row = await rows.findOne({ _id: checkoutId(token, key) });
   if (!row) return { kind: 'missing' };
   if (row.cancelledAt) return { kind: 'expired' };
   if (row.paidConfirmedAt) return { kind: 'paid', ...(row.dispatchState && { dispatch: row.dispatchState }) };
-  if (!row.startedAt) return { kind: 'not_started' };
+  if (!row.startedAt) return unopenedLinkExpired(row, now) ? close : { kind: 'not_started' };
   let session;
   if (row.stripeSessionId) {
     if (!sandboxSessionId.test(row.stripeSessionId)) return { kind: 'checking' };

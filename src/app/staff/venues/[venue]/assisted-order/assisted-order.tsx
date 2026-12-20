@@ -44,6 +44,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   const [notice, setNotice] = useState('');
   const [blocked, setBlocked] = useState(false);
   const [payment, setPayment] = useState('Awaiting Guest Payment');
+  const [linkExpired, setLinkExpired] = useState(false);
   const qrDialog = useRef<HTMLDialogElement>(null);
   const cancelDialog = useRef<HTMLDialogElement>(null);
   const inFlight = useRef(false);
@@ -80,7 +81,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
             unitPriceCents: line.unitPriceCents, ...(line.options.length && { optionIds: line.options }),
             ...(line.item.dealKey && { dealKey: line.item.dealKey }) })) } }) });
       const result = await response.json();
-      if (response.ok && result.kind === 'prepared') { setHandoff(result); setPayment('Awaiting Guest Payment'); return; }
+      if (response.ok && result.kind === 'prepared') { setLinkExpired(false); setHandoff(result); setPayment('Awaiting Guest Payment'); return; }
       if (result.kind === 'changed') { setAttempt(undefined); setProposal(result.menu); return; }
       if (result.kind === 'blocked') {
         setAttempt(undefined);
@@ -122,6 +123,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
         referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'status', key: attempt }) });
       const result = await response.json();
+      if (response.ok && result.kind === 'expired') setLinkExpired(true);
       setPayment(!response.ok ? 'Payment status unavailable'
         : result.kind === 'paid' ? result.dispatch === 'sent' ? 'Payment confirmed · sent to kitchen' : 'Payment confirmed · kitchen dispatch held'
           : result.kind === 'expired' ? 'Payment link expired'
@@ -151,16 +153,19 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
       <span className="s18-pill">Guest Payment Link</span>
       <h1>{location(table)}</h1>
       <p role="status">{payment}</p>
-      <button type="button" disabled={busy} onClick={() => void checkPayment()}>Check Payment Status</button>
+      {!linkExpired && <button type="button" disabled={busy} onClick={() => void checkPayment()}>Check Payment Status</button>}
       <dl><div><dt>Order Reference</dt><dd>#{handoff.reference}</dd></div><div><dt>Total Amount Due</dt><dd>{money(total(lines))}</dd></div></dl>
+      {linkExpired ? <p>Start a new assisted order to give the guest a fresh payment link.</p> : <>
       <Image unoptimized src={handoff.qr} width={224} height={224} alt="Scan to open this order’s guest payment link" />
       <p>Ask the guest to scan with their phone camera to pay.</p>
       <button type="button" className="s18-action" onClick={() => void navigator.clipboard.writeText(handoff.url)
         .then(() => setNotice('Payment link copied.'), () => setNotice('Couldn’t copy. Use Open payment link instead.'))}>Copy Payment Link</button>
       <button type="button" onClick={() => qrDialog.current?.showModal()}>Show Fullscreen QR</button>
       <a href={handoff.url} target="_blank" rel="noreferrer">Open payment link</a>
+      </>}
       <p>Kitchen tickets are created only after verified Sandbox payment.</p>
       <button type="button" onClick={() => { setAttempt(undefined); setHandoff(undefined); setLines([]); setNotice(''); }}>Start New Assisted Order</button>
+      {!linkExpired && <>
       <button type="button" className="s18-danger" onClick={() => cancelDialog.current?.showModal()}>Cancel Unpaid Order</button>
       <dialog ref={qrDialog} aria-label="Guest payment QR"><h2>Scan to Pay · {money(total(lines))}</h2>
         <p>Order #{handoff.reference} · {location(table)}</p>
@@ -170,6 +175,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
         <p>This disables the link only if the guest hasn’t opened Stripe Checkout.</p>
         <button type="button" onClick={() => cancelDialog.current?.close()}>Keep Order</button>
         <button type="button" className="s18-danger" disabled={busy} onClick={() => void cancel()}>Yes, Cancel</button></dialog>
+      </>}
     </section> : unavailable ? <section className="s18-card" id="s18-order">
       <span className="s18-pill">Ordering Unavailable</span><h1>Assisted ordering is currently unavailable</h1>
       <p>Service is paused or outside ordering hours. Paid orders already in the kitchen continue normally.</p>

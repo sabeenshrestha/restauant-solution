@@ -51,3 +51,19 @@ test('paused ordering does not offer submission', () => {
   expect(screen.getByRole('heading', { name: 'Assisted ordering is currently unavailable' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Submit Order & Generate Guest Link' })).not.toBeInTheDocument();
 });
+
+test('a confirmed expired payment link cannot be shared again', async () => {
+  globalThis.fetch = jest.fn().mockResolvedValueOnce(response('prepared', prepared))
+    .mockResolvedValueOnce(response('expired'));
+  render(<AssistedOrder venueId={venueId} workspace={workspace} />);
+  seed();
+  fireEvent.click(button('Submit Order & Generate Guest Link'));
+  await screen.findByText('#ORD-TEST');
+  expect(button('Copy Payment Link')).toBeVisible();
+  fireEvent.click(button('Check Payment Status'));
+  expect(await screen.findByText('Payment link expired')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Copy Payment Link' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show Fullscreen QR' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open payment link' })).not.toBeInTheDocument();
+  expect(button('Start New Assisted Order')).toBeEnabled();
+});

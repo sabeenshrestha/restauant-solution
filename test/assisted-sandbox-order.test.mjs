@@ -19,6 +19,22 @@ test('S18 QR uses a payment-only URL, not a reusable table code', async () => {
   assert.match(await renderAssistedPayQr(url.href), /^data:image\/png;base64,/);
 });
 
+test('S18 unopened link has the same expiry on the guest and staff screens', async () => {
+  const key = '4'.repeat(64);
+  const row = { createdAt: now };
+  const db = { collection: () => ({ findOne: async () => row }) };
+  const neverCallStripe = async () => assert.fail('An unopened bill must not query Stripe');
+  for (const [ms, guest, staff] of [
+    [14 * 60_000, 'ready', 'not_started'],
+    [15 * 60_000 - 1, 'ready', 'not_started'],
+    [15 * 60_000, 'expired', 'expired'],
+  ]) {
+    const at = new Date(now.getTime() + ms);
+    assert.equal((await guestCheckoutSummary(db, channel, key, at)).state, guest);
+    assert.equal((await recoverGuestCheckout(db, channel, key, config, path(key), neverCallStripe, at)).kind, staff);
+  }
+});
+
 test('S18 authorizes staff at the selected venue and shares one confirmed bill with one kitchen ticket',
   { skip: !process.env.STAFF_TEST_MONGO_URI }, async () => {
     const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
@@ -89,10 +105,11 @@ test('S18 authorizes staff at the selected venue and shares one confirmed bill w
       const paid = async () => Response.json({ id: stripeId, livemode: false, mode: 'payment', status: 'complete',
         payment_status: 'paid', payment_intent: 'pi_One', client_reference_id: row.reference,
         currency: 'aud', amount_total: 800, success_url: `${config.origin}${path(key)}&stripe=returned` });
+      const afterExpiry = new Date(now.getTime() + 16 * 60_000);
       const results = await Promise.all([
         reconcileSandboxCheckoutCompletion(db, config, stripeId, paid),
-        recoverGuestCheckout(db, channel, key, config, path(key), paid),
-        recoverGuestCheckout(db, channel, key, config, path(key), paid),
+        recoverGuestCheckout(db, channel, key, config, path(key), paid, afterExpiry),
+        recoverGuestCheckout(db, channel, key, config, path(key), paid, afterExpiry),
       ]);
       assert.deepEqual(results, ['acknowledged', { kind: 'paid', dispatch: 'sent' }, { kind: 'paid', dispatch: 'sent' }]);
       assert.equal(await db.collection('orders').countDocuments(), 1);
