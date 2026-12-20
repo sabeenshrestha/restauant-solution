@@ -6,6 +6,7 @@ const outline = {
   refund: 'M5 8a8 8 0 1 1-1 8M4 4v5h5m6 1h-4a2 2 0 0 0 0 4h2a2 2 0 0 1 0 4H9m3-10v12',
   transfer: 'M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4',
   expediter: 'M3 16h18M5 14a7 7 0 0 1 14 0M12 7V5m-8 14h16',
+  checklist: 'M7 4H5v17h14V4h-2M8 3h8v4H8zM8 12l1 1 2-2m2 2h3m-8 4 1 1 2-2m2 2h3',
   overview: 'M3 4h7v7H3zM14 4h7v4h-7zM14 12h7v8h-7zM3 15h7v5H3z',
   addVenue: 'M4 21V4h10v17M2 21h14M7 8h4m-4 4h4m-4 4h4m8-8v8m-4-4h8',
   venue: 'M4 10v11h16V10M3 7l2-4h14l2 4v2a3 3 0 0 1-5 2 3 3 0 0 1-4 0 3 3 0 0 1-4 0 3 3 0 0 1-5-2V7Zm5 0h8m-6 14v-6h4v6',

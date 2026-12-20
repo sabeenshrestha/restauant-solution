@@ -61,6 +61,7 @@ export function VenueNavigation({ venue, venueName, roleLabel, feedbackQr, curre
     ['Stations', 'settings#stations', 'stations'],
     ['Feedback & alerts', 'settings#feedback-settings', 'mail'],
     ['Overview', '', 'overview'],
+    ['Setup checklist', 'setup-checklist', 'checklist'],
     ['Whole-order expediter', 'expediter', 'expediter'],
     ['Refund decision & history', 'refund-decisions', 'refund'],
     ['Order & payment lookup', 'order-lookup', 'orderLookup'],
