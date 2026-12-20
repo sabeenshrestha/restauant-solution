@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import QRCode from 'qrcode';
+import { priceChoices } from '../state/menu-choices.mjs';
 import { checkoutLines, reviewGuestCart } from './cart-review.mjs';
 import { publicView, readGuestMenuInSnapshot } from './menu.mjs';
 import { isTableQrToken, runSnapshot } from './table-qr.mjs';
@@ -16,6 +17,9 @@ const minute = 60_000;
 const collection = 'guestCheckoutTests';
 const stripeVersion = '2026-11-18.endive';
 const stripeSessions = 'https://api.stripe.com/v1/checkout/sessions';
+const generation = row => row.checkoutGeneration ?? 0;
+const generationFilter = row => generation(row) === 0 ? { checkoutGeneration: { $exists: false } } : { checkoutGeneration: generation(row) };
+const maxRetries = 8;
 const sandboxSessionId = /^cs_test_[A-Za-z0-9]{10,160}$/;
 
 export function previewCheckoutConfig(env = process.env) {
@@ -205,22 +209,85 @@ export async function startGuestCheckout(db, token, key, now = new Date(), confi
     if (JSON.stringify(snapshot.table) !== JSON.stringify(row.table) ||
       JSON.stringify(lines) !== JSON.stringify(row.lines)) return { failure: mismatch };
 
-    const dispatchEnabled = config?.dispatchVenue === snapshot.table.venueId;
-    if (row.assistedBy && !dispatchEnabled) return { failure: notFound };
-    const tableLookup = row.assistedBy ? { _id: row.assistedTable } : { orderingTokenDigest: digest(token) };
-    const dispatchSnapshot = dispatchEnabled
-      ? await snapshotSandboxDispatch(db, snapshot, tableLookup, row.cart, row.lines, session) : null;
-    if (dispatchEnabled && !dispatchSnapshot) return { failure: { kind: 'routing_unavailable' } };
+    return reserveCheckout(db, token, row, row.cart, lines, snapshot, now, config, session);
+  });
+}
 
-    // Conflict with publication, settings, ordering pause, venue retirement, and QR changes.
-    const venue = await db.collection('venues').updateOne({ _id: snapshot.venue._id, active },
-      { $inc: { guestCheckoutTestSequence: 1 } }, { session });
-    const table = await db.collection('diningTables').updateOne({ venueId: snapshot.venue._id,
-      ...tableLookup, active }, { $inc: { guestCheckoutTestSequence: 1 } }, { session });
-    if (!venue.matchedCount || !table.matchedCount) return { failure: notFound };
-    const updates = { startedAt: now, ...(dispatchSnapshot && { dispatchSnapshot }) };
-    await rows.updateOne({ _id }, { $set: updates }, { session });
-    return { row: { ...row, ...updates } };
+async function reserveCheckout(db, token, row, cart, lines, snapshot, now, config, session, priorSessionId = undefined) {
+  const dispatchEnabled = config?.dispatchVenue === snapshot.table.venueId;
+  if (row.assistedBy && !dispatchEnabled) return { failure: notFound };
+  const tableLookup = row.assistedBy ? { _id: row.assistedTable } : { orderingTokenDigest: digest(token) };
+  const dispatchSnapshot = dispatchEnabled
+    ? await snapshotSandboxDispatch(db, snapshot, tableLookup, cart, lines, session) : null;
+  if (dispatchEnabled && !dispatchSnapshot) return { failure: { kind: 'routing_unavailable' } };
+  if (dispatchSnapshot && row.dispatchSnapshot) dispatchSnapshot.orderId = row.dispatchSnapshot.orderId;
+
+  // Conflict with publication, settings, ordering pause, venue retirement, and QR changes.
+  const venue = await db.collection('venues').updateOne({ _id: snapshot.venue._id, active },
+    { $inc: { guestCheckoutTestSequence: 1 } }, { session });
+  const table = await db.collection('diningTables').updateOne({ venueId: snapshot.venue._id,
+    ...tableLookup, active }, { $inc: { guestCheckoutTestSequence: 1 } }, { session });
+  if (!venue.matchedCount || !table.matchedCount) return { failure: notFound };
+
+  const updates = { startedAt: now, ...(dispatchSnapshot && { dispatchSnapshot }),
+    ...(priorSessionId && { checkoutGeneration: generation(row) + 1, cart, lines, totalCents: cart.totalCents, table: snapshot.table }) };
+  const filter = { _id: row._id, ...generationFilter(row), paidConfirmedAt: { $exists: false },
+    cancelledAt: { $exists: false }, ...(priorSessionId ? { stripeSessionId: priorSessionId } : { startedAt: { $exists: false } }) };
+  const change = await db.collection(collection).updateOne(filter, { $set: updates, ...(priorSessionId && {
+    $unset: { stripeSessionId: '', ...(!dispatchSnapshot && { dispatchSnapshot: '' }) },
+    $push: { retiredCheckouts: { generation: generation(row), sessionId: priorSessionId, totalCents: row.totalCents, closedAt: now } },
+  }) }, { session });
+  if (!change.matchedCount) return { failure: { kind: 'checking' } };
+  const reserved = { ...row, ...updates };
+  if (priorSessionId) delete reserved.stripeSessionId;
+  return { row: reserved };
+}
+
+function recoveryCart(row, menu) {
+  const items = new Map(menu.items.map(item => [item.id, item]));
+  const lines = row.cart.lines.flatMap(line => {
+    const item = items.get(line.id);
+    const price = item && item.dealKey === line.dealKey && priceChoices(item, line.optionIds);
+    return price ? [{ ...line, unitPriceCents: price.unitPriceCents }] : [];
+  });
+  return { revision: menu.revision, lines, totalCents: lines.reduce((sum, line) => sum + line.unitPriceCents * line.quantity, 0) };
+}
+
+export async function retryGuestCheckout(db, token, key, config, returnPath, expectedGeneration, acceptedQuote, send = fetch, now = new Date()) {
+  const _id = checkoutId(token, key);
+  const original = await db.collection(collection).findOne({ _id });
+  if (!original || generation(original) !== expectedGeneration) return { status: await recoverGuestCheckout(db, token, key, config, returnPath, send, now) };
+  const status = await recoverGuestCheckout(db, token, key, config, returnPath, send, now);
+  if (status.kind !== 'retryable' || status.checkoutGeneration !== expectedGeneration) return { status };
+  // Legacy provider discovery can link a formerly unknown session; the
+  // transaction requires the exact terminal session and current generation.
+  const checked = await db.collection(collection).findOne({ _id });
+  if (!checked || generation(checked) !== expectedGeneration || !checked.stripeSessionId ||
+      (original.stripeSessionId && original.stripeSessionId !== checked.stripeSessionId)) return { status: { kind: 'checking' } };
+  return runSnapshot(db, async session => {
+    const row = await db.collection(collection).findOne({ _id, stripeSessionId: checked.stripeSessionId,
+      ...generationFilter(checked), paidConfirmedAt: { $exists: false }, cancelledAt: { $exists: false } }, { session });
+    if (!row) return { status: { kind: 'checking' } };
+    const snapshot = row.assistedBy
+      ? await readAssistedSnapshot(db, row, now, session)
+      : await readGuestMenuInSnapshot(db, token, now, session, true);
+    if (!snapshot || snapshot.table.venueId !== row.table.venueId || snapshot.table.tableId !== row.table.tableId)
+      return { status: { kind: 'retry_blocked', reason: 'table_unavailable' } };
+    if (snapshot.ordering !== 'open') return { status: { kind: 'retry_blocked', reason: 'ordering_unavailable' } };
+    const cart = recoveryCart(row, snapshot.menu);
+    if (!cart.lines.length) return { status: { kind: 'retry_blocked', reason: 'items_unavailable' } };
+    const { lines, failure } = billEligibility(snapshot, cart);
+    if (failure) return { status: { kind: 'retry_blocked', reason: failure.kind } };
+    const quote = digest(JSON.stringify([row._id, row.stripeSessionId, expectedGeneration, cart, lines, snapshot.table]));
+    if ((JSON.stringify(row.lines) !== JSON.stringify(lines) || JSON.stringify(row.table) !== JSON.stringify(snapshot.table)
+      || acceptedQuote !== undefined) && acceptedQuote !== quote) {
+      return { status: { kind: 'retry_review', checkoutGeneration: expectedGeneration, quote, lines,
+        previousTotalCents: row.totalCents, totalCents: cart.totalCents } };
+    }
+    const reservation = await reserveCheckout(db, token, row, cart, lines, snapshot, now, config, session, row.stripeSessionId);
+    if (!reservation.row) return { status: reservation.failure.kind === 'checking' ? reservation.failure
+      : { kind: 'retry_blocked', reason: reservation.failure.kind } };
+    return reservation;
   });
 }
 
@@ -241,7 +308,9 @@ function checkoutUrl(session) {
 function matchesBill(session, config, row, returnPath) {
   return session?.livemode === false && session.mode === 'payment' && sandboxSessionId.test(session.id) &&
     session.amount_total === row.totalCents && session.currency === 'aud' && session.client_reference_id === row.reference &&
-    session.success_url === callbackUrl(config, returnPath, 'returned');
+    session.success_url === callbackUrl(config, returnPath, 'returned') && (generation(row) === 0
+      ? session.metadata?.checkout_generation === undefined
+      : session.metadata?.checkout_generation === String(generation(row)));
 }
 
 const stripeOptions = config => ({ cache: 'no-store', signal: AbortSignal.timeout(10_000), redirect: 'error',
@@ -251,6 +320,7 @@ export async function stripeTestCheckout(config, row, returnPath, send = fetch) 
   const form = new URLSearchParams({ mode: 'payment', 'allowed_payment_method_types[0]': 'card',
     success_url: callbackUrl(config, returnPath, 'returned'), cancel_url: callbackUrl(config, returnPath, 'cancelled'),
     client_reference_id: row.reference, expires_at: String(Math.floor(row.startedAt.getTime() / 1000) + 3600) });
+  if (generation(row)) form.set('metadata[checkout_generation]', String(generation(row)));
   row.lines.forEach((line, index) => {
     const prefix = `line_items[${index}]`;
     form.set(`${prefix}[quantity]`, String(line.quantity));
@@ -261,7 +331,7 @@ export async function stripeTestCheckout(config, row, returnPath, send = fetch) 
   });
   const options = stripeOptions(config);
   const response = await send(stripeSessions, {
-    ...options, method: 'POST', headers: { ...options.headers, 'Idempotency-Key': `s13-test-${row._id}` }, body: form,
+    ...options, method: 'POST', headers: { ...options.headers, 'Idempotency-Key': `s13-test-${row._id}${generation(row) ? `-retry-${generation(row)}` : ''}` }, body: form,
   });
   if (!response.ok) return null;
   const session = await response.json();
@@ -297,7 +367,7 @@ async function findLegacySession(config, row, returnPath, send) {
 
 export async function linkStripeSession(db, row, id) {
   if (!sandboxSessionId.test(id)) return false;
-  const linked = await db.collection(collection).updateOne({ _id: row._id, startedAt: row.startedAt,
+  const linked = await db.collection(collection).updateOne({ _id: row._id, startedAt: row.startedAt, ...generationFilter(row),
     $or: [{ stripeSessionId: { $exists: false } }, { stripeSessionId: id }] }, { $set: { stripeSessionId: id } });
   return linked.matchedCount === 1;
 }
@@ -356,7 +426,19 @@ export async function recoverGuestCheckout(db, token, key, config, returnPath, s
   if (isPaidSession(session)) {
     return confirmSandboxPayment(db, row, session.id, config);
   }
-  if (session.status === 'expired' && session.payment_status === 'unpaid') return { kind: 'expired' };
+  if (session.status === 'expired' && session.payment_status === 'unpaid') {
+    // An expired Checkout session cannot accept payment, but do not release
+    // the slot while Stripe still reports an attached, unsettled intent.
+    if (session.payment_intent !== null) {
+      if (typeof session.payment_intent !== 'string' || !/^pi_[A-Za-z0-9]+$/.test(session.payment_intent)) return { kind: 'checking' };
+      const response = await send(`https://api.stripe.com/v1/payment_intents/${session.payment_intent}`, stripeOptions(config));
+      if (!response.ok) return { kind: 'checking' };
+      const intent = await response.json();
+      if (intent?.id !== session.payment_intent || intent.livemode !== false ||
+        intent.status !== 'canceled' || intent.amount_received !== 0) return { kind: 'checking' };
+    }
+    return generation(row) < maxRetries ? { kind: 'retryable', checkoutGeneration: generation(row) } : close;
+  }
   const url = session.status === 'open' && session.payment_status === 'unpaid' ? checkoutUrl(session) : null;
   return url ? { kind: 'open', url } : { kind: 'checking' };
 }

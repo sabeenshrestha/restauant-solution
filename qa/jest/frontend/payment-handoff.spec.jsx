@@ -83,3 +83,40 @@ test('confirmed payment under refund review does not ask the guest to pay again'
   expect(screen.getByText('Payment Confirmed')).toBeVisible();
   expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
 });
+
+test('expired checkout keeps the reference and requires explicit acceptance of updated terms', async () => {
+  const next = { ok: true, json: async () => ({ kind: 'retryable', checkoutGeneration: 0 }) };
+  global.fetch = jest.fn().mockResolvedValueOnce(next)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ kind: 'retry_review', checkoutGeneration: 0,
+      quote: 'b'.repeat(64), previousTotalCents: 7450, totalCents: 5200, lines: summary.lines.slice(0, 1) }) })
+    .mockResolvedValueOnce({ ok: false, json: async () => ({ kind: 'checking' }) });
+  render(<PaymentHandoff {...props} returned />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try payment again' }));
+  expect(await screen.findByRole('heading', { name: 'Review changed bill' })).toBeVisible();
+  const proposal = within(screen.getByRole('region', { name: 'Updated order summary' }));
+  expect(proposal.getByText('A$74.50')).toBeVisible();
+  expect(proposal.getAllByText('A$52.00')).toHaveLength(2);
+  expect(proposal.queryByText('Truffle Fries')).not.toBeInTheDocument();
+  expect(screen.getByText('#ORD-4821')).toBeVisible();
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Accept updated bill & retry' }));
+  expect(await screen.findByRole('heading', { name: 'Checking payment' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Try payment again' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Return to cart' })).not.toBeInTheDocument();
+  expect(global.fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+    { action: 'status', key: props.attempt },
+    { action: 'retry', key: props.attempt, checkoutGeneration: 0 },
+    { action: 'retry', key: props.attempt, checkoutGeneration: 0, quote: 'b'.repeat(64) },
+  ]);
+});
+
+test('a prior tab displays the winning payment total and cannot retry a paid bill', async () => {
+  const updated = { lines: summary.lines.slice(0, 1), totalCents: 5200, table: summary.table };
+  global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ kind: 'retryable', checkoutGeneration: 0 }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ kind: 'paid', bill: updated }) });
+  render(<PaymentHandoff {...props} returned />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try payment again' }));
+  expect(await screen.findByRole('heading', { name: 'A$52.00' })).toBeVisible();
+  expect(screen.queryByText('A$74.50')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Try payment again' })).not.toBeInTheDocument();
+});

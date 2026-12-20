@@ -81,3 +81,17 @@ test('staff see paid availability exceptions as refund review, not awaiting paym
   expect(screen.queryByRole('button', { name: 'Copy Payment Link' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Cancel Unpaid Order' })).not.toBeInTheDocument();
 });
+
+test('staff keep sharing the same link after confirmed Stripe expiry, rather than making a new bill', async () => {
+  globalThis.fetch = jest.fn().mockResolvedValueOnce(response('prepared', prepared))
+    .mockResolvedValueOnce(response('retryable', { checkoutGeneration: 0 }));
+  render(<AssistedOrder venueId={venueId} workspace={workspace} />);
+  seed();
+  fireEvent.click(button('Submit Order & Generate Guest Link'));
+  await screen.findByText('#ORD-TEST');
+  fireEvent.click(button('Check Payment Status'));
+  expect(await screen.findByText(/retry from the same guest link/)).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Open payment link' })).toHaveAttribute('href', prepared.url);
+  expect(button('Start New Assisted Order')).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Cancel Unpaid Order' })).not.toBeInTheDocument();
+});

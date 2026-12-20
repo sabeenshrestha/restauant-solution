@@ -2,7 +2,7 @@
 
 **Sandbox Stripe-to-kitchen (PAY-01/KIT-01):** [Preview accepted one confirmed payment and one kitchen ticket](#sandbox-payment-qa) in the gated test venue; reload did not duplicate either. The Preview callback is implemented in this change; hosted no-return acceptance and wider routing acceptance remain open.
 
-**S14 Payment return and recovery:** [Preview confirmed the original Sandbox bill on return and reopen](#sandbox-payment-qa) without a second payment. An unconfirmed outcome stays at Checking payment; an open checkout can resume. Expired-payment recovery and S15 receipts are not signed off.
+**S14 Payment return and recovery:** [Preview confirmed the original Sandbox bill on return and reopen](#sandbox-payment-qa) without a second payment. An unconfirmed outcome stays at Checking payment; an open checkout can resume. Sandbox expiry retry now keeps the same bill; hosted expiry and decline QA remain open.
 
 **S13 Guest payment handoff:** [Protected Preview successfully handed off to Stripe Sandbox](#sandbox-payment-qa). Test checkout uses `GUEST_CHECKOUT_TEST_ENABLED=true`, a Sandbox server key in `STRIPE_CHECKOUT_TEST_KEY`, matching `STAFF_APP_URL`, and isolated Preview MongoDB. Production is separate.
 
@@ -31,7 +31,7 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 | PAY-05 · S31 refund decisions and history | In progress | Manager decision ledger, close without refund, and local simulation of refund states and duplicate prevention. | Real provider integration, guest receipts, manual payout and hosted workflow QA remain open. |
 | PAY-04 · S30 cancel unserved quantities | In progress | Manager cancellation, conflict review, queue updates, audit history and awaiting-refund-decision record. | Hosted QA and live paid-order pilot remain; S31 handles financial resolution. |
 | PAY-01 · Confirm payment before dispatch | In progress | [Sandbox handoff and return-triggered dispatch](#sandbox-payment-qa) produced one ticket without duplication on reload. | Hosted webhook delivery and no-return dispatch still need verification; wider payment/dispatch acceptance remains open. |
-| PAY-02 · Recover an interrupted payment | In progress | [S14 confirmed and reopened the original Sandbox bill](#sandbox-payment-qa) without another payment. | Expired-payment recovery is not signed off. |
+| PAY-02 · Recover an interrupted payment | In progress | [S14 confirmed and reopened the original Sandbox bill](#sandbox-payment-qa) without another payment. | Safe retry implemented for confirmed unpaid Stripe expiry; decline resumes the same open checkout. Protected Preview QA remains open. |
 | PAY-03 · S28 staff order lookup and S15 guest receipt | In progress | Staff lookup plus an isolated S15 Sandbox paid receipt for the checkout browser and a separate new-round cart. | Hosted receipt access and second-round QA, Production, confirmed GST and real refund states remain open. |
 | VEN-04 · Transfer one order | In progress | S29 moves one active paid order, retains its original table, refreshes role queues and logs before/after destinations. | Verify on protected Preview and in genuine paid-order pilot QA. |
 | VEN-05 · Audit sensitive actions | In progress | Scoped settings, staff, QR, menu, ordering and assignment history. [S32 Preview QA](#venue-audit-verification) passed search, one-day venue-local filtering and filtered CSV export. | S32 evidence is narrower than VEN-05 acceptance. Verify remaining sensitive events, including cancellation reasons and refund authorisation. |

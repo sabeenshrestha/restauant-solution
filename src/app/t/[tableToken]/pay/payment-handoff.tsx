@@ -11,6 +11,10 @@ type Summary = {
   state: string;
   dispatch?: 'sent' | 'held' | 'review';
 };
+type Bill = Pick<Summary, 'table' | 'lines' | 'totalCents'>;
+type Recovery = { checkoutGeneration: number; quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number };
+type Status = { kind: string; dispatch?: Summary['dispatch']; bill?: Bill; checkoutGeneration?: number;
+  quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number; reason?: string; url?: string };
 type IconName = 'restaurant' | 'receipt' | 'lock' | 'info' | 'check' | 'refresh';
 const icons: Record<IconName, string> = {
   restaurant: 'M4 3v7a3 3 0 0 0 6 0V3M7 3v19M16 3v11h4M20 3c-2 0-4 2-4 4v7m4-11v19',
@@ -35,20 +39,34 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const [blocked, setBlocked] = useState(false);
   const initial = summary.state === 'paid' ? 'paid' : summary.state === 'expired' ? 'expired'
     : returned || cancelled || summary.state === 'started' || summary.state === 'uncertain' ? 'checking' : 'ready';
-  const [stage, setStage] = useState(initial);
+  const [stage, setStage] = useState<string>(initial);
+  const [bill, setBill] = useState<Bill>(summary);
+  const [recovery, setRecovery] = useState<Recovery>();
   const [dispatch, setDispatch] = useState(summary.dispatch);
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
   const running = useRef(false);
-  const location = `${summary.table.floorName} ${summary.table.tableLabel}`;
-  const count = summary.lines.reduce((total, line) => total + line.quantity, 0);
+  const location = `${bill.table.floorName} ${bill.table.tableLabel}`;
+  const count = bill.lines.reduce((total, line) => total + line.quantity, 0);
   const expired = stage === 'expired';
   const canRecover = initial === 'checking';
-  const post = useCallback(async (action: 'open' | 'status') => {
+  const post = useCallback(async (action: 'open' | 'status' | 'retry', selection?: Recovery) => {
     const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, key: attempt }) });
-    return { response, result: await response.json() };
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, key: attempt, ...(selection && { checkoutGeneration: selection.checkoutGeneration, quote: selection.quote }) }) });
+    return { response, result: await response.json() as Status };
   }, [endpoint, attempt]);
+
+  const applyStatus = useCallback((result: Status) => {
+    if (result.bill) setBill(result.bill);
+    if (result.kind === 'paid' && result.dispatch) setDispatch(result.dispatch);
+    if ((result.kind === 'retryable' || result.kind === 'retry_review') && typeof result.checkoutGeneration === 'number') {
+      setRecovery({ checkoutGeneration: result.checkoutGeneration, quote: result.quote, lines: result.lines,
+        previousTotalCents: result.previousTotalCents, totalCents: result.totalCents });
+    } else {
+      setRecovery(undefined);
+    }
+    setStage(current => current === 'paid' ? current : result.kind);
+  }, []);
 
   const check = useCallback(async () => {
     if (running.current) return;
@@ -57,16 +75,14 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
     setRefreshing(true);
     try {
       const { response, result } = await post('status');
-      if (response.ok && result.kind === 'paid' && ['sent', 'held', 'review'].includes(result.dispatch)) setDispatch(result.dispatch);
-      setStage(current => current === 'paid' ? current : response.ok && ['paid', 'open', 'expired'].includes(result.kind)
-        ? result.kind : 'checking');
+      applyStatus(response.ok && ['paid', 'open', 'expired', 'retryable'].includes(result.kind) ? result : { kind: 'checking' });
     } catch {
       setStage(current => current === 'paid' ? current : 'checking');
     } finally {
       running.current = false;
       setRefreshing(false);
     }
-  }, [post]);
+  }, [applyStatus, post]);
 
   useEffect(() => {
     const down = () => setOffline(true);
@@ -81,19 +97,22 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
     };
   }, [canRecover, check]);
 
-  async function checkout() {
-    if (busy || offline || blocked || expired || !['ready', 'open'].includes(stage)) return;
+  async function checkout(selection?: Recovery) {
+    if (running.current || offline || blocked || expired || (!selection && !['ready', 'open'].includes(stage))) return;
+    running.current = true;
     setBusy(true);
     setNotice('');
     try {
-      const { response, result } = await post('open');
-      if (response.ok && result.kind === 'checkout' && new URL(result.url).origin === 'https://checkout.stripe.com') {
+      const { response, result } = await post(selection ? 'retry' : 'open', selection);
+      if (response.ok && result.kind === 'checkout' && result.url && new URL(result.url).origin === 'https://checkout.stripe.com') {
         window.location.assign(result.url);
         return;
       }
-      if (response.ok && (result.kind === 'paid' || result.kind === 'expired')) {
-        if (result.kind === 'paid' && ['sent', 'held', 'review'].includes(result.dispatch)) setDispatch(result.dispatch);
-        setStage(result.kind);
+      if (response.ok && ['paid', 'expired', 'retryable', 'retry_review', 'retry_blocked'].includes(result.kind)) {
+        applyStatus(result);
+        if (result.kind === 'retry_blocked') setNotice(result.reason === 'ordering_unavailable'
+          ? 'New orders are paused or outside service hours. Keep this bill and check again when service resumes.'
+          : 'This bill can’t be paid at the moment. Keep its reference and ask staff for help.');
       } else if (response.status === 409) {
         setBlocked(true);
         setNotice(result.kind === 'routing_unavailable'
@@ -108,10 +127,12 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       setStage('checking');
       setNotice('Couldn’t connect. Keep this link and try again when you’re online.');
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }
 
+  const expiredStatus = expired || ['retryable', 'retry_review', 'retry_blocked'].includes(stage);
   return <div className="s13-page">
     <header className="s13-bar"><div>
       <span className="s13-restaurant"><Icon name="restaurant" /></span>
@@ -122,12 +143,16 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       {stage !== 'ready' && <section className="s14-status s13-card" aria-label="Payment status">
         <span className="s14-icon"><Icon name={stage === 'paid' ? 'check' : 'refresh'} /></span>
         <p className="s13-pill" role="status"><i aria-hidden="true" />{stage === 'paid' ? 'Payment Confirmed' :
-          stage === 'expired' ? 'Checkout expired' : stage === 'open' ? 'Payment not completed' : 'Payment Pending'}</p>
-        <h1>{stage === 'paid' ? format(summary.totalCents) : stage === 'expired' ? 'Payment link expired'
+          expiredStatus ? 'Checkout expired' : stage === 'open' ? 'Payment not completed' : 'Payment Pending'}</p>
+        <h1>{stage === 'paid' ? format(bill.totalCents) : stage === 'retry_review' ? 'Review changed bill'
+          : expiredStatus ? 'Payment link expired'
           : stage === 'open' ? 'Resume your checkout' : offline ? 'Connection lost' : 'Checking payment'}</h1>
         <p>{stage === 'paid' ? 'Paid via Stripe Checkout (sandbox test).'
-          : stage === 'expired' ? 'This link can no longer accept payment.'
-          : stage === 'open' ? 'Reopen the same Stripe checkout. A new payment attempt won’t be created.'
+          : stage === 'retryable' ? 'Stripe confirmed the previous checkout expired without payment. You can try again with the same order reference.'
+          : stage === 'retry_review' ? 'Review the available items and new total before opening another checkout.'
+          : stage === 'retry_blocked' ? 'No new payment attempt was started.'
+          : expired ? 'This link can no longer accept payment.'
+          : stage === 'open' ? 'Reopen the same Stripe checkout. If your card was declined, try another card there.'
           : 'Keep this bill link and check again when you’re online. Don’t pay again while the outcome is unknown.'}</p>
       </section>}
 
@@ -140,16 +165,26 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         <div><span>Location</span><strong>{location}</strong></div>
       </section>
       <section className="s13-card" id="bill-summary" aria-labelledby="bill-heading">
-        <div className="s13-summary-bar"><h2 id="bill-heading">Order Summary</h2><span>{count} {count === 1 ? 'item' : 'items'}</span></div>
-        <ul>{summary.lines.map(line => <li key={line.id}>
+        <div className="s13-summary-bar"><h2 id="bill-heading">{stage === 'retry_review' ? 'Previous Order Summary' : 'Order Summary'}</h2><span>{count} {count === 1 ? 'item' : 'items'}</span></div>
+        <ul>{bill.lines.map(line => <li key={line.id}>
           <b>{line.quantity}x</b>
           <span>{line.name}{line.choices.length > 0 && <small>{line.choices.join(' · ')}</small>}</span>
           <span>{format(line.quantity * line.unitCents)}</span>
         </li>)}</ul>
-        <div className="s13-totals"><div><span>Subtotal</span><span>{format(summary.totalCents)}</span></div>
-          <div><strong>Total</strong><strong>{format(summary.totalCents)}</strong></div>
+        <div className="s13-totals"><div><span>Subtotal</span><span>{format(bill.totalCents)}</span></div>
+          <div><strong>Total</strong><strong>{format(bill.totalCents)}</strong></div>
         </div>
       </section>
+      {stage === 'retry_review' && recovery?.lines && recovery.totalCents !== undefined &&
+        <section className="s13-card" aria-labelledby="retry-review">
+          <div className="s13-summary-bar"><h2 id="retry-review">Updated order summary</h2></div>
+          <ul>{recovery.lines.map(line => <li key={line.id}>
+            <b>{line.quantity}x</b><span>{line.name}{line.choices.length > 0 && <small>{line.choices.join(' · ')}</small>}</span>
+            <span>{format(line.unitCents * line.quantity)}</span>
+          </li>)}</ul>
+          <div className="s13-totals"><div><span>Previous total</span><span>{format(recovery.previousTotalCents ?? bill.totalCents)}</span></div>
+            <div><strong>Updated total</strong><strong>{format(recovery.totalCents)}</strong></div></div>
+        </section>}
       {notice && stage !== 'paid' && <p className="s13-message" role="alert">{notice}</p>}
       {stage === 'paid' && receiptHref && <a className="s13-checkout" href={receiptHref}><Icon name="receipt" />View receipt</a>}
       {stage === 'paid' ? <p className="s13-message">{dispatch === 'sent' && receiptHref ? 'Test order sent to the kitchen.'
@@ -157,7 +192,11 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review. No refund has been issued.'
         : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
         : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.'}</p>
-        : stage === 'checking' ? <button className="s13-checkout" type="button" disabled={refreshing || offline}
+        : (stage === 'retryable' || stage === 'retry_review') && recovery
+          ? <button className="s13-checkout" type="button" disabled={busy || refreshing || offline}
+            onClick={() => void checkout(recovery)}><Icon name="lock" />{busy ? 'Checking bill…'
+              : stage === 'retry_review' ? 'Accept updated bill & retry' : 'Try payment again'}</button>
+        : stage === 'checking' || stage === 'retry_blocked' ? <button className="s13-checkout" type="button" disabled={busy || refreshing || offline}
           onClick={() => void check()}><Icon name="refresh" />{refreshing ? 'Checking status…' : 'Check status again'}</button>
         : blocked || expired ? cartHref ? <a href={cartHref}>Return to cart</a> : <p className="s13-message">Ask staff for help with this bill.</p>
         : <button className="s13-checkout" type="button" disabled={busy || offline} onClick={() => void checkout()}>
