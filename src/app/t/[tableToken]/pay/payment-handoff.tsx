@@ -15,13 +15,19 @@ type Bill = Pick<Summary, 'table' | 'lines' | 'totalCents'>;
 type Recovery = { checkoutGeneration: number; quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number };
 type Status = { kind: string; dispatch?: Summary['dispatch']; bill?: Bill; checkoutGeneration?: number;
   quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number; reason?: string; url?: string };
-type IconName = 'restaurant' | 'receipt' | 'lock' | 'info' | 'check' | 'refresh';
+type IconName = 'restaurant' | 'receipt' | 'lock' | 'info' | 'check' | 'refresh' | 'alert' | 'wifi' | 'kitchen' | 'card' | 'help' | 'clock';
 const icons: Record<IconName, string> = {
   restaurant: 'M4 3v7a3 3 0 0 0 6 0V3M7 3v19M16 3v11h4M20 3c-2 0-4 2-4 4v7m4-11v19',
   receipt: 'M6 3l2 2 2-2 2 2 2-2 2 2 2-2v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3h3zm0 13h9v3a2 2 0 0 0 2 2M9 8h6m-6 3h6',
   lock: 'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',
   check: 'm6 12 4 4 8-8',
   refresh: 'M20 8a8 8 0 1 0 0 8M20 3v5h-5',
+  alert: 'M12 7v6m0 4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
+  wifi: 'm3 3 18 18M3 9a15 15 0 0 1 3-2m4-1a15 15 0 0 1 11 4M6 13a10 10 0 0 1 4-2m4 0 4 2m-9 4a5 5 0 0 1 6 0m-3 4h.01',
+  kitchen: 'M5 13h12v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5Zm12 2 5-2M8 10c2-3-2-3 0-6m4 6c2-3-2-3 0-6',
+  card: 'M3 5h18v14H3zM3 10h18M7 15h4',
+  help: 'M4 13v-2a8 8 0 0 1 16 0v2m-16 0h3v5H4zM17 13h3v5h-3zm3 5a3 3 0 0 1-3 3h-5',
+  clock: 'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
   info: 'M12 10v7m0-10h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
 };
 function Icon({ name }: { name: IconName }) {
@@ -30,6 +36,14 @@ function Icon({ name }: { name: IconName }) {
 }
 
 const format = (value: number) => `A$${(value / 100).toFixed(2)}`;
+
+function BillLines({ lines }: { lines: Summary['lines'] }) {
+  return <ul>{lines.map(line => <li key={line.id}>
+    <b>{line.quantity}x</b>
+    <span>{line.name}{line.choices.length > 0 && <small>{line.choices.join(' · ')}</small>}</span>
+    <span>{format(line.quantity * line.unitCents)}</span>
+  </li>)}</ul>;
+}
 
 export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled, cartHref, receiptHref }: {
   summary: Summary; endpoint: string; attempt: string; returned: boolean; cancelled: boolean; cartHref?: string; receiptHref?: string;
@@ -45,6 +59,8 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const [dispatch, setDispatch] = useState(summary.dispatch);
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const orderDetails = useRef<HTMLDetailsElement>(null);
   const running = useRef(false);
   const location = `${bill.table.floorName} ${bill.table.tableLabel}`;
   const count = bill.lines.reduce((total, line) => total + line.quantity, 0);
@@ -132,80 +148,151 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
     }
   }
 
-  const expiredStatus = expired || ['retryable', 'retry_review', 'retry_blocked'].includes(stage);
-  return <div className="s13-page">
+  const ready = stage === 'ready';
+  const paid = stage === 'paid';
+  const pending = stage === 'checking';
+  const open = stage === 'open';
+  const review = stage === 'retry_review';
+  const statusLabel = paid ? 'Payment Confirmed' : pending ? offline ? 'Connection Lost • Pending' : 'Payment Pending'
+    : open ? 'Payment not completed' : 'Checkout expired';
+  const paidMessage = dispatch === 'sent' && receiptHref ? 'Test order sent to the kitchen.'
+    : dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
+    : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review. No refund has been issued.'
+    : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
+    : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.';
+  const statusPill = <p className="s14-pill" data-tone={paid ? 'paid' : pending ? 'pending' : 'unpaid'} role="status">
+    <Icon name={paid ? 'check' : pending ? offline ? 'wifi' : 'clock' : 'alert'} />{statusLabel}
+  </p>;
+  const checkoutAction = (stage === 'retryable' || review) && recovery
+    ? <button className="s13-checkout" type="button" disabled={busy || refreshing || offline} onClick={() => void checkout(recovery)}>
+      <Icon name="refresh" />{busy ? 'Checking bill…' : review ? 'Accept updated bill & retry' : 'Try payment again'}
+    </button>
+    : pending || stage === 'retry_blocked'
+      ? <button className="s13-checkout" type="button" disabled={busy || refreshing || offline} onClick={() => void check()}>
+        <Icon name="refresh" />{refreshing ? 'Checking status…' : 'Check status again'}
+      </button>
+      : blocked || expired
+        ? cartHref ? <a className={ready ? undefined : 's14-secondary'} href={cartHref}>Return to cart</a>
+          : ready ? <p className="s13-message">Ask staff for help with this bill.</p> : null
+        : <button className="s13-checkout" type="button" disabled={busy || offline} onClick={() => void checkout()}>
+          <Icon name={open ? 'refresh' : 'lock'} />{busy ? 'Connecting to Stripe…' : open ? 'Resume secure checkout' : 'Continue to secure checkout'}
+        </button>;
+  const heading = review ? 'Review changed bill' : pending ? 'Checking payment'
+    : open ? 'Payment was not completed' : 'Payment link expired';
+  const description = open ? 'Your order is still saved. Resume the same Stripe checkout. If your card was declined, try a different card there.'
+    : pending ? offline ? 'Your connection dropped while checking your payment. Your order is saved while we wait to reconnect.'
+      : 'Your order is saved while we verify the outcome with Stripe. Don’t pay again while it’s unknown.'
+    : review ? 'Review the available items and new total before opening another checkout.'
+    : stage === 'retryable' ? 'Stripe confirmed the previous checkout expired without payment. You can try again with the same order reference.'
+    : stage === 'retry_blocked' ? 'No new payment attempt was started.' : 'This link can no longer accept payment.';
+  const venue = ready ? bill.table.venueName : `${bill.table.venueName} • ${location}`;
+
+  return <div className={ready ? 's13-page' : 's13-page s14-page'}>
     <header className="s13-bar"><div>
       <span className="s13-restaurant"><Icon name="restaurant" /></span>
-      <span className="s13-venue" title={summary.table.venueName}>{summary.table.venueName}</span>
-      <a className="s13-receipt" href="#bill-summary" aria-label="View order summary"><Icon name="receipt" /></a>
+      <span className="s13-venue" title={venue}>{venue}</span>
+      {ready ? <a className="s13-receipt" href="#bill-summary" aria-label="View order summary"><Icon name="receipt" /></a>
+        : <button className="s13-receipt s14-summary-button" type="button" aria-label="View order summary" onClick={() => {
+          const details = orderDetails.current;
+          if (!details) return;
+          details.open = true;
+          details.querySelector('summary')?.focus();
+          details.scrollIntoView?.({ block: 'start' });
+        }}><Icon name="receipt" /></button>}
     </div></header>
-    <main className="s13-main">
-      {stage !== 'ready' && <section className="s14-status s13-card" aria-label="Payment status">
-        <span className="s14-icon"><Icon name={stage === 'paid' ? 'check' : 'refresh'} /></span>
-        <p className="s13-pill" role="status"><i aria-hidden="true" />{stage === 'paid' ? 'Payment Confirmed' :
-          expiredStatus ? 'Checkout expired' : stage === 'open' ? 'Payment not completed' : 'Payment Pending'}</p>
-        <h1>{stage === 'paid' ? format(bill.totalCents) : stage === 'retry_review' ? 'Review changed bill'
-          : expiredStatus ? 'Payment link expired'
-          : stage === 'open' ? 'Resume your checkout' : offline ? 'Connection lost' : 'Checking payment'}</h1>
-        <p>{stage === 'paid' ? 'Paid via Stripe Checkout (sandbox test).'
-          : stage === 'retryable' ? 'Stripe confirmed the previous checkout expired without payment. You can try again with the same order reference.'
-          : stage === 'retry_review' ? 'Review the available items and new total before opening another checkout.'
-          : stage === 'retry_blocked' ? 'No new payment attempt was started.'
-          : expired ? 'This link can no longer accept payment.'
-          : stage === 'open' ? 'Reopen the same Stripe checkout. If your card was declined, try another card there.'
-          : 'Keep this bill link and check again when you’re online. Don’t pay again while the outcome is unknown.'}</p>
-      </section>}
-
-      {stage === 'ready' && <section className="s13-intro" aria-label="Payment status">
+    {ready ? <main className="s13-main">
+      <section className="s13-intro" aria-label="Payment status">
         <span className="s13-pill"><i aria-hidden="true" />{blocked ? 'Review required' : 'Ready to Pay'}</span>
         <h1>Review &amp; pay your bill</h1>
-      </section>}
+      </section>
       <section className="s13-reference" aria-label="Order reference">
         <div><span>Order Reference</span><strong>#{summary.reference}</strong></div>
         <div><span>Location</span><strong>{location}</strong></div>
       </section>
       <section className="s13-card" id="bill-summary" aria-labelledby="bill-heading">
-        <div className="s13-summary-bar"><h2 id="bill-heading">{stage === 'retry_review' ? 'Previous Order Summary' : 'Order Summary'}</h2><span>{count} {count === 1 ? 'item' : 'items'}</span></div>
-        <ul>{bill.lines.map(line => <li key={line.id}>
-          <b>{line.quantity}x</b>
-          <span>{line.name}{line.choices.length > 0 && <small>{line.choices.join(' · ')}</small>}</span>
-          <span>{format(line.quantity * line.unitCents)}</span>
-        </li>)}</ul>
+        <div className="s13-summary-bar"><h2 id="bill-heading">Order Summary</h2><span>{count} {count === 1 ? 'item' : 'items'}</span></div>
+        <BillLines lines={bill.lines} />
         <div className="s13-totals"><div><span>Subtotal</span><span>{format(bill.totalCents)}</span></div>
-          <div><strong>Total</strong><strong>{format(bill.totalCents)}</strong></div>
-        </div>
+          <div><strong>Total</strong><strong>{format(bill.totalCents)}</strong></div></div>
       </section>
-      {stage === 'retry_review' && recovery?.lines && recovery.totalCents !== undefined &&
-        <section className="s13-card" aria-labelledby="retry-review">
-          <div className="s13-summary-bar"><h2 id="retry-review">Updated order summary</h2></div>
-          <ul>{recovery.lines.map(line => <li key={line.id}>
-            <b>{line.quantity}x</b><span>{line.name}{line.choices.length > 0 && <small>{line.choices.join(' · ')}</small>}</span>
-            <span>{format(line.unitCents * line.quantity)}</span>
-          </li>)}</ul>
-          <div className="s13-totals"><div><span>Previous total</span><span>{format(recovery.previousTotalCents ?? bill.totalCents)}</span></div>
-            <div><strong>Updated total</strong><strong>{format(recovery.totalCents)}</strong></div></div>
-        </section>}
-      {notice && stage !== 'paid' && <p className="s13-message" role="alert">{notice}</p>}
-      {stage === 'paid' && receiptHref && <a className="s13-checkout" href={receiptHref}><Icon name="receipt" />View receipt</a>}
-      {stage === 'paid' ? <p className="s13-message">{dispatch === 'sent' && receiptHref ? 'Test order sent to the kitchen.'
-        : dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
-        : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review. No refund has been issued.'
-        : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
-        : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.'}</p>
-        : (stage === 'retryable' || stage === 'retry_review') && recovery
-          ? <button className="s13-checkout" type="button" disabled={busy || refreshing || offline}
-            onClick={() => void checkout(recovery)}><Icon name="lock" />{busy ? 'Checking bill…'
-              : stage === 'retry_review' ? 'Accept updated bill & retry' : 'Try payment again'}</button>
-        : stage === 'checking' || stage === 'retry_blocked' ? <button className="s13-checkout" type="button" disabled={busy || refreshing || offline}
-          onClick={() => void check()}><Icon name="refresh" />{refreshing ? 'Checking status…' : 'Check status again'}</button>
-        : blocked || expired ? cartHref ? <a href={cartHref}>Return to cart</a> : <p className="s13-message">Ask staff for help with this bill.</p>
-        : <button className="s13-checkout" type="button" disabled={busy || offline} onClick={() => void checkout()}>
-          <Icon name="lock" />{busy ? 'Connecting to Stripe…' : stage === 'open' ? 'Resume secure checkout' : 'Continue to secure checkout'}
-        </button>}
+      {notice && <p className="s13-message" role="alert">{notice}</p>}
+      {checkoutAction}
       <aside className="s13-security" aria-label="Payment security information"><Icon name="info" /><p>
         Stripe hosts card entry securely. Opening this same link on a second phone uses the same payment attempt.
       </p></aside>
       <p className="s13-test">Stripe test mode only. No real charge.</p>
-    </main>
+    </main> : <main className="s13-main s14-main">
+      {paid ? <section className="s14-paid s14-card" aria-label="Payment status">
+        <div className="s14-paid-top">{statusPill}</div>
+        <h1>{format(bill.totalCents)}</h1>
+        <p>Paid via Stripe Checkout (Sandbox).</p>
+        <dl className="s14-paid-reference" aria-label="Order reference">
+          <div><dt>Order Reference</dt><dd>#{summary.reference}</dd></div>
+          <div><dt>Table Location</dt><dd>{location}</dd></div>
+        </dl>
+      </section> : <>
+        <section className="s14-intro" aria-label="Payment status">
+          {statusPill}<h1>{heading}</h1><p>{description}</p>
+        </section>
+        <section className="s14-card s14-bill" aria-label="Order reference">
+          <dl>
+            <div><dt>Order Reference</dt><dd>#{summary.reference}</dd></div>
+            <div><dt>{review ? 'Previous Total' : pending ? 'Total' : 'Total Due'}</dt><dd>{format(bill.totalCents)}</dd></div>
+            <div><dt>Location</dt><dd>{location}</dd></div>
+          </dl>
+        </section>
+      </>}
+
+      {review && recovery?.lines && recovery.totalCents !== undefined &&
+        <section className="s13-card" aria-labelledby="retry-review">
+          <div className="s13-summary-bar"><h2 id="retry-review">Updated order summary</h2></div>
+          <BillLines lines={recovery.lines} />
+          <div className="s13-totals"><div><span>Previous total</span><span>{format(recovery.previousTotalCents ?? bill.totalCents)}</span></div>
+            <div><strong>Updated total</strong><strong>{format(recovery.totalCents)}</strong></div></div>
+        </section>}
+
+      {paid ? <section className="s14-card s14-progress" aria-label="Food progress">
+        <div><h2>Food Progress</h2><Icon name="kitchen" /></div>
+        <p>{dispatch === 'sent' ? 'Sent to Kitchen' : dispatch === 'review' ? 'Staff review needed' : 'Kitchen dispatch not confirmed'}</p>
+        {dispatch === 'sent' && <ol aria-label="Confirmed kitchen stage">
+          <li aria-current="step">Sent to Kitchen</li><li>Preparing</li><li>Ready</li>
+        </ol>}
+        <p className="s13-message">{paidMessage}</p>
+      </section> : pending ? <>
+        <section className="s14-card s14-pending" aria-label="Payment outcome">
+          <Icon name="clock" /><div><h2>Payment outcome: Pending verification</h2><p>Waiting to verify Stripe Checkout.</p></div>
+        </section>
+        <section className="s14-card s14-pending" aria-label="Food progress">
+          <Icon name="kitchen" /><div><h2>Food progress: Not confirmed</h2><p>Kitchen status will be shown once payment is confirmed.</p></div>
+        </section>
+      </> : <section className="s14-card s14-outcome" aria-label="Payment and food progress">
+        <dl>
+          <div><dt><Icon name="card" />Payment Outcome</dt><dd>{open ? 'Not completed' : 'Checkout expired'}</dd></div>
+          <div><dt><Icon name="kitchen" />Food Progress</dt><dd>Order not sent to kitchen yet</dd></div>
+        </dl>
+      </section>}
+
+      <aside className="s14-note" aria-label="Order recovery"><Icon name="info" /><p>
+        Reopening this page recovers <strong>#{summary.reference}</strong>{pending
+          ? ' so you can check the outcome without paying again.' : paid ? ' so you can check your confirmed payment.'
+            : ' so you can complete payment on the same bill.'}
+      </p></aside>
+      {notice && !paid && <p className="s13-message" role="alert">{notice}</p>}
+      <div className="s14-actions">
+        {paid ? receiptHref && <a className="s13-checkout" href={receiptHref}><Icon name="receipt" />View receipt</a> : checkoutAction}
+        {!paid && <>
+          <button className="s14-secondary" type="button" aria-expanded={showHelp} aria-controls="s14-server-help"
+            onClick={() => setShowHelp(value => !value)}><Icon name="help" />Ask Server for Help</button>
+          <p className="s14-help s14-note" id="s14-server-help" hidden={!showHelp}>
+            Show this screen to a member of staff and quote <strong>#{summary.reference}</strong>. This button doesn’t send a request.
+          </p>
+        </>}
+      </div>
+      <details className="s13-card s14-details" id="bill-summary" ref={orderDetails}>
+        <summary>{review ? 'Previous order details' : 'Order details'} · {count} {count === 1 ? 'item' : 'items'}</summary>
+        <BillLines lines={bill.lines} />
+      </details>
+      <p className="s13-test">Stripe test mode only. No real charge.</p>
+    </main>}
   </div>;
 }
