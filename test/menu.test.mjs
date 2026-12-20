@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { publishMenu, readAssistedMenu, readGuestMenu, readGuestService, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
+import { changeMenuAvailability, publishMenu, readAssistedMenu, readGuestMenu, readGuestService, readMenuEditor, validateMenu, visibleMenu } from '../src/server/menu.mjs';
 import { readVenueAudit } from '../src/server/venue-audit.mjs';
 import { saveVenueSettings } from '../src/server/venue-settings.mjs';
 import { orderableItems } from '../src/state/menu-availability.mjs';
@@ -181,6 +181,45 @@ test('menu publication is scoped and atomic, protects against stale revisions, a
     const atRevision = revision => events.find(event => event.changes[0]?.after === revision).changes;
     assert.deepEqual(atRevision('3'), [{ label: 'Menu revision', before: '2', after: '3' }]);
     assert.deepEqual(atRevision('2')[1], expectedPrice);
+
+    // The live control changes the published flag only and reuses the
+    // existing checkout revision, including for options and kept draft items.
+    await db.collection('diningTables').updateOne({ _id: table }, { $set: { active: true } });
+    const configurable = { ...changed, items: [{ ...changed.items[0], choices: [
+      { id: 'size', name: 'Size', kind: 'required', options: [
+        { id: 'normal', name: 'Regular', priceCents: 0 }, { id: 'large', name: 'Large', priceCents: 200 },
+      ] },
+    ] }, ...changed.items.slice(1)] };
+    const beforeStock = await publishMenu(db, manager, 'pilot', configurable, 3);
+    const cart = { revision: 4, totalCents: 2150, lines: [{ id: 'one', optionIds: ['large'], quantity: 1, unitPriceCents: 2150 }] };
+    assert.equal(reviewGuestCart(cart, (await readGuestMenu(db, nextToken, instant)).menu).kind, 'ready');
+    for (const staff of [runner, cook, outsider, null])
+      await assert.rejects(changeMenuAvailability(db, staff, 'pilot', 'one', { soldOut: true }, 4), { status: 403 });
+    await assert.rejects(changeMenuAvailability(db, manager, 'pilot', 'one', { soldOut: true, optionId: 'missing' }, 4), { status: 404 });
+    await assert.rejects(changeMenuAvailability(db, manager, 'pilot', 'missing', { soldOut: true }, 4), { status: 404 });
+    assert.equal((await changeMenuAvailability(db, manager, 'pilot', 'one', { soldOut: false }, 4)).revision, 4);
+    const results = await Promise.allSettled([
+      changeMenuAvailability(db, manager, 'pilot', 'one', { soldOut: true, optionId: 'large' }, 4),
+      changeMenuAvailability(db, admin, 'pilot', 'one', { soldOut: true, optionId: 'large' }, 4),
+    ]);
+    assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(results.find(result => result.status === 'rejected').reason.status, 409);
+    await assert.rejects(publishMenu(db, manager, 'pilot', configurable, 4), { status: 409 });
+    const optionUpdate = (await readGuestMenu(db, nextToken, instant)).menu;
+    assert.deepEqual(optionUpdate, (await readAssistedMenu(db, runner, 'pilot', instant)).menu);
+    assert.equal(reviewGuestCart(cart, optionUpdate).changes[0].kind, 'choices');
+    assert.equal(optionUpdate.items.find(row => row.id === 'one').priceCents, 1950);
+    assert.equal(optionUpdate.items.find(row => row.id === 'two').priceCents, beforeStock.items[1].priceCents);
+    assert.equal((await changeMenuAvailability(db, manager, 'pilot', 'one', { soldOut: true }, 5)).revision, 6);
+    assert.equal((await readGuestMenu(db, nextToken, instant)).menu.unavailableItems[0].id, 'one');
+    assert.equal((await changeMenuAvailability(db, manager, 'pilot', 'one', { soldOut: false }, 6)).revision, 7);
+    assert.equal((await changeMenuAvailability(db, manager, 'pilot', 'one', { soldOut: false, optionId: 'large' }, 7)).revision, 8);
+    assert.equal(reviewGuestCart({ ...cart, revision: 8 }, (await readGuestMenu(db, nextToken, instant)).menu).kind, 'ready');
+    const changes = (await readVenueAudit(db, manager, 'pilot', { category: 'menu' })).events.filter(event => event.action === 'Menu availability changed');
+    assert.equal(changes.length, 4);
+    assert.ok(changes.some(event => event.changes.some(change => change.label === 'Option' && change.after === 'Large')));
+    assert.equal((await db.collection('venues').findOne({ _id: venue })).menuPublicationRevision, 8);
+
   } finally {
     await db.dropDatabase();
     await client.close();
