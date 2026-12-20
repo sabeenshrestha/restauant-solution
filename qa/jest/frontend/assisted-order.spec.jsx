@@ -67,3 +67,17 @@ test('a confirmed expired payment link cannot be shared again', async () => {
   expect(screen.queryByRole('link', { name: 'Open payment link' })).not.toBeInTheDocument();
   expect(button('Start New Assisted Order')).toBeEnabled();
 });
+
+test('staff see paid availability exceptions as refund review, not awaiting payment', async () => {
+  globalThis.fetch = jest.fn().mockResolvedValueOnce(response('prepared', prepared))
+    .mockResolvedValueOnce(response('paid', { dispatch: 'review' }));
+  render(<AssistedOrder venueId={venueId} workspace={workspace} />);
+  seed();
+  fireEvent.click(button('Submit Order & Generate Guest Link'));
+  await screen.findByText('#ORD-TEST');
+  fireEvent.click(button('Check Payment Status'));
+  expect(await screen.findByText(/unavailable items sent for refund review/)).toBeVisible();
+  expect(screen.queryByText('Awaiting Guest Payment')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copy Payment Link' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Cancel Unpaid Order' })).not.toBeInTheDocument();
+});

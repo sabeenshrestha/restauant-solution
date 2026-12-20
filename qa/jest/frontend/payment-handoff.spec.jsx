@@ -75,3 +75,11 @@ test('the verified paid handoff offers a receipt only for the device grant', asy
   expect(await screen.findByRole('link', { name: 'View receipt' })).toHaveAttribute('href', '/private-receipt');
   expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
 });
+
+test('confirmed payment under refund review does not ask the guest to pay again', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ kind: 'paid', dispatch: 'review' }) });
+  render(<PaymentHandoff {...props} returned />);
+  expect(await screen.findByText(/staff for refund review/)).toHaveTextContent('No refund has been issued.');
+  expect(screen.getByText('Payment Confirmed')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
+});
