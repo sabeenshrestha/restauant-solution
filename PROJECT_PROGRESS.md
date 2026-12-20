@@ -19,6 +19,7 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 | MEN-02 · Configure choices and deals | In progress | Guest dish choices and fixed deals in the table cart; station and component shares stay private. Cart review detects changed contents. | Deal variants, component modifier shares and checkout snapshots remain. |
 | MEN-03 · Change availability and price | In progress | Managers can change published dish and option availability without publishing drafts. The new revision is audited and revalidated by guest and staff ordering. | Verify cross-device behaviour and cart recovery on protected Preview; pilot sign-off remains. |
 | ORD-01 · Guest cart and submission | In progress | Stitch S11 cart with table confirmation, editable quantities and local notes, AUD summary, and empty/offline/paused states. S12 checks prices, availability and service state server-side, shows changed and unchanged lines with old/new totals, and applies a proposal only after explicit guest confirmation. | Transactional submission and payment handoff are not implemented. |
+| ORD-03 · S18 staff-assisted submission | In progress | Preview Sandbox handoff creates an order-specific payment link. Staff and guest agree when an unopened link expires; a started payment remains recoverable. | Protected Preview phone checkout, kitchen dispatch and Stitch comparison remain open. |
 | FB-01 · Separate feedback QR | Done | The physical phone-camera scan opened the HTTPS test venue; the guest saw confirmation and the submission was verified in the disposable database. S17 adds inline validation, optional identifiers, and a copyable case reference; table help remains in-person. | Feedback disabled by default. No pilot release. FB-02, FB-04 and RUN-04 remain separate. |
 | FB-02 · Save case and notify | Done | Hosted Preview QR scan, saved case, real Resend inbox delivery and exact protected case link passed on 14 December 2026. | Technical sign-off only. Public feedback remains off pending FB-04; no pilot release. |
 | FB-03 · Assign and resolve feedback | In progress | S33 status and recovery views; S34 versioned case assignment to an active venue Manager or Super Admin and a manager-reviewed closure flow. | Guest contact access, outreach logging and pilot sign-off remain separate. |
@@ -53,6 +54,12 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 - **Sandbox dispatch:** On [PR #98](https://github.com/sabeenshrestha/restauant-solution/pull/98) at `638a80f`, one separate A$8.00 Sandbox payment for one Vegetable Samosa created one paid order (`ORD-4EDCB03A`) and one kitchen ticket at Lhotse after the app verified payment on return. Reload did not create a duplicate order or ticket. This was one test venue and one station, not multi-station or Production acceptance.
 
 **Still open:** Hosted verification of automatic dispatch when a paid guest closes Checkout without returning, recovery after an expired payment attempt, and S15 guest receipts. The Preview-only callback verifies Stripe and uses the same write-once transaction as the return path. No pilot or Production sign-off.
+
+## ORD-03 / S18 Assisted ordering
+
+In progress. The protected Preview slice uses existing Sandbox dispatch configuration for the test venue. Runner, Manager and Super Admin can select a table, prepare a cart, review changed terms and generate an order-specific QR/link. The guest checks the table and AUD total, then opens the existing retry-safe Stripe Sandbox checkout. Confirmation writes at most one paid order and corresponding kitchen tickets. The test venue’s published dishes must have station routing.
+
+Targeted Jest screen tests and disposable MongoDB tests cover retries, access, paused service, price changes, unpaid-link cancellation before Checkout, and a browser-return/webhook race with one kitchen ticket. The hosted guest phone checkout and rendered Stitch comparison are still pending. Assisted receipts, post-Checkout cancellation and production payments are out of scope.
 
 ## KIT-04 / S24 offline work verification
 

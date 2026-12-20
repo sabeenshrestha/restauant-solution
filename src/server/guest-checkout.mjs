@@ -1,9 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
+import QRCode from 'qrcode';
 import { checkoutLines, reviewGuestCart } from './cart-review.mjs';
-import { readGuestMenuInSnapshot } from './menu.mjs';
+import { publicView, readGuestMenuInSnapshot } from './menu.mjs';
 import { isTableQrToken, runSnapshot } from './table-qr.mjs';
 import { hasReceiptDevice, isReceiptDevice, receiptDeviceHash, sandboxBillId } from './guest-sandbox-receipt.mjs';
 import { confirmSandboxPayment, snapshotSandboxDispatch } from './sandbox-kitchen-dispatch.mjs';
+
+import { staffVenueAccess } from './staff-access.mjs';
+import { guestServiceStatus } from './ordering-control.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 export const validCheckoutKey = key => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key);
@@ -34,9 +38,32 @@ const close = { kind: 'expired' };
 const mismatch = { kind: 'mismatch' };
 const checkoutId = sandboxBillId;
 const startWindow = 15 * minute;
+const unopenedLinkExpired = (row, now) => now.getTime() - row.createdAt.getTime() >= startWindow;
 const mayReplay = (row, now) => now.getTime() - row.startedAt.getTime() < 15 * minute;
-const readCartEligibility = async (db, token, cart, now, session) => {
-  const snapshot = await readGuestMenuInSnapshot(db, token, now, session, true);
+export const assistedCheckoutChannel = 'staff-assisted';
+export const renderAssistedPayQr = url => QRCode.toDataURL(url, { errorCorrectionLevel: 'M', width: 384, margin: 4 });
+export const isCheckoutChannel = token => token === assistedCheckoutChannel || isTableQrToken(token);
+const assistedRoles = ['runner', 'manager', 'super_admin'];
+const publicTableId = row => row.publicId ?? String(row._id);
+const publicTable = (venue, row) => {
+  const floor = venue.floors?.find(value => value.id === row.floorId);
+  return floor && { tableId: publicTableId(row), tableLabel: row.label, floorName: floor.name,
+    venueId: venue.publicId, venueName: venue.name };
+};
+const assistedSnapshot = async (db, venue, row, now, session) => {
+  const table = row && publicTable(venue, row);
+  if (!table) return null;
+  const menu = await db.collection('menus').findOne({ _id: venue._id, venueId: venue._id }, { session });
+  return { venue, table, menu: publicView(menu, venue.timeZone ?? 'Australia/Sydney', now),
+    ...guestServiceStatus(venue, now) };
+};
+const readAssistedSnapshot = async (db, row, now, session) => {
+  const venue = await db.collection('venues').findOne({ _id: row.assistedVenue, active }, { session });
+  if (!venue) return null;
+  const table = await db.collection('diningTables').findOne({ _id: row.assistedTable, venueId: venue._id, active }, { session });
+  return assistedSnapshot(db, venue, table, now, session);
+};
+const billEligibility = (snapshot, cart) => {
   if (!snapshot) return { failure: notFound };
   if (snapshot.ordering !== 'open') return { failure: { kind: 'blocked', reason: snapshot.ordering } };
   const review = reviewGuestCart(cart, snapshot.menu);
@@ -45,6 +72,88 @@ const readCartEligibility = async (db, token, cart, now, session) => {
   if (cart.lines.length > 100 || review.totalCents < 50 || review.totalCents > 99_999_999) return { failure: { kind: 'amount_unavailable' } };
   return { snapshot, lines: checkoutLines(cart, snapshot.menu) };
 };
+
+const readCartEligibility = async (db, token, cart, now, session, row = undefined) =>
+  billEligibility(row?.assistedBy
+    ? await readAssistedSnapshot(db, row, now, session)
+    : await readGuestMenuInSnapshot(db, token, now, session, true), cart);
+
+const assistedGrant = async (db, identity, venueId, session) => {
+  const venue = await db.collection('venues').findOne({ publicId: venueId, active }, { session });
+  const grant = venue && await staffVenueAccess(db, identity, venue._id, session);
+  return grant && assistedRoles.includes(grant.role) ? { venue, grant } : null;
+};
+const readActiveTables = (db, venue, session) => db.collection('diningTables')
+  .find({ venueId: venue._id, active }, { session }).sort({ label: 1, _id: 1 }).toArray();
+export async function assistedOrderingWorkspace(db, identity, venueId, now = new Date()) {
+  return runSnapshot(db, async session => {
+    const access = await assistedGrant(db, identity, venueId, session);
+    if (!access) return null;
+    const { venue, grant } = access;
+    const rows = await readActiveTables(db, venue, session);
+    const menu = await db.collection('menus').findOne({ _id: venue._id, venueId: venue._id }, { session });
+    return { venue: venue.name, role: grant.role, tables: rows.flatMap(row => {
+      const table = publicTable(venue, row);
+      return table ? [table] : [];
+    }), menu: publicView(menu, venue.timeZone ?? 'Australia/Sydney', now), ...guestServiceStatus(venue, now) };
+  });
+}
+
+export async function submitAssistedSandboxBill(db, identity, venueId, tableId, key, cart, now = new Date()) {
+  const _id = checkoutId(assistedCheckoutChannel, key);
+  const cartHash = digest(JSON.stringify({ tableId, cart }));
+  const operation = () => runSnapshot(db, async session => {
+    const access = await assistedGrant(db, identity, venueId, session);
+    if (!access) return { kind: 'forbidden' };
+    const { venue, grant } = access;
+    const rows = db.collection(collection);
+    const previous = await rows.findOne({ _id }, { session });
+    const mismatch = { kind: 'mismatch' };
+    if (previous) {
+      if (String(previous.assistedBy) !== String(grant.staffId) ||
+          String(previous.assistedVenue) !== String(venue._id) || previous.cartHash !== cartHash) return mismatch;
+      if (previous.cancelledAt) return close;
+      return { kind: 'prepared', reference: previous.reference };
+    }
+    const table = (await readActiveTables(db, venue, session)).find(row => publicTableId(row) === tableId);
+    const { snapshot, lines, failure } = billEligibility(await assistedSnapshot(db, venue, table, now, session), cart);
+    if (failure) return failure;
+    if (!await snapshotSandboxDispatch(db, snapshot, { _id: table._id }, cart, lines, session))
+      return { kind: 'routing_unavailable' };
+    const membership = await db.collection('memberships').updateOne({
+      venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true,
+    }, { $inc: { administrationSequence: 1 } }, { session });
+    if (!membership.matchedCount) return { kind: 'forbidden' };
+    const venueWrite = await db.collection('venues').updateOne({ _id: venue._id, active },
+      { $inc: { guestCheckoutTestSequence: 1 } }, { session });
+    const tableWrite = await db.collection('diningTables').updateOne({ _id: table._id, venueId: venue._id, active },
+      { $inc: { guestCheckoutTestSequence: 1 } }, { session });
+    if (!venueWrite.matchedCount || !tableWrite.matchedCount) return notFound;
+    const reference = `ORD-${randomBytes(4).toString('hex').toUpperCase()}`;
+    await rows.insertOne({ _id, reference, cartHash, cart, lines, createdAt: now, table: snapshot.table,
+      totalCents: cart.totalCents, assistedBy: grant.staffId, assistedVenue: venue._id, assistedTable: table._id }, { session });
+    return { kind: 'prepared', reference };
+  });
+  try { return await operation(); }
+  catch (error) { if (error?.code !== 11000) throw error; return operation(); }
+}
+
+export async function cancelAssistedSandboxBill(db, identity, venueId, key, now = new Date()) {
+  return runSnapshot(db, async session => {
+    const access = await assistedGrant(db, identity, venueId, session);
+    if (!access) return { kind: 'forbidden' };
+    const { venue, grant } = access;
+    const membership = await db.collection('memberships').updateOne({
+      venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true,
+    }, { $inc: { administrationSequence: 1 } }, { session });
+    if (!membership.matchedCount) return { kind: 'forbidden' };
+    const result = await db.collection(collection).updateOne({ _id: checkoutId(assistedCheckoutChannel, key),
+      assistedVenue: venue._id, assistedBy: grant.staffId, startedAt: { $exists: false },
+      paidConfirmedAt: { $exists: false }, cancelledAt: { $exists: false },
+    }, { $set: { cancelledAt: now } }, { session });
+    return result.matchedCount ? { kind: 'cancelled' } : { kind: 'not_cancellable' };
+  });
+}
 
 /** @param {string} [device] */
 export async function prepareGuestCheckout(db, token, key, cart, now = new Date(), device = undefined) {
@@ -75,9 +184,9 @@ export async function prepareGuestCheckout(db, token, key, cart, now = new Date(
 export async function guestCheckoutSummary(db, token, key, now = new Date(), device = undefined) {
   const row = await db.collection(collection).findOne({ _id: checkoutId(token, key) });
   if (!row) return null;
-  const { reference, table, lines, totalCents, createdAt, startedAt } = row;
+  const { reference, table, lines, totalCents, startedAt } = row;
   return { reference, table, lines, totalCents, dispatch: row.dispatchState, receiptAvailable: hasReceiptDevice(row, device),
-    state: row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : now.getTime() - createdAt.getTime() >= startWindow ? 'expired' : 'ready' };
+    state: row.cancelledAt ? 'expired' : row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : unopenedLinkExpired(row, now) ? 'expired' : 'ready' };
 }
 
 /** @param {{dispatchVenue?: string}} [config] */
@@ -87,24 +196,27 @@ export async function startGuestCheckout(db, token, key, now = new Date(), confi
     const rows = db.collection(collection);
     const row = await rows.findOne({ _id }, { session });
     if (!row) return { failure: notFound };
+    if (row.cancelledAt) return { failure: close };
     if (row.paidConfirmedAt || row.stripeSessionId) return { row };
     if (row.startedAt) return mayReplay(row, now) ? { row } : { failure: close };
-    if (now.getTime() - row.createdAt.getTime() >= startWindow) return { failure: close };
-    const { snapshot, lines, failure } = await readCartEligibility(db, token, row.cart, now, session);
+    if (unopenedLinkExpired(row, now)) return { failure: close };
+    const { snapshot, lines, failure } = await readCartEligibility(db, token, row.cart, now, session, row);
     if (failure) return { failure };
     if (JSON.stringify(snapshot.table) !== JSON.stringify(row.table) ||
       JSON.stringify(lines) !== JSON.stringify(row.lines)) return { failure: mismatch };
 
     const dispatchEnabled = config?.dispatchVenue === snapshot.table.venueId;
+    if (row.assistedBy && !dispatchEnabled) return { failure: notFound };
+    const tableLookup = row.assistedBy ? { _id: row.assistedTable } : { orderingTokenDigest: digest(token) };
     const dispatchSnapshot = dispatchEnabled
-      ? await snapshotSandboxDispatch(db, snapshot, digest(token), row.cart, row.lines, session) : null;
+      ? await snapshotSandboxDispatch(db, snapshot, tableLookup, row.cart, row.lines, session) : null;
     if (dispatchEnabled && !dispatchSnapshot) return { failure: { kind: 'routing_unavailable' } };
 
     // Conflict with publication, settings, ordering pause, venue retirement, and QR changes.
     const venue = await db.collection('venues').updateOne({ _id: snapshot.venue._id, active },
       { $inc: { guestCheckoutTestSequence: 1 } }, { session });
     const table = await db.collection('diningTables').updateOne({ venueId: snapshot.venue._id,
-      orderingTokenDigest: digest(token), active }, { $inc: { guestCheckoutTestSequence: 1 } }, { session });
+      ...tableLookup, active }, { $inc: { guestCheckoutTestSequence: 1 } }, { session });
     if (!venue.matchedCount || !table.matchedCount) return { failure: notFound };
     const updates = { startedAt: now, ...(dispatchSnapshot && { dispatchSnapshot }) };
     await rows.updateOne({ _id }, { $set: updates }, { session });
@@ -210,7 +322,7 @@ export async function reconcileSandboxCheckoutCompletion(db, config, sessionId, 
   try { callback = new URL(session.success_url); } catch { return 'ignored'; }
   const token = /^\/t\/([^/]+)\/pay$/.exec(callback.pathname)?.[1];
   const key = callback.searchParams.get('attempt');
-  if (callback.origin !== config.origin || !isTableQrToken(token) || !validCheckoutKey(key)) return 'ignored';
+  if (callback.origin !== config.origin || !isCheckoutChannel(token) || !validCheckoutKey(key)) return 'ignored';
   const row = await db.collection(collection).findOne({ _id: checkoutId(token, key), stripeSessionId: sessionId });
   if (!row?.startedAt || row.table?.venueId !== config.dispatchVenue ||
       row.dispatchSnapshot?.venuePublicId !== config.dispatchVenue ||
@@ -222,12 +334,13 @@ export async function reconcileSandboxCheckoutCompletion(db, config, sessionId, 
   return result.kind === 'paid' ? 'acknowledged' : 'retry';
 }
 
-export async function recoverGuestCheckout(db, token, key, config, returnPath, send = fetch) {
+export async function recoverGuestCheckout(db, token, key, config, returnPath, send = fetch, now = new Date()) {
   const rows = db.collection(collection);
   const row = await rows.findOne({ _id: checkoutId(token, key) });
   if (!row) return { kind: 'missing' };
+  if (row.cancelledAt) return { kind: 'expired' };
   if (row.paidConfirmedAt) return { kind: 'paid', ...(row.dispatchState && { dispatch: row.dispatchState }) };
-  if (!row.startedAt) return { kind: 'not_started' };
+  if (!row.startedAt) return unopenedLinkExpired(row, now) ? close : { kind: 'not_started' };
   let session;
   if (row.stripeSessionId) {
     if (!sandboxSessionId.test(row.stripeSessionId)) return { kind: 'checking' };
