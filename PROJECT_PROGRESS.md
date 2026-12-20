@@ -56,6 +56,12 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 
 **Still open:** Hosted verification of automatic dispatch when a paid guest closes Checkout without returning, recovery after an expired payment attempt, and S15 guest receipts. The Preview-only callback verifies Stripe and uses the same write-once transaction as the return path. No pilot or Production sign-off.
 
+### Pilot ordering integration QA (20 December 2026)
+
+- **Disposable MongoDB replica set; simulated Stripe only:** `test/pilot-ordering.test.mjs` covers two separate sessions, bills and browser-private receipts at the same table. Two paid bundles routed two burgers to Grill and four lemonades to Bar. Changing the published deal after Checkout opened preserved the purchased station, names, portions and amounts.
+- **No-return regression:** A simulated Stripe completion was delivered twice before the first diner's browser requested payment status. It created one order and one ticket per purchased component. The second diner remained unpaid until their own payment was verified. Together with the checkout, receipt, assisted-order and service-change suites, 15 focused tests passed.
+- **Hosted acceptance remains open:** Test the same table in two isolated guest browsers/devices. Complete the first Sandbox payment, do not load its return URL, and confirm the matching reference and quantities on both station boards before reopening the guest tab. Complete the second payment separately and verify receipt isolation. On develop Preview, the callback returned 401 at Vercel and no Preview webhook signing secret was configured at the time of this check. A signed Stripe Sandbox delivery must reach the app before this can be signed off. Keep Preview protected and do not use Production.
+
 ## ORD-03 / S18 Assisted ordering
 
 In progress. The protected Preview slice uses existing Sandbox dispatch configuration for the test venue. Runner, Manager and Super Admin can select a table, prepare a cart, review changed terms and generate an order-specific QR/link. The guest checks the table and AUD total, then opens the existing retry-safe Stripe Sandbox checkout. Confirmation writes at most one paid order and corresponding kitchen tickets. The test venue’s published dishes must have station routing.
