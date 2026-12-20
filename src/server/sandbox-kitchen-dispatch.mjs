@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { runSnapshot } from './table-qr.mjs';
+import { recordCancellation } from './order-cancellation.mjs';
 
 const active = { $ne: false };
 const safeNumber = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
@@ -41,10 +43,45 @@ export async function snapshotSandboxDispatch(db, snapshot, tableLookup, cart, p
   if (!venue || !table || !Array.isArray(menu?.items)) return null;
   const lines = kitchenLines(cart, priced, menu.items, venue.stations ?? []);
   return lines?.length ? { orderId: new ObjectId(), venueId, venuePublicId: snapshot.table.venueId,
-    tableId: table._id, floorId: table.floorId, location: { label: snapshot.table.tableLabel, floor: snapshot.table.floorName }, lines } : null;
+    tableId: table._id, floorId: table.floorId, location: { label: snapshot.table.tableLabel, floor: snapshot.table.floorName }, lines,
+    // Availability is checked against the identities bought, not a later deal definition.
+    purchasedComponentIds: cart.lines.map(selection =>
+      menu.items.find(item => item.id === selection.id)?.dealComponents?.map(part => part.itemId) ?? [selection.id]),
+  } : null;
 }
 
 const outcome = row => ({ kind: 'paid', ...(row.dispatchState ? { dispatch: row.dispatchState } : {}) });
+
+function settlementWork(row, menu) {
+  const snapshot = row.dispatchSnapshot;
+  const current = new Map((menu?.items ?? []).map(item => [item.id, item]));
+  return snapshot.lines.flatMap((line, index) => {
+    const selection = row.cart?.lines?.[index];
+    const root = current.get(selection?.id);
+    const options = new Map((root?.choices ?? []).flatMap(group => group.options).map(option => [option.id, option]));
+    // Staff pauses, service hours and later prices do not change the paid contract.
+    // An absent/sold-out purchased item or selected option cannot be silently substituted.
+    const unavailable = !selection || !root || root.soldOut === true ||
+      selection.optionIds?.some(id => !options.has(id) || options.get(id).soldOut === true);
+    return line.components.map((part, partIndex) => {
+      const purchasedId = snapshot.purchasedComponentIds?.[index]?.[partIndex];
+      const original = current.get(purchasedId);
+      // Older pending deal snapshots did not retain the component IDs. Match only
+      // an unambiguous sold-out dish by its frozen name and shape; never substitute
+      // a different current component into the purchased snapshot.
+      const possible = !purchasedId && line.kind === 'deal' ? (root?.dealComponents ?? []).filter(candidate =>
+        candidate.quantity === part.quantity && candidate.stationId === part.stationId &&
+        current.get(candidate.itemId)?.name === part.name) : [];
+      const soldOutLegacy = possible.length === 1 && current.get(possible[0].itemId)?.soldOut === true;
+      const cancelled = Boolean(unavailable || (purchasedId && (!original || original.soldOut === true)) || soldOutLegacy);
+      const purchasedQty = line.quantity * part.quantity;
+      return { cancelled, suggestedCents: purchasedQty * (part.shareCents ?? line.unitPriceCents),
+        ticket: { _id: new ObjectId(), venueId: snapshot.venueId, orderId: snapshot.orderId,
+          lineId: line.id, componentId: part.id, stationId: part.stationId,
+          version: 0, purchasedQty, stages: cancelled ? { cancelled: purchasedQty } : { sent: purchasedQty } } };
+    });
+  });
+}
 
 export async function confirmSandboxPayment(db, scopedRow, sessionId, config, now = new Date()) {
   return runSnapshot(db, async session => {
@@ -72,15 +109,24 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, no
           reference: row.reference, tableId, originalTableId: tableId, originalTableLocation: location,
           origin: row.assistedBy ? 'staff' : 'guest', ...(row.assistedBy && { submittedBy: row.assistedBy }), sandboxTest: true, currency: 'AUD', totalCents: row.totalCents, lines,
           paymentState: 'paid', paidAt: now, createdAt: row.createdAt }, { session });
-        await db.collection('tickets').insertMany(lines.flatMap(line => line.components.map(part => {
-          const purchasedQty = line.quantity * part.quantity;
-          return { venueId, orderId, lineId: line.id, componentId: part.id, stationId: part.stationId,
-            version: 0, purchasedQty, stages: { sent: purchasedQty } };
-        })), { session });
-        dispatchState = 'sent';
+        // Menu publication and live availability take the same venue write lock above.
+        // Read inside that transaction so a concurrent sale decision cannot use stale stock.
+        const menu = await db.collection('menus').findOne({ _id: venueId, venueId }, { session, projection: { items: 1 } });
+        const work = settlementWork(row, menu);
+        await db.collection('tickets').insertMany(work.map(({ ticket }) => ticket), { session });
+        for (const { ticket, cancelled, suggestedCents } of work) {
+          if (!cancelled) continue;
+          const cancellationId = createHash('sha256').update(JSON.stringify([
+            'checkout-availability:v1', String(venueId), String(orderId), ticket.lineId, ticket.componentId,
+          ])).digest('hex');
+          await recordCancellation(db, { _id: cancellationId, venueId, orderId, ticketId: ticket._id,
+            sourceStage: 'before_dispatch', quantity: ticket.purchasedQty, reason: 'stock', roleAtAction: 'system',
+            source: 'checkout_availability', suggestedCents, versionAfter: ticket.version, at: now }, row.reference, session);
+        }
+        dispatchState = work.some(item => item.cancelled) ? 'review' : 'sent';
       }
     }
-    // Paid marker, order and initial tickets all commit or all roll back.
+    // Paid marker, order, tickets and refund review all commit or all roll back.
     await bills.updateOne(key, { $set: { paidConfirmedAt: now, dispatchState } }, { session });
     return { kind: 'paid', dispatch: dispatchState };
   });

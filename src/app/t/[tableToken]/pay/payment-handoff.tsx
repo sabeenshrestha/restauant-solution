@@ -9,7 +9,7 @@ type Summary = {
   lines: { id: string; name: string; choices: string[]; quantity: number; unitCents: number }[];
   totalCents: number;
   state: string;
-  dispatch?: 'sent' | 'held';
+  dispatch?: 'sent' | 'held' | 'review';
 };
 type IconName = 'restaurant' | 'receipt' | 'lock' | 'info' | 'check' | 'refresh';
 const icons: Record<IconName, string> = {
@@ -57,7 +57,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
     setRefreshing(true);
     try {
       const { response, result } = await post('status');
-      if (response.ok && result.kind === 'paid' && ['sent', 'held'].includes(result.dispatch)) setDispatch(result.dispatch);
+      if (response.ok && result.kind === 'paid' && ['sent', 'held', 'review'].includes(result.dispatch)) setDispatch(result.dispatch);
       setStage(current => current === 'paid' ? current : response.ok && ['paid', 'open', 'expired'].includes(result.kind)
         ? result.kind : 'checking');
     } catch {
@@ -92,7 +92,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         return;
       }
       if (response.ok && (result.kind === 'paid' || result.kind === 'expired')) {
-        if (result.kind === 'paid' && ['sent', 'held'].includes(result.dispatch)) setDispatch(result.dispatch);
+        if (result.kind === 'paid' && ['sent', 'held', 'review'].includes(result.dispatch)) setDispatch(result.dispatch);
         setStage(result.kind);
       } else if (response.status === 409) {
         setBlocked(true);
@@ -154,6 +154,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       {stage === 'paid' && receiptHref && <a className="s13-checkout" href={receiptHref}><Icon name="receipt" />View receipt</a>}
       {stage === 'paid' ? <p className="s13-message">{dispatch === 'sent' && receiptHref ? 'Test order sent to the kitchen.'
         : dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
+        : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review. No refund has been issued.'
         : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
         : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.'}</p>
         : stage === 'checking' ? <button className="s13-checkout" type="button" disabled={refreshing || offline}

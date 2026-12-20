@@ -399,7 +399,9 @@ export async function readVenueAudit(db, identity, publicId, options = {}) {
       }
       const entry = {
         id: ref(row._id), at: row.at.toISOString(), action: actionTitle(row.action, row.safeChange),
-        actor: row.roleAtAction === 'system' ? 'Assignment repair' : staffLabel(actors.get(ref(row.actorId)), identities),
+        actor: row.roleAtAction === 'system'
+          ? row.action === 'unserved-quantity-cancelled' ? 'Checkout availability check' : 'Assignment repair'
+          : staffLabel(actors.get(ref(row.actorId)), identities),
         role: row.roleAtAction === 'system' ? 'System' : role(row.roleAtAction) || 'Role unavailable',
         ...(row.resourceType === 'membership' && { target: staffLabel(targets.get(ref(row.resourceId)), identities) }),
         changes: auditChanges(row.action, row.safeChange,

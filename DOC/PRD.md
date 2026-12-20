@@ -38,7 +38,7 @@ For each feature push, include the affected ID and update its row and the matchi
 
 **VEN-05 implementation boundary.** Venue Managers and Super Admins have a read-only history for venue settings, staff access, feedback QR actions, menu publications with price changes and manual ordering pauses and resumes. It shows the actor, role at the time, event time and selected changes without exposing raw audit records. The read-only slice merged into develop in [PR #18](https://github.com/sabeenshrestha/restauant-solution/pull/18). Cancellation and refund events will be added once those workflows ship; full sign-off remains open.
 
-**VEN-06 implementation boundary.** The Manager and Super Admin control and venue-local service-hour check are implemented separately from cart and payment. Finish sign-off once guest and staff-assisted checkout use the same server-side check and an existing paid order can still reach confirmation and service while new orders are paused.
+**VEN-06 implementation boundary.** The Manager and Super Admin control and venue-local service-hour check are enforced by both Sandbox checkout paths. Finish sign-off by verifying on Preview that new checkouts stop while a confirmed payment can still reach the kitchen.
 
 ## 2. Menu and availability
 
@@ -54,8 +54,8 @@ For each feature push, include the affected ID and update its row and the matchi
 |---|---|---|---|---|
 | ORD-01 | Guest cart and submission | A guest can edit quantities and modifiers, see the final AUD amount and destination, then submit on their own phone. An offline cart can be retained until connectivity returns for checkout. | In progress | Cart first; server validation and submission are separate. |
 | ORD-02 | Independent diners and rounds | Two guests at Table 12 pay independently. Another round creates a separate reference and receipt at the same table. Paid-order corrections go through staff. | Planned | — |
-| ORD-03 | Staff-assisted submission | Staff enter and submit the order on their own device. The guest uses an order-specific payment link on their phone, sees the table and total, and pays without resubmitting the order. Both paths refer to the same order. | In progress | S18 Sandbox slice: staff validates and submits; guest uses a private order link. Hosted and pilot QA pending. |
-| ORD-04 | Checkout during a service change | Recheck hours, ordering pause, price and availability before payment. If a pause or sell-out occurs after payment starts and payment succeeds, keep the paid order. Route an unfulfillable dish through cancellation and refund handling. | Planned | — |
+| ORD-03 | Staff-assisted submission | Staff enter and submit the order on their own device. The guest uses an order-specific payment link on their phone, sees the table and total, and pays without resubmitting the order. Both paths refer to the same order. | In progress | S18 staff handoff, physical-phone Sandbox checkout and one kitchen ticket passed on protected Preview. Pilot acceptance remains open. |
+| ORD-04 | Checkout during a service change | Recheck hours, ordering pause, price and availability before payment. If a pause or sell-out occurs after payment starts and payment succeeds, keep the paid order. Route an unfulfillable dish through cancellation and refund handling. | In progress | Both Sandbox paths recheck before Stripe. A paid order retains its original total; unavailable quantities go to cancellation and refund review. Protected Preview service-change QA and pilot acceptance are open. |
 
 ## 4. Payments, receipts and refunds
 

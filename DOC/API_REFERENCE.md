@@ -66,6 +66,8 @@ A table QR identifies the venue and table. The guest session grants access to th
 }
 ```
 
+**ORD-04 / VEN-06 Sandbox settlement:** Both guest and assisted paths recheck service, price and availability before the initial provider checkout. Verified settlement keeps the paid total and original dish/deal quantities even after a pause or price change. The shared status response returns `kind: "paid", dispatch: "review"` when purchased items/options become unavailable: only available quantities are released to kitchen, and each cancelled component enters the staff refund-decision list at its original paid share. No refund is issued. A retired destination still uses the existing held-dispatch path.
+
 ## Reading the kitchen queue
 
 `readServiceQueue` returns a complete snapshot for the caller’s authorised view. Each screen replaces its previous snapshot, groups rows by stage and sums `quantity`. Count distinct `orderId` values for order totals. A single order can contribute to multiple stage filters. A deal header contributes no dish quantity.

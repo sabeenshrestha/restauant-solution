@@ -95,6 +95,17 @@ export async function readOrderCancellation(db, identity, publicId, reference) {
   });
 }
 
+// The manager action and checkout settlement use the same append-only records.
+export async function recordCancellation(db, cancellation, orderReference, session) {
+  const { _id: cancellationId, venueId, orderId, suggestedCents, actorId, roleAtAction, at, quantity, reason } = cancellation;
+  await db.collection('cancellations').insertOne(cancellation, { session });
+  await db.collection('refundDecisions').insertOne({ _id: cancellationId, cancellationId, venueId, orderId,
+    suggestedCents, state: 'awaiting_decision', version: 0, createdAt: at }, { session });
+  await db.collection('auditEvents').insertOne({ venueId, ...(actorId && { actorId }), roleAtAction, at,
+    action: 'unserved-quantity-cancelled', resourceType: 'order', resourceId: orderId,
+    safeChange: { orderReference, cancelledQuantity: quantity, cancellationReason: reason } }, { session });
+}
+
 export async function cancelUnserved(db, identity, publicId, orderId, requestKey, input, now = new Date()) {
   const data = parseCancellation(orderId, requestKey, input);
   return run(db, async session => {
@@ -140,14 +151,9 @@ export async function cancelUnserved(db, identity, publicId, orderId, requestKey
     if (!changed.matchedCount) throw stale();
     const result = { cancellationId, version: data.expectedVersion + 1, quantity: data.quantity, suggestedCents,
       ticketId: data.ticketId, refundState: 'awaiting_decision', replayed: false };
-    await cancellations.insertOne({ _id: cancellationId, venueId, orderId: order._id, ticketId, sourceStage: data.sourceStage,
+    await recordCancellation(db, { _id: cancellationId, venueId, orderId: order._id, ticketId, sourceStage: data.sourceStage,
       quantity: data.quantity, reason: data.reason, ...(data.note && { note: data.note }), actorId: access.staffId,
-      roleAtAction: access.role, fingerprint, suggestedCents, versionAfter: result.version, at: now, result }, { session });
-    await db.collection('refundDecisions').insertOne({ _id: cancellationId, cancellationId, venueId, orderId: order._id,
-      suggestedCents, state: 'awaiting_decision', version: 0, createdAt: now }, { session });
-    await db.collection('auditEvents').insertOne({ venueId, actorId: access.staffId, roleAtAction: access.role, at: now,
-      action: 'unserved-quantity-cancelled', resourceType: 'order', resourceId: order._id,
-      safeChange: { orderReference: order.reference, cancelledQuantity: data.quantity, cancellationReason: data.reason } }, { session });
+      roleAtAction: access.role, fingerprint, suggestedCents, versionAfter: result.version, at: now, result }, order.reference, session);
     return result;
   });
 }
