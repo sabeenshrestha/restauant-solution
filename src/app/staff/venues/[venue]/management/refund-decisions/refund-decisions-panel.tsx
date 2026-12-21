@@ -68,9 +68,10 @@ function RefundDetails({ row, simulation, sandbox, busy, blocked, submit, refres
   submit(action: RefundAction): void; refresh(): void; returnOpen(): void; audit: string;
 }) {
   const [choice, setChoice] = useState<'full' | 'partial'>('partial');
+  const full = row.routingHeld || choice === 'full';
   const [value, setValue] = useState(row.suggestedCents === null ? '' : (row.suggestedCents / 100).toFixed(2));
   const [reason, setReason] = useState<RefundCloseReason | ''>('');
-  const amount = choice === 'full' ? row.maximumCents : currencyInput(value);
+  const amount = full ? row.maximumCents : currencyInput(value);
   const open = row.state === 'awaiting_decision';
   const failed = row.state === 'follow_up';
   const simulatedActions = simulation && row.simulated;
@@ -85,6 +86,7 @@ function RefundDetails({ row, simulation, sandbox, busy, blocked, submit, refres
     </header>
     <Notice row={row} />
     <Totals row={row} large />
+    {row.routingHeld && <p className="s31-notice"><strong>Paid order not sent to kitchen.</strong> The original route was unavailable.{row.state === 'awaiting_decision' ? ' Review a full refund or close after resolving with the guest.' : ''}</p>}
     <section className="s31-context">
       <Icon name="dish" /><div><h3>{row.state === 'awaiting_decision' ? 'Service-Recovery Item Context' : 'Preserved Service History'}</h3>
         <p><strong>{row.item ?? 'Order adjustment'}</strong>{row.cancelled > 0 ? ` · ${row.cancelled} cancelled` : ''}
@@ -94,15 +96,15 @@ function RefundDetails({ row, simulation, sandbox, busy, blocked, submit, refres
     </section>
     {open && <section className="s31-form">
       <h3>Refund Amount</h3>
-      <div className="s31-options">
+      {!row.routingHeld && <div className="s31-options">
         <button type="button" aria-pressed={choice === 'full'} disabled={!row.maximumCents || busy || blocked}
           onClick={() => setChoice('full')}><span className="s31-radio" /> Full Eligible Refund{row.maximumCents ? ` (${money(row.maximumCents)})` : ''}</button>
         <button type="button" aria-pressed={choice === 'partial'} disabled={!row.maximumCents || busy || blocked}
           onClick={() => setChoice('partial')}><span className="s31-radio" /> Partial Refund (AUD)</button>
-      </div>
+      </div>}
       <label className="s31-amount">Refund Amount (AUD)<span><span aria-hidden="true">A$</span>
-        <input inputMode="decimal" value={choice === 'full' ? (row.maximumCents / 100).toFixed(2) : value}
-          maxLength={10} readOnly={choice === 'full'} disabled={!row.maximumCents || busy || blocked}
+        <input inputMode="decimal" value={full ? (row.maximumCents / 100).toFixed(2) : value}
+          maxLength={10} readOnly={full} disabled={!row.maximumCents || busy || blocked}
           onChange={event => setValue(event.target.value)} /></span></label>
       {!refundActions && <p>{sandbox ? 'This order has no verified Stripe Sandbox payment record available for refund.'
         : 'Online refunds are off. You can review or close the decision without moving money.'}</p>}

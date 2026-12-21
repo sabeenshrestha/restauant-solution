@@ -2,6 +2,7 @@ export type LookupTable = { id: string; label: string; floor: string; retired: b
 export type LookupRound = {
   id: string; reference: string; roundNumber: number | null; state: 'paid' | 'uncertain' | 'failed' | 'closed';
   at: string | null; paidAt: string | null; table: { floor: string; label: string } | null;
+  heldRefundDecisionId?: string;
   currency: 'AUD' | null; totalCents: number | null;
   breakdown: { subtotal: number; tax: number } | null;
   items: { slot: number; name: string; quantity: number; totalCents: number | null }[];

@@ -54,12 +54,17 @@ function timezone(value) {
 function safeRound(row, location) {
   const total = cents(row.totalCents), subtotal = cents(row.subtotalCents), tax = cents(row.taxCents);
   const status = state(row);
+  const decisionId = row.dispatchHold?.refundDecisionId;
+  const held = status === 'paid' && row.sandboxTest === true && typeof decisionId === 'string' && /^[a-f0-9]{64}$/.test(decisionId);
+  const saved = held && row.originalTableLocation;
+  const destination = location ?? (saved && { floor: text(saved.floor, 80), label: text(saved.label, 80) });
   return {
+    ...(held && { heldRefundDecisionId: decisionId }),
     id: row._id.toHexString(), reference: row.reference, state: status,
     roundNumber: Number.isSafeInteger(row.roundNumber) && row.roundNumber > 0 ? row.roundNumber : null,
     at: dateOk(row.createdAt) ? row.createdAt.toISOString() : dateOk(row.paidAt) ? row.paidAt.toISOString() : null,
     paidAt: status === 'paid' ? row.paidAt.toISOString() : null,
-    table: location ? { floor: location.floor, label: location.label } : null,
+    table: destination ? { floor: destination.floor, label: destination.label } : null,
     currency: row.currency === 'AUD' ? 'AUD' : null,
     totalCents: row.currency === 'AUD' ? total : null,
     breakdown: row.currency === 'AUD' && total !== null && subtotal !== null && tax !== null && subtotal + tax === total
@@ -106,7 +111,8 @@ export async function readOrderLookup(db, identity, publicId, params, now = new 
     };
     const rows = await db.collection('orders').find({ venueId: venue._id, _id: { $type: 'objectId' }, ...match },
       { session, projection: { reference: 1, roundNumber: 1, tableId: 1, paymentState: 1, createdAt: 1, paidAt: 1, currency: 1,
-        totalCents: 1, subtotalCents: 1, taxCents: 1, 'lines.name': 1, 'lines.quantity': 1, 'lines.totalCents': 1 } })
+        totalCents: 1, subtotalCents: 1, taxCents: 1, sandboxTest: 1, 'originalTableLocation.floor': 1, 'originalTableLocation.label': 1,
+        'dispatchHold.refundDecisionId': 1, 'lines.name': 1, 'lines.quantity': 1, 'lines.totalCents': 1 } })
       .sort({ createdAt: 1, paidAt: 1, _id: 1 }).limit(query.reference ? 2 : maxRows + 1).toArray();
     if (query.reference && rows.length > 1) throw new OrderLookupError(409, 'More than one round has that reference. Ask a manager to check the ledger.');
     const linked = table ? [table] : await tables.find({ venueId: venue._id, _id: { $in: rows.map(row => row.tableId) } },

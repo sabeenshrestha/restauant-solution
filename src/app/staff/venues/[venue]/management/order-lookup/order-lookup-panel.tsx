@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
 import { staffApi } from '../../../../../../state/staff-api';
 import type { LookupFilters, LookupRound } from '../../../../../../state/order-lookup-types';
@@ -39,7 +40,7 @@ function Badge({ state }: { state: LookupRound['state'] }) {
   </span>;
 }
 
-function OrderDetails({ round, timeZone, refresh }: { round: LookupRound; timeZone: string; refresh(): void }) {
+function OrderDetails({ venue, round, timeZone, refresh }: { venue: string; round: LookupRound; timeZone: string; refresh(): void }) {
   const uncertain = round.state === 'uncertain';
   const paid = round.state === 'paid';
   return <article className="s28-card s28-details" aria-label="Selected round">
@@ -49,6 +50,14 @@ function OrderDetails({ round, timeZone, refresh }: { round: LookupRound; timeZo
       <p><Icon name="card" /> {paid ? `Paid ${when(round.paidAt, timeZone, true)}` :
         uncertain ? 'Awaiting confirmed payment in the ledger' : labels[round.state]}</p>
     </header>
+    {round.heldRefundDecisionId && <section className="s28-guidance" aria-label="Dispatch held">
+      <h3><Icon name="warning" /> Paid · Not sent to kitchen</h3>
+      <p>The saved table or prep route is no longer available. Do not ask the guest to pay again.</p>
+      <Link className="s28-secondary" prefetch={false}
+        href={`/staff/venues/${encodeURIComponent(venue)}/management/refund-decisions?decision=${round.heldRefundDecisionId}`}>
+        Open refund decision
+      </Link>
+    </section>}
     {uncertain && <section className="s28-guidance">
       <h3><Icon name="warning" /> Safe Guidance: Do Not Double-Charge</h3>
       <ol><li>Do not ask the guest to pay again while payment is uncertain.</li>
@@ -76,7 +85,7 @@ function OrderDetails({ round, timeZone, refresh }: { round: LookupRound; timeZo
         <button type="button" className="s28-secondary" disabled>Issue Partial Refund</button>
         <button type="button" className="s28-secondary s28-refund" disabled>Void / Full Refund</button>
       </div>
-      <p>{uncertain ? 'Financial adjustments are locked while payment is uncertain.' : 'Refunds and voids are not available in this release.'}</p>
+      <p>{uncertain ? 'Financial adjustments are locked while payment is uncertain.' : 'Use Refund decision & history to review eligible payments.'}</p>
     </section>
   </article>;
 }
@@ -174,7 +183,7 @@ export function OrderLookupPanel({ venue, anchor }: { venue: string; anchor: num
           </button>
         </li>)}</ul>
       </section>
-      <OrderDetails round={current} timeZone={result.timeZone} refresh={retry} />
+      <OrderDetails venue={venue} round={current} timeZone={result.timeZone} refresh={retry} />
     </div>}
   </section>;
 }
