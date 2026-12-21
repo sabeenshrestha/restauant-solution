@@ -160,6 +160,10 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   }
 
   const proposed = proposal ? updatedLines(lines, proposal) : [];
+  const quantitiesByItem = new Map<string, number>();
+  for (const line of lines) {
+    quantitiesByItem.set(line.item.id, (quantitiesByItem.get(line.item.id) ?? 0) + line.quantity);
+  }
   const categoryNames = new Map(menu.categories.map(group => [group.id, group.name]));
   const proposedById = new Map(proposed.map(row => [lineId(row), row]));
   const awaitingRemoval = lines.some(row => !proposedById.has(lineId(row)) && !removedForProposal.includes(lineId(row)));
@@ -281,14 +285,22 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
             {menu.categories.map(group => <button type="button" aria-pressed={category === group.id}
               key={group.id} onClick={() => setCategory(group.id)}>{group.name}</button>)}
           </fieldset>
-          <ul>{menu.items.filter(item => !category || item.categoryId === category).map(item => <li key={item.id} className={selected?.id === item.id ? 's18-active-item' : undefined}>
+          <ul>{menu.items.filter(item => !category || item.categoryId === category).map(item => {
+            const quantityInDraft = quantitiesByItem.get(item.id) ?? 0;
+            return <li key={item.id} className={selected?.id === item.id ? 's18-active-item' : undefined}
+              data-in-draft={quantityInDraft > 0 || undefined}>
             <div><div className="s18-item-kicker">{selected?.id === item.id && <span className="s18-pill s18-ready">Active Item</span>}
               <small>{categoryNames.get(item.categoryId)}</small></div>
               <strong>{item.name}</strong><span className="s18-price">{money(item.priceCents)}</span></div>
-            <button type="button" className={selected?.id === item.id ? 's18-action' : undefined} disabled={locked} onClick={() => {
+            <div className="s18-item-actions">
+              <span className="s18-item-quantity" aria-live="polite" aria-atomic="true">
+                {quantityInDraft > 0 && <><span className="s18-sr">{item.name} in this draft: </span>×{quantityInDraft}</>}
+              </span>
+              <button type="button" className={selected?.id === item.id ? 's18-action' : undefined} disabled={locked} onClick={() => {
               if (item.choices?.length) { setSelected(item); setOptions([]); }
               else add(item, []);
             }}>{item.choices?.length ? 'Choose options' : 'Add'}</button>
+            </div>
             {selected?.id === item.id && <div className="s18-options">
               <p><strong>Modifiers</strong></p>
               {item.choices?.map(group => <fieldset key={group.id}><legend>{group.name}</legend>
@@ -304,7 +316,8 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
               <button type="button" disabled={locked || !priceChoices(item, options)} onClick={() => add(item, options)}>Add with options</button>
               <button type="button" onClick={() => setSelected(undefined)}>Cancel options</button>
             </div>}
-          </li>)}</ul>
+          </li>;
+          })}</ul>
         </section>
         <section className="s18-card s18-review"><div className="s18-card-heading"><h2>Diner Review Summary</h2>
           <span className="s18-pill">{count} {count === 1 ? 'item' : 'items'}</span></div>
