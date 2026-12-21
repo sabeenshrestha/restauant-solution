@@ -95,6 +95,10 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
       await bills.updateOne(key, { $set: { paidConfirmedAt: now } }, { session });
       return { kind: 'paid' };
     }
+    // Claim the bill before inserting outcome records. This also serialises held settlements,
+    // where the invalid destination guards might not have written anything.
+    // The paid marker stays private to this transaction until the whole outcome commits.
+    await bills.updateOne(key, { $set: { paidConfirmedAt: now } }, { session });
     let dispatchState = 'held';
     if (config.dispatchVenue === snapshot.venuePublicId) {
       const stationIds = [...new Set(snapshot.lines.flatMap(line => line.components.map(part => part.stationId)))];
@@ -103,15 +107,22 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
         active, 'floors.id': snapshot.floorId, 'stations.id': { $all: stationIds } }, { $inc: { sandboxDispatchSequence: 1 } }, { session });
       const table = venue.matchedCount && await db.collection('diningTables').updateOne(
         { _id: snapshot.tableId, venueId: snapshot.venueId, floorId: snapshot.floorId, active }, { $inc: { sandboxDispatchSequence: 1 } }, { session });
-      if (table?.matchedCount) {
-        const { orderId, venueId, tableId, location, lines } = snapshot;
-        await db.collection('orders').insertOne({ _id: orderId, publicId: orderId.toHexString(), venueId,
-          reference: row.reference, tableId, originalTableId: tableId, originalTableLocation: location,
-          origin: row.assistedBy ? 'staff' : 'guest', ...(row.assistedBy && { submittedBy: row.assistedBy }), sandboxTest: true, currency: 'AUD', totalCents: row.totalCents, lines,
-          paymentState: 'paid', paidAt: now, createdAt: row.createdAt }, { session });
-        await db.collection('paymentAttempts').insertOne({ _id: orderId, venueId, orderId,
-          status: 'succeeded', mode: 'stripe-sandbox', currency: 'AUD', amountCents: row.totalCents,
-          stripeSessionId: sessionId, paymentIntentId, refundableReservedCents: 0, refundedCents: 0, paidAt: now }, { session });
+      const refundDecisionId = table?.matchedCount ? null : createHash('sha256').update(JSON.stringify([
+        'checkout-routing-hold:v1', String(snapshot.venueId), String(snapshot.orderId),
+      ])).digest('hex');
+      const { orderId, venueId, tableId, location, lines } = snapshot;
+      await db.collection('orders').insertOne({ _id: orderId, publicId: orderId.toHexString(), venueId,
+        reference: row.reference, tableId, originalTableId: tableId, originalTableLocation: location,
+        origin: row.assistedBy ? 'staff' : 'guest', ...(row.assistedBy && { submittedBy: row.assistedBy }), sandboxTest: true, currency: 'AUD', totalCents: row.totalCents, lines,
+        paymentState: 'paid', paidAt: now, createdAt: row.createdAt,
+        ...(refundDecisionId && { dispatchHold: { refundDecisionId } }) }, { session });
+      await db.collection('paymentAttempts').insertOne({ _id: orderId, venueId, orderId,
+        status: 'succeeded', mode: 'stripe-sandbox', currency: 'AUD', amountCents: row.totalCents,
+        stripeSessionId: sessionId, paymentIntentId, refundableReservedCents: 0, refundedCents: 0, paidAt: now }, { session });
+      if (refundDecisionId) {
+        await db.collection('refundDecisions').insertOne({ _id: refundDecisionId, venueId, orderId,
+          source: 'routing_hold', suggestedCents: row.totalCents, state: 'awaiting_decision', version: 0, createdAt: now }, { session });
+      } else {
         // Menu publication and live availability take the same venue write lock above.
         // Read inside that transaction so a concurrent sale decision cannot use stale stock.
         const menu = await db.collection('menus').findOne({ _id: venueId, venueId }, { session, projection: { items: 1 } });
@@ -130,7 +141,7 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
       }
     }
     // Paid marker, order, tickets and refund review all commit or all roll back.
-    await bills.updateOne(key, { $set: { paidConfirmedAt: now, dispatchState } }, { session });
+    await bills.updateOne(key, { $set: { dispatchState } }, { session });
     return { kind: 'paid', dispatch: dispatchState };
   });
 }

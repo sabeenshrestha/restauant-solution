@@ -3,7 +3,7 @@ export type RefundCloseReason = 'satisfied' | 'duplicate' | 'comp' | 'other';
 export type RefundDecision = {
   id: string; version: number; reference: string; table: string; state: RefundState; createdAt: string | null;
   suggestedCents: number | null; paidCents: number | null; remainingCents: number | null;
-  approvedCents: number | null; maximumCents: number;
+  routingHeld?: boolean; approvedCents: number | null; maximumCents: number;
 };
 export type RefundDetail = RefundDecision & {
   item: string | null; cancelled: number; served: number; actedAt: string | null; actor: string | null;

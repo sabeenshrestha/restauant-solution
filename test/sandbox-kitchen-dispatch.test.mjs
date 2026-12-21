@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
+import { actOnRefundDecision, readRefundDecisions } from '../src/server/refund-decisions.mjs';
+import { readOrderLookup } from '../src/server/order-lookup.mjs';
 import { applyServiceAction, readServiceQueue } from '../src/server/service-queue.mjs';
 import { updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
 import { createHmac } from 'node:crypto';
@@ -42,7 +44,7 @@ test('prepared station snapshots preserve choices and reconcile fixed-deal alloc
   assert.equal(kitchenLines(draftDeal, pricedDeal, [solo, drink, wrongDeal], stations), null);
 });
 
-test('a verified sandbox payment writes one paid order and ticket set; retirement holds later payments safely',
+test('a verified sandbox payment writes one paid order and ticket set; retirement queues a Manager-only recovery decision without tickets',
   { skip: !process.env.STAFF_TEST_MONGO_URI }, async () => {
   const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
   const db = client.db(`rs_dispatch_test_${randomBytes(5).toString('hex')}`);
@@ -50,17 +52,18 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
   const token = 'A'.repeat(43), key = 'a'.repeat(64), heldKey = 'b'.repeat(64);
   const pathFor = k => `/t/${token}/pay?attempt=${k}`;
   const stripeId = 'cs_test_SyntheticDispatch';
+  const heldStripeId = 'cs_test_SyntheticHeld';
   const provider = (row, key, paid = true) => async () => Response.json({
-    id: stripeId, livemode: false, mode: 'payment', client_reference_id: row.reference, currency: 'aud',
+    id: key === heldKey ? heldStripeId : stripeId, livemode: false, mode: 'payment', client_reference_id: row.reference, currency: 'aud',
     amount_total: draft.totalCents, success_url: `${config.origin}${pathFor(key)}&stripe=returned`,
-    status: 'complete', payment_status: paid ? 'paid' : 'unpaid', payment_intent: 'pi_SyntheticA',
+    status: 'complete', payment_status: paid ? 'paid' : 'unpaid', payment_intent: key === heldKey ? 'pi_SyntheticHeld' : 'pi_SyntheticA',
   });
   const env = { VERCEL_ENV: 'preview', GUEST_CHECKOUT_TEST_ENABLED: 'true', STAFF_APP_URL: config.origin,
     STRIPE_CHECKOUT_TEST_KEY: config.key, SANDBOX_KITCHEN_DISPATCH_VENUE: config.dispatchVenue,
     STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET: 'whsec_TestSigningSecretOnly' };
   const hook = async (send, eventId) => {
     const body = JSON.stringify({ id: eventId, type: 'checkout.session.completed', livemode: false,
-      data: { object: { id: stripeId, object: 'checkout.session', livemode: false, payment_status: 'paid' } } });
+      data: { object: { id: eventId === 'evt_held' ? heldStripeId : stripeId, object: 'checkout.session', livemode: false, payment_status: 'paid' } } });
     const stamp = Math.floor(now.getTime() / 1000);
     const sign = createHmac('sha256', env.STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET).update(`${stamp}.${body}`).digest('hex');
     const request = new Request(`${config.origin}/api/v1/webhooks/stripe`, { method: 'POST', body,
@@ -144,14 +147,66 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     await db.collection('venues').updateOne({ _id: venueId }, { $set: { orderingPaused: false } });
     assert.equal((await prepareGuestCheckout(db, token, heldKey, draft, now)).kind, 'prepared');
     const { row: held } = await startGuestCheckout(db, token, heldKey, now, config);
-    assert.equal(await linkStripeSession(db, held, stripeId), true);
+    assert.equal(await linkStripeSession(db, held, heldStripeId), true);
     await db.collection('diningTables').updateOne({ _id: tableId }, { $set: { active: false } });
     assert.deepEqual(await Promise.all([
       hook(provider(held, heldKey), 'evt_held'),
       recoverGuestCheckout(db, token, heldKey, config, pathFor(heldKey), provider(held, heldKey)),
     ]), [[200, 'acknowledged'], { kind: 'paid', dispatch: 'held' }]);
-    assert.equal(await db.collection('orders').countDocuments(), 1);
+    assert.deepEqual(await hook(provider(held, heldKey), 'evt_held'), [200, 'acknowledged']);
+    assert.equal(await db.collection('orders').countDocuments(), 2);
     assert.equal(await db.collection('tickets').countDocuments(), 1);
+    assert.equal(await db.collection('tickets').countDocuments({ orderId: held.dispatchSnapshot.orderId }), 0);
+    assert.equal(await db.collection('refundDecisions').countDocuments(), 1);
+    assert.equal(await db.collection('refunds').countDocuments(), 0);
+    const params = new URLSearchParams({ reference: held.reference });
+    const refundParams = new URLSearchParams();
+    const lookup = await readOrderLookup(db, actors.manager, config.dispatchVenue, params, now);
+    const decisionId = lookup.rows[0].heldRefundDecisionId;
+    assert.match(decisionId, /^[a-f0-9]{64}$/);
+    assert.equal(lookup.rows[0].state, 'paid');
+    assert.doesNotMatch(JSON.stringify(lookup), /pi_SyntheticHeld|cs_test_SyntheticHeld/);
+    const saved = await db.collection('paymentAttempts').findOne({ orderId: held.dispatchSnapshot.orderId });
+    assert.equal(saved.amountCents, 3200);
+    assert.equal(saved.paymentIntentId, 'pi_SyntheticHeld');
+    for (const role of ['cook', 'runner']) {
+      await assert.rejects(readOrderLookup(db, actors[role], config.dispatchVenue, params, now), { status: 403 });
+      await assert.rejects(readRefundDecisions(db, actors[role], config.dispatchVenue, refundParams), { status: 403 });
+    }
+    const refundEnv = { ...env, STRIPE_CHECKOUT_TEST_KEY: 'sk_test_SyntheticKey', STRIPE_SANDBOX_REFUNDS_ENABLED: 'true' };
+    const priorEnv = Object.fromEntries(Object.keys(refundEnv).map(name => [name, process.env[name]]));
+    Object.assign(process.env, refundEnv);
+    try {
+      const review = await readRefundDecisions(db, actors.manager, config.dispatchVenue, refundParams, config.origin);
+      assert.equal(review.detail.id, decisionId);
+      assert.equal(review.detail.routingHeld, true);
+      assert.equal(review.detail.maximumCents, 3200);
+      await assert.rejects(actOnRefundDecision(db, actors.manager, config.dispatchVenue, decisionId, randomUUID(),
+        { action: 'confirm', version: 0, amountCents: 1600 }, config.origin, now, async () => assert.fail('no provider call')), { status: 422 });
+      const key = randomUUID();
+      const send = async (url, init) => {
+        if (url.endsWith('/payment_intents/pi_SyntheticHeld')) return Response.json({
+          id: 'pi_SyntheticHeld', livemode: false, currency: 'aud', status: 'succeeded', amount_received: 3200,
+        });
+        assert.ok(url.endsWith('/refunds'));
+        assert.equal(init.method, 'POST');
+        return Response.json({ object: 'refund', id: 're_SyntheticHeld', livemode: false,
+          payment_intent: 'pi_SyntheticHeld', currency: 'aud', amount: 3200, status: 'succeeded',
+          metadata: { refund_operation: init.body.get('metadata[refund_operation]') } });
+      };
+      const approval = { action: 'confirm', version: 0, amountCents: 3200 };
+      const result = await actOnRefundDecision(db, actors.manager, config.dispatchVenue, decisionId, key, approval, config.origin, now, send);
+      assert.equal(result.state, 'completed');
+      await actOnRefundDecision(db, actors.manager, config.dispatchVenue, decisionId, key, approval, config.origin, now,
+        async () => assert.fail('a completed approval cannot call the provider again'));
+      assert.equal(await db.collection('refunds').countDocuments(), 1);
+      assert.equal((await db.collection('paymentAttempts').findOne({ _id: saved._id })).refundedCents, 3200);
+      assert.equal(await db.collection('tickets').countDocuments({ orderId: held.dispatchSnapshot.orderId }), 0);
+    } finally {
+      for (const [name, value] of Object.entries(priorEnv)) {
+        if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      }
+    }
   } finally {
     await db.dropDatabase();
     await client.close();
