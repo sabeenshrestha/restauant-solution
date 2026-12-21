@@ -133,3 +133,19 @@ test('the selected-table card offers Change without clearing the order', () => {
   expect(screen.getByText('1× Samosa')).toBeVisible();
   expect(button('Submit Order & Generate Guest Link')).toBeEnabled();
 });
+
+test('menu tiles show the current draft count and clear the highlight when the item is removed', () => {
+  render(<AssistedOrder venueId={venueId} workspace={workspace} />);
+  const tile = screen.getByText('Samosa').closest('li');
+  expect(tile).not.toHaveAttribute('data-in-draft');
+  seed();
+  expect(tile).toHaveAttribute('data-in-draft', 'true');
+  expect(screen.getByText('×1')).toBeVisible();
+  fireEvent.click(button('Add'));
+  expect(screen.getByText('×2')).toBeVisible();
+  fireEvent.click(button('Remove one Samosa'));
+  expect(screen.getByText('×1')).toBeVisible();
+  fireEvent.click(button('Remove one Samosa'));
+  expect(screen.queryByText('×1')).not.toBeInTheDocument();
+  expect(tile).not.toHaveAttribute('data-in-draft');
+});
