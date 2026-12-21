@@ -91,6 +91,10 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: start;
   padding: 1rem; border: 1px solid var(--s18-border); border-radius: .75rem; background: var(--s18-surface);
 }
+.s18-menu li[data-in-draft="true"] { background: #e9f8f5; border-color: #78b9b1; }
+.s18-item-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .4rem; }
+.s18-item-quantity { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 750; font-size: .875rem; color: var(--s18-deep); }
+.s18-item-quantity:not(:empty) { padding: .24rem .45rem; border-radius: 1rem; background: var(--s18-mint); }
 .s18-menu .s18-active-item { border-color: var(--s18-teal); box-shadow: inset 0 0 0 1px var(--s18-teal); }
 .s18-item-kicker, .s18-change-label { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
 .s18-menu li strong { display: block; font-size: 1.125rem; overflow-wrap: anywhere; }
