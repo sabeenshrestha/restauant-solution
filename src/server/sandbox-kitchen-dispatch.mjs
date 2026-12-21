@@ -95,6 +95,10 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
       await bills.updateOne(key, { $set: { paidConfirmedAt: now } }, { session });
       return { kind: 'paid' };
     }
+    // Claim the bill before inserting outcome records. This also serialises held settlements,
+    // where the invalid destination guards might not have written anything.
+    // The paid marker stays private to this transaction until the whole outcome commits.
+    await bills.updateOne(key, { $set: { paidConfirmedAt: now } }, { session });
     let dispatchState = 'held';
     if (config.dispatchVenue === snapshot.venuePublicId) {
       const stationIds = [...new Set(snapshot.lines.flatMap(line => line.components.map(part => part.stationId)))];
@@ -137,7 +141,7 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
       }
     }
     // Paid marker, order, tickets and refund review all commit or all roll back.
-    await bills.updateOne(key, { $set: { paidConfirmedAt: now, dispatchState } }, { session });
+    await bills.updateOne(key, { $set: { dispatchState } }, { session });
     return { kind: 'paid', dispatch: dispatchState };
   });
 }
