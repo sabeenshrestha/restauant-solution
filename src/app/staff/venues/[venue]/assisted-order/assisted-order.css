@@ -67,6 +67,8 @@
 .s18-page .s18-steps [aria-current] { background: var(--s18-teal); color: #fff; }
 .s18-layout { container: s18-order / inline-size; }
 .s18-grid, .s18-unavailable, .s18-changed, .s18-handoff, .s18-menu ul { display: grid; gap: 1rem; align-items: start; }
+.s18-grid { grid-template-columns: minmax(0, 1fr); }
+.s18-menu { min-width: 0; }
 .s18-card {
   display: grid; gap: .85rem; padding: 1rem;
   border: 1px solid var(--s18-border); border-radius: .75rem; background: var(--s18-surface); min-width: 0;
