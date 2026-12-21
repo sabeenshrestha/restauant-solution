@@ -48,8 +48,8 @@ test('price changes require explicit staff reconfirmation before a new link is c
 
 test('paused ordering does not offer submission', () => {
   render(<AssistedOrder venueId={venueId} workspace={{ ...workspace, ordering: 'paused' }} />);
-  expect(screen.getByRole('heading', { name: 'Assisted ordering is currently unavailable' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Submit Order & Generate Guest Link' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Assisted ordering is currently paused' })).toBeVisible();
+  expect(button('Submit Order & Generate Guest Link')).toBeDisabled();
 });
 
 test('a confirmed expired payment link cannot be shared again', async () => {
@@ -94,4 +94,25 @@ test('staff keep sharing the same link after confirmed Stripe expiry, rather tha
   expect(screen.getByRole('link', { name: 'Open payment link' })).toHaveAttribute('href', prepared.url);
   expect(button('Start New Assisted Order')).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Cancel Unpaid Order' })).not.toBeInTheDocument();
+});
+
+test('the changed-cart screen requires explicit removal of an unavailable line', async () => {
+  const menu = { ...workspace.menu, items: [...workspace.menu.items,
+    { id: 'naan', categoryId: 'mains', name: 'Naan', priceCents: 400 }] };
+  globalThis.fetch = jest.fn()
+    .mockResolvedValueOnce(response('changed', { menu: { ...workspace.menu, revision: 2 } }, 409))
+    .mockResolvedValueOnce(response('prepared', prepared));
+  render(<AssistedOrder venueId={venueId} workspace={{ ...workspace, menu }} />);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Table' }), { target: { value: 'table-a' } });
+  for (const add of screen.getAllByRole('button', { name: 'Add', exact: true })) fireEvent.click(add);
+  fireEvent.click(button('Submit Order & Generate Guest Link'));
+  await screen.findByRole('heading', { name: 'Cart Updated Before Submission' });
+  expect(button('Accept Updated Total & Submit')).toBeDisabled();
+  fireEvent.click(button('Remove Naan'));
+  expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(button('Accept Updated Total & Submit'));
+  await screen.findByText('#ORD-TEST');
+  expect(JSON.parse(globalThis.fetch.mock.calls[1][1].body).cart).toMatchObject({
+    revision: 2, totalCents: 800, lines: [{ id: 'samosa', quantity: 1 }]
+  });
 });
