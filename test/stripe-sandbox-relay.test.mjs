@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { relayStripeSandbox } from '../deploy/stripe-sandbox-relay/relay.mjs';
 
 const env = { VERCEL_ENV: 'production', RESTAURANT_SANDBOX_RELAY_ENABLED: 'true',
-  STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET: 'whsec_syntheticwebhookfixture42' };
+  STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET: `whsec_${randomUUID().replaceAll('-', '')}` };
 const event = { object: 'event', type: 'checkout.session.completed', livemode: false,
   data: { object: { object: 'checkout.session', livemode: false, payment_status: 'paid', id: 'cs_test_syntheticcheckout123' } } };
 const raw = JSON.stringify(event, null, 2);
