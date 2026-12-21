@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PaymentHandoff } from '../../../src/app/t/[tableToken]/pay/payment-handoff';
 
 const summary = { reference: 'ORD-4821', state: 'ready', table: { venueName: 'The Hearth & Vine', floorName: 'Upstairs', tableLabel: 'Table 12' },
@@ -162,4 +162,38 @@ test('S14 paid progress highlights only the confirmed kitchen stage', () => {
   expect(stages[0]).toHaveAttribute('aria-current', 'step');
   expect(stages.slice(1).every(stage => !stage.hasAttribute('aria-current'))).toBe(true);
   expect(screen.queryByRole('button', { name: /retry|checkout/i })).not.toBeInTheDocument();
+});
+
+test('a paid guest sees Cook progress update without a reload or another payment request', async () => {
+  jest.useFakeTimers();
+  try {
+    const reply = progress => ({ ok: true, json: async () => ({ kind: 'progress', progress }) });
+    global.fetch = jest.fn().mockResolvedValueOnce(reply('sent'))
+      .mockResolvedValueOnce(reply('preparing')).mockRejectedValueOnce(new Error('Temporary outage'))
+      .mockResolvedValueOnce(reply('ready'));
+    const view = render(<PaymentHandoff {...props} summary={{ ...summary, state: 'paid', dispatch: 'sent' }} />);
+    const card = within(screen.getByRole('region', { name: 'Food progress' }));
+    const step = () => card.getAllByRole('listitem').find(x => x.getAttribute('aria-current') === 'step');
+    expect(step()).toHaveTextContent('Sent to Kitchen');
+    await act(async () => { await jest.advanceTimersByTimeAsync(10000); });
+    expect(step()).toHaveTextContent('Preparing');
+    await act(async () => { await jest.advanceTimersByTimeAsync(10000); });
+    expect(step()).toHaveTextContent('Preparing');
+    await act(async () => { await jest.advanceTimersByTimeAsync(10000); });
+    expect(step()).toHaveTextContent('Ready');
+    expect(screen.getByText('Payment Confirmed')).toBeVisible();
+    expect(global.fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual(
+      Array(4).fill({ action: 'progress', key: props.attempt }));
+    view.unmount();
+    await act(async () => { await jest.advanceTimersByTimeAsync(20000); });
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+  } finally { jest.useRealTimers(); }
+});
+
+test('an unpaid or held bill never starts a guest kitchen poll', () => {
+  global.fetch = jest.fn();
+  const view = render(<PaymentHandoff {...props} />);
+  view.unmount();
+  render(<PaymentHandoff {...props} summary={{ ...summary, state: 'paid', dispatch: 'held' }} />);
+  expect(global.fetch).not.toHaveBeenCalled();
 });

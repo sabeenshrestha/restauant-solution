@@ -61,6 +61,8 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 - **PAY-02 / S14:** The Stripe Sandbox decline reopened the same checkout for `ORD-DAA1E90F`. After Stripe confirmed the session expired unpaid, Preview showed **Try payment again** with the original reference. No replacement was paid during that check.
 - **PAY-05 / PAY-03 (PR #111):** Stripe and the Manager history confirmed one A$8 refund on the A$12 order `ORD-170A2244`. The private guest receipt retained both items and showed A$4 net paid. The Naan stayed in the kitchen, and reload did not offer another refund. Original menu routing was restored.
 
+**S14 guest Food Progress:** On protected Preview the Cook's Naan ticket moved to Preparing while the paid guest screen stayed on Sent to Kitchen. The fix makes the guest screen read only the saved order's kitchen stage, without requesting Stripe status or changing payment state. Hosted comparison remains a separate QA step.
+
 ## ORD-03 / S18 Assisted ordering
 
 In progress. The protected Preview slice uses existing Sandbox dispatch configuration for the test venue. Runner, Manager and Super Admin can select a table, prepare a cart, review changed terms and generate an order-specific QR/link. The guest checks the table and AUD total, then opens the existing retry-safe Stripe Sandbox checkout. Confirmation writes at most one paid order and corresponding kitchen tickets. The test venue’s published dishes must have station routing.

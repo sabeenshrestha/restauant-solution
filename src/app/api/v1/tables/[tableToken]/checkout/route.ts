@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { receiptCookieName, requestReceiptDevice } from '../../../../../../server/guest-sandbox-receipt.mjs';
+import { readSandboxFoodProgress } from '../../../../../../server/guest-food-progress.mjs';
 import { parseCartReview } from '../../../../../../server/cart-review.mjs';
 import { assistedCheckoutChannel, isCheckoutChannel, prepareGuestCheckout, guestCheckoutSummary, startGuestCheckout, retryGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
@@ -38,6 +39,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
       return response;
     }
     const db = await staffDatabase();
+    if (input.action === 'progress') {
+      const progress = await readSandboxFoodProgress(db, tableToken, key, config.dispatchVenue);
+      return progress ? reply({ kind: 'progress', progress }, 200) : reply({ kind: 'unavailable' }, 404);
+    }
     const openStripe = async (row: Parameters<typeof stripeTestCheckout>[1]) => {
       const checkout = await stripeTestCheckout(config, row, path);
       return checkout && await linkStripeSession(db, row, checkout.id)
