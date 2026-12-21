@@ -73,3 +73,16 @@ test.each([[503, /Unable to reach order/], [403, /Manager Only/], [409, /could n
       expect(refetch).toHaveBeenCalled();
     }
   });
+
+test('links a paid but unsent order to its own refund decision', () => {
+  const decision = 'a'.repeat(64);
+  staffApi.useLookupOrdersQuery.mockImplementation((_, { skip }) => skip ? {} : {
+    currentData: { timeZone, rows: [{ ...paid, heldRefundDecisionId: decision }] }, refetch,
+  });
+  render(<OrderLookupPanel venue="bistro" anchor={anchor} />);
+  find('ORD-1');
+  const held = screen.getByRole('region', { name: 'Dispatch held' });
+  expect(within(held).getByRole('heading', { name: 'Paid · Not sent to kitchen' })).toBeVisible();
+  expect(within(held).getByRole('link', { name: 'Open refund decision' })).toHaveAttribute(
+    'href', '/staff/venues/bistro/management/refund-decisions?decision=' + decision);
+});

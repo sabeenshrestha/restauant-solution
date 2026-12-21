@@ -11,6 +11,7 @@ const cents = n => Number.isSafeInteger(n) && n >= 0 && n <= 100_000_000;
 const okDate = n => n instanceof Date && Number.isFinite(n.getTime());
 const iso = n => okDate(n) ? n.toISOString() : null;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const routingHold = (row, order) => row.source === 'routing_hold' && order?.sandboxTest === true && order.dispatchHold?.refundDecisionId === row._id;
 const text = (n, max) => typeof n === 'string' ? n.trim().slice(0, max) : '';
 export class RefundDecisionError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -76,7 +77,7 @@ export async function readRefundDecisions(db, identity, publicId, params, origin
     const needed = [...rows, ...(target && !rows.some(row => row._id === target._id) ? [target] : [])];
     const orderIds = needed.map(row => row.orderId).filter(item => item?._bsontype === 'ObjectId');
     const orders = await db.collection('orders').find({ _id: { $in: orderIds }, venueId, ...paid },
-      { session, projection: { reference: 1, tableId: 1, currency: 1, totalCents: 1, sandboxTest: 1, 'lines.id': 1,
+      { session, projection: { reference: 1, tableId: 1, currency: 1, totalCents: 1, sandboxTest: 1, dispatchHold: 1, originalTableLocation: 1, 'lines.id': 1,
         'lines.name': 1, 'lines.components.id': 1, 'lines.components.name': 1 } }).toArray();
     const tableIds = orders.map(row => row.tableId).filter(item => item?._bsontype === 'ObjectId');
     const tables = await db.collection('diningTables').find({ _id: { $in: tableIds }, venueId },
@@ -91,13 +92,16 @@ export async function readRefundDecisions(db, identity, publicId, params, origin
       const payment = onlyPayment(payments, order);
       const balance = financial(order, payment);
       const suggested = cents(row.suggestedCents) ? row.suggestedCents : null;
-      const maximum = balance && suggested !== null && order ? Math.min(balance.remaining, suggested) : 0;
+      const held = routingHold(row, order);
+      const maximum = balance && suggested !== null && order && (!held || balance.remaining >= suggested)
+        ? Math.min(balance.remaining, suggested) : 0;
+      const savedLocation = held ? order.originalTableLocation : null;
       const enabled = simulated && payment?.mode === 'local-simulation' && row.simulation === true ||
         sandbox && order?.sandboxTest === true && isSandboxRefundPayment(payment);
       return {
         id: row._id, version: row.version, reference: typeof order?.reference === 'string' ? order.reference : 'Order unavailable',
-        table: [text(floor?.name, 80), text(table?.label, 80)].filter(Boolean).join(' • ') || 'Table unavailable',
-        state: row.state, createdAt: iso(row.createdAt), suggestedCents: suggested,
+        table: [text(floor?.name ?? savedLocation?.floor, 80), text(table?.label ?? savedLocation?.label, 80)].filter(Boolean).join(' • ') || 'Table unavailable',
+        state: row.state, createdAt: iso(row.createdAt), suggestedCents: suggested, ...(held && { routingHeld: true }),
         paidCents: order?.currency === 'AUD' && cents(order.totalCents) ? order.totalCents : null,
         remainingCents: balance?.remaining ?? null,
         approvedCents: cents(row.approvedCents) ? row.approvedCents : null,
@@ -177,8 +181,8 @@ export async function actOnRefundDecision(db, identity, publicId, id, key, input
     if (row.version !== data.version) throw stale();
     const orders = db.collection('orders');
     const order = await orders.findOne({ _id: row.orderId, venueId, ...paid },
-      { session, projection: { currency: 1, totalCents: 1, reference: 1, sandboxTest: 1 } });
-    if (!order) throw stale();
+      { session, projection: { currency: 1, totalCents: 1, reference: 1, sandboxTest: 1, dispatchHold: 1 } });
+    if (!order || (row.source === 'routing_hold' && !routingHold(row, order))) throw stale();
     let status, updates = {}, auditAmount = null;
     const simulated = row.simulation === true && localRefundSimulation(db, identity, origin);
     const sandboxOrder = Boolean(liveSandbox && order.sandboxTest === true && !row.simulation);
@@ -202,6 +206,8 @@ export async function actOnRefundDecision(db, identity, publicId, id, key, input
       if (data.action === 'confirm') {
         if (row.state !== 'awaiting_decision' && row.state !== 'follow_up') throw stale();
         if (row.state === 'follow_up' && data.amountCents !== row.approvedCents) throw stale();
+        if (routingHold(row, order) && data.amountCents !== order.totalCents)
+          throw new RefundDecisionError(422, 'Only a full refund can be confirmed for an order not sent to the kitchen.');
         auditAmount = data.amountCents;
         if (!cents(row.suggestedCents) || auditAmount > Math.min(row.suggestedCents, balance.remaining))
           throw new RefundDecisionError(422, 'The amount exceeds the confirmed payment balance or this decision’s paid allocation.');
