@@ -46,6 +46,8 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   const [payment, setPayment] = useState('Awaiting Guest Payment');
   const [linkExpired, setLinkExpired] = useState(false);
   const [paid, setPaid] = useState(false);
+  const [existingCheckout, setExistingCheckout] = useState(false);
+  const [verifiedTotal, setVerifiedTotal] = useState<number>();
   const linkClosed = linkExpired || paid;
   const qrDialog = useRef<HTMLDialogElement>(null);
   const cancelDialog = useRef<HTMLDialogElement>(null);
@@ -83,7 +85,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
             unitPriceCents: line.unitPriceCents, ...(line.options.length && { optionIds: line.options }),
             ...(line.item.dealKey && { dealKey: line.item.dealKey }) })) } }) });
       const result = await response.json();
-      if (response.ok && result.kind === 'prepared') { setLinkExpired(false); setPaid(false); setHandoff(result); setPayment('Awaiting Guest Payment'); return; }
+      if (response.ok && result.kind === 'prepared') { setLinkExpired(false); setPaid(false); setExistingCheckout(false); setVerifiedTotal(undefined); setHandoff(result); setPayment('Awaiting Guest Payment'); return; }
       if (result.kind === 'changed') { setAttempt(undefined); setProposal(result.menu); return; }
       if (result.kind === 'blocked') {
         setAttempt(undefined);
@@ -127,13 +129,17 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
       const result = await response.json();
       if (response.ok && result.kind === 'expired') setLinkExpired(true);
       if (response.ok && result.kind === 'paid') setPaid(true);
+      if (response.ok && ['open', 'retryable', 'checking'].includes(result.kind)) setExistingCheckout(true);
+      if (!response.ok) setExistingCheckout(true);
+      if (response.ok && Number.isSafeInteger(result.bill?.totalCents)) setVerifiedTotal(result.bill.totalCents);
       setPayment(!response.ok ? 'Payment status unavailable'
         : result.kind === 'paid' ? result.dispatch === 'sent' ? 'Payment confirmed · sent to kitchen'
           : result.dispatch === 'review' ? 'Payment confirmed · unavailable items sent for refund review'
             : 'Payment confirmed · kitchen dispatch held'
           : result.kind === 'expired' ? 'Payment link expired'
+            : result.kind === 'retryable' ? 'Checkout expired · retry from the same guest link'
             : result.kind === 'open' || result.kind === 'not_started' ? 'Awaiting Guest Payment' : 'Checking payment');
-    } catch { setPayment('Payment status unavailable'); }
+    } catch { setExistingCheckout(true); setPayment('Payment status unavailable'); }
     finally { inFlight.current = false; setBusy(false); }
   }
 
@@ -159,7 +165,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
       <h1>{location(table)}</h1>
       <p role="status">{payment}</p>
       {!linkClosed && <button type="button" disabled={busy} onClick={() => void checkPayment()}>Check Payment Status</button>}
-      <dl><div><dt>Order Reference</dt><dd>#{handoff.reference}</dd></div><div><dt>Total Amount Due</dt><dd>{money(total(lines))}</dd></div></dl>
+      <dl><div><dt>Order Reference</dt><dd>#{handoff.reference}</dd></div><div><dt>Total Amount Due</dt><dd>{money(verifiedTotal ?? total(lines))}</dd></div></dl>
       {paid ? <p>This order is already paid. Do not ask the guest to pay again.</p>
         : linkExpired ? <p>Start a new assisted order to give the guest a fresh payment link.</p> : <>
       <Image unoptimized src={handoff.qr} width={224} height={224} alt="Scan to open this order’s guest payment link" />
@@ -170,10 +176,12 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
       <a href={handoff.url} target="_blank" rel="noreferrer">Open payment link</a>
       </>}
       <p>Kitchen tickets are created only after verified Sandbox payment.</p>
-      <button type="button" onClick={() => { setAttempt(undefined); setHandoff(undefined); setLines([]); setNotice(''); }}>Start New Assisted Order</button>
+      <button type="button" disabled={busy || existingCheckout && !linkClosed}
+        onClick={() => { setAttempt(undefined); setHandoff(undefined); setLines([]); setNotice(''); }}>Start New Assisted Order</button>
+      {existingCheckout && !linkClosed && <p>Keep this reference. Don’t create another bill to retry this payment.</p>}
       {!linkClosed && <>
-      <button type="button" className="s18-danger" onClick={() => cancelDialog.current?.showModal()}>Cancel Unpaid Order</button>
-      <dialog ref={qrDialog} aria-label="Guest payment QR"><h2>Scan to Pay · {money(total(lines))}</h2>
+      {!existingCheckout && <button type="button" className="s18-danger" onClick={() => cancelDialog.current?.showModal()}>Cancel Unpaid Order</button>}
+      <dialog ref={qrDialog} aria-label="Guest payment QR"><h2>Scan to Pay · {money(verifiedTotal ?? total(lines))}</h2>
         <p>Order #{handoff.reference} · {location(table)}</p>
         <Image unoptimized src={handoff.qr} width={384} height={384} alt="Scan to open the guest payment link" />
         <button type="button" onClick={() => qrDialog.current?.close()}>Close Fullscreen QR</button></dialog>

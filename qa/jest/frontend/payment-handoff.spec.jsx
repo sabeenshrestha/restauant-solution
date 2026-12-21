@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PaymentHandoff } from '../../../src/app/t/[tableToken]/pay/payment-handoff';
 
 const summary = { reference: 'ORD-4821', state: 'ready', table: { venueName: 'The Hearth & Vine', floorName: 'Upstairs', tableLabel: 'Table 12' },
@@ -12,7 +12,7 @@ afterEach(() => { cleanup(); global.fetch = saved; });
 test('renders the S13 reference, confirmed quantities and amount without inventing GST', () => {
   render(<PaymentHandoff {...props} />);
   expect(screen.getByRole('heading', { name: 'Review & pay your bill' })).toBeVisible();
-  expect(screen.getByText('#ORD-4821')).toBeVisible();
+  expect(within(screen.getByRole('region', { name: 'Order reference' })).getByText('#ORD-4821')).toBeVisible();
   const header = within(screen.getByRole('banner'));
   expect(header.getByText('The Hearth & Vine')).toBeVisible();
   expect(header.queryByText(/Upstairs Table 12/)).not.toBeInTheDocument();
@@ -35,6 +35,7 @@ test('stale checkout returns to cart; an uncertain Stripe return cannot start a 
   render(<PaymentHandoff {...props} returned />);
   expect(screen.getByRole('heading', { name: 'Checking payment' })).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Continue to secure checkout' })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Check status again' })).toBeEnabled());
 });
 
 test('only a verified response displays Paid and does not offer another checkout', async () => {
@@ -82,4 +83,83 @@ test('confirmed payment under refund review does not ask the guest to pay again'
   expect(await screen.findByText(/staff for refund review/)).toHaveTextContent('No refund has been issued.');
   expect(screen.getByText('Payment Confirmed')).toBeVisible();
   expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
+});
+
+test('expired checkout keeps the reference and requires explicit acceptance of updated terms', async () => {
+  const next = { ok: true, json: async () => ({ kind: 'retryable', checkoutGeneration: 0 }) };
+  global.fetch = jest.fn().mockResolvedValueOnce(next)
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ kind: 'retry_review', checkoutGeneration: 0,
+      quote: 'b'.repeat(64), previousTotalCents: 7450, totalCents: 5200, lines: summary.lines.slice(0, 1) }) })
+    .mockResolvedValueOnce({ ok: false, json: async () => ({ kind: 'checking' }) });
+  render(<PaymentHandoff {...props} returned />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try payment again' }));
+  expect(await screen.findByRole('heading', { name: 'Review changed bill' })).toBeVisible();
+  const proposal = within(screen.getByRole('region', { name: 'Updated order summary' }));
+  expect(proposal.getByText('A$74.50')).toBeVisible();
+  expect(proposal.getAllByText('A$52.00')).toHaveLength(2);
+  expect(proposal.queryByText('Truffle Fries')).not.toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Order reference' })).getByText('#ORD-4821')).toBeVisible();
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Accept updated bill & retry' }));
+  expect(await screen.findByRole('heading', { name: 'Checking payment' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Try payment again' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Return to cart' })).not.toBeInTheDocument();
+  expect(global.fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+    { action: 'status', key: props.attempt },
+    { action: 'retry', key: props.attempt, checkoutGeneration: 0 },
+    { action: 'retry', key: props.attempt, checkoutGeneration: 0, quote: 'b'.repeat(64) },
+  ]);
+});
+
+test('a prior tab displays the winning payment total and cannot retry a paid bill', async () => {
+  const updated = { lines: summary.lines.slice(0, 1), totalCents: 5200, table: summary.table };
+  global.fetch = jest.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ kind: 'retryable', checkoutGeneration: 0 }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ kind: 'paid', bill: updated }) });
+  render(<PaymentHandoff {...props} returned />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try payment again' }));
+  expect(await screen.findByRole('heading', { name: 'A$52.00' })).toBeVisible();
+  expect(screen.queryByText('A$74.50')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Try payment again' })).not.toBeInTheDocument();
+});
+
+test('S14 resume uses compact status panels and in-person help without contacting staff', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ kind: 'open' }) });
+  render(<PaymentHandoff {...props} returned />);
+  expect(await screen.findByRole('heading', { name: 'Payment was not completed' })).toBeVisible();
+  const reference = within(screen.getByRole('region', { name: 'Order reference' }));
+  expect(reference.getByText('Total Due')).toBeVisible();
+  expect(reference.getByText('Upstairs Table 12')).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Payment and food progress' })).toHaveTextContent('Order not sent to kitchen yet');
+  expect(screen.getByRole('button', { name: 'Resume secure checkout' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Try payment again' })).not.toBeInTheDocument();
+  const help = screen.getByRole('button', { name: 'Ask Server for Help' });
+  fireEvent.click(help);
+  expect(help).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText(/This button doesn’t send a request/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'View order summary' }));
+  expect(screen.getByText('Pan-Seared Salmon').closest('details')).toHaveAttribute('open');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+});
+
+test('S14 offline view preserves the reference without offering another payment', () => {
+  const online = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+  global.fetch = jest.fn();
+  try {
+    render(<PaymentHandoff {...props} returned />);
+    expect(screen.getByRole('status')).toHaveTextContent('Connection Lost • Pending');
+    expect(screen.getByRole('heading', { name: 'Checking payment' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Check status again' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /try payment|secure checkout/i })).not.toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalled();
+  } finally {
+    online.mockRestore();
+  }
+});
+
+test('S14 paid progress highlights only the confirmed kitchen stage', () => {
+  render(<PaymentHandoff {...props} summary={{ ...summary, state: 'paid', dispatch: 'sent' }} />);
+  const stages = within(screen.getByRole('list', { name: 'Confirmed kitchen stage' })).getAllByRole('listitem');
+  expect(stages[0]).toHaveAttribute('aria-current', 'step');
+  expect(stages.slice(1).every(stage => !stage.hasAttribute('aria-current'))).toBe(true);
+  expect(screen.queryByRole('button', { name: /retry|checkout/i })).not.toBeInTheDocument();
 });

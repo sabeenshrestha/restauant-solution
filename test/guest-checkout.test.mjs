@@ -121,7 +121,7 @@ test('Preview bill reserves one attempt, checking current service, table QR, cat
     const openUrl = 'https://checkout.stripe.com/g/pay/cs_test_SyntheticCheckoutA';
     assert.deepEqual(await status({ ...expected, status: 'open', payment_status: 'unpaid', url: openUrl }), { kind: 'open', url: openUrl });
     assert.equal(await linkStripeSession(db, one.row, 'cs_test_DifferentCheckout'), false);
-    assert.deepEqual(await status({ ...expected, status: 'expired', payment_status: 'unpaid' }), { kind: 'expired' });
+    assert.deepEqual(await status({ ...expected, status: 'expired', payment_status: 'unpaid', payment_intent: null }), { kind: 'retryable', checkoutGeneration: 0 });
     assert.deepEqual(await status({ ...expected, payment_status: 'unpaid' }), { kind: 'checking' });
     assert.deepEqual(await status({ ...expected, id: 'cs_test_SyntheticCheckoutB' }), { kind: 'checking' });
     assert.deepEqual(await Promise.all([status(expected), status(expected)]), [{ kind: 'paid' }, { kind: 'paid' }]);
