@@ -24,7 +24,8 @@ test('test checkout requires opt-in, a test credential and Preview or local deve
 
 test('Stripe receives stable test-only pricing parameters; unverified/unexpected replies cannot redirect guests', async () => {
   const row = { _id: '88', reference: 'ORD-A', startedAt: now, totalCents: 1800,
-    lines: [{ name: 'Momo', choices: ['Mild'], quantity: 2, unitCents: 900 }] };
+    lines: [{ name: 'Momo', choices: ['Mild'], quantity: 2, unitCents: 900 }],
+    cart: { lines: [{ id: 'momo', note: 'Sauce on the side' }] } };
   const success = { id: 'cs_test_SyntheticCheckoutA', mode: 'payment', client_reference_id: row.reference,
     success_url: 'https://preview.example/pay?attempt=a&stripe=returned', livemode: false, currency: 'aud', status: 'open', url: 'https://checkout.stripe.com/c/pay/cs_test_A', amount_total: 1800 };
   const requests = [];
@@ -36,6 +37,7 @@ test('Stripe receives stable test-only pricing parameters; unverified/unexpected
     assert.equal(init.body.has('payment_method_types[0]'), false);
     assert.equal(init.body.get('line_items[0][quantity]'), '2');
     assert.equal(init.body.get('line_items[0][price_data][product_data][description]'), 'Mild');
+    assert.equal(init.body.toString().includes('Sauce'), false);
     assert.equal(init.body.get('success_url'), 'https://preview.example/pay?attempt=a&stripe=returned');
     return Response.json(success);
   };
