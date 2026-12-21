@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { receiptCookieName, requestReceiptDevice } from '../../../../../../server/guest-sandbox-receipt.mjs';
 import { readSandboxFoodProgress } from '../../../../../../server/guest-food-progress.mjs';
-import { parseCartReview } from '../../../../../../server/cart-review.mjs';
+import { parseGuestCheckoutCart } from '../../../../../../server/cart-review.mjs';
 import { assistedCheckoutChannel, isCheckoutChannel, prepareGuestCheckout, guestCheckoutSummary, startGuestCheckout, retryGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
@@ -24,7 +24,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
   const path = `/t/${tableToken}/pay?attempt=${key}`;
   try {
     if (input.action === 'prepare' && tableToken !== assistedCheckoutChannel) {
-      const cart = parseCartReview(input.cart);
+      const cart = parseGuestCheckoutCart(input.cart);
       if (!cart) return reply({ kind: 'invalid_request' }, 400);
       const secure = config.origin.startsWith('https://');
       const cookieName = receiptCookieName(tableToken, key, secure);
