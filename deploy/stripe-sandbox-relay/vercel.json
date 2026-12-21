@@ -1,0 +1,8 @@
+{
+  "framework": null,
+  "functions": {
+    "api/stripe.mjs": {
+      "maxDuration": 25
+    }
+  }
+}
