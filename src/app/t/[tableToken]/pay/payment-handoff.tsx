@@ -11,6 +11,10 @@ type Summary = {
   state: string;
   dispatch?: 'sent' | 'held' | 'review';
 };
+type FoodStage = 'sent' | 'preparing' | 'ready' | 'cancelled';
+const foodSteps = [['sent', 'Sent to Kitchen'], ['preparing', 'Preparing'], ['ready', 'Ready']] as const;
+const foodStage = (value: unknown): value is FoodStage =>
+  value === 'sent' || value === 'preparing' || value === 'ready' || value === 'cancelled';
 type Bill = Pick<Summary, 'table' | 'lines' | 'totalCents'>;
 type Recovery = { checkoutGeneration: number; quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number };
 type Status = { kind: string; dispatch?: Summary['dispatch']; bill?: Bill; checkoutGeneration?: number;
@@ -57,6 +61,9 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const [bill, setBill] = useState<Bill>(summary);
   const [recovery, setRecovery] = useState<Recovery>();
   const [dispatch, setDispatch] = useState(summary.dispatch);
+  const [food, setFood] = useState<{ key: string; stage: FoodStage }>();
+  const liveFood = stage === 'paid' && dispatch === 'sent';
+  const currentFood = food?.key === attempt ? food.stage : 'sent';
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -112,6 +119,37 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       window.removeEventListener('offline', down);
     };
   }, [canRecover, check]);
+
+  useEffect(() => {
+    if (!liveFood) return;
+    let pending: AbortController | undefined;
+    const update = async () => {
+      if (pending || document.hidden || !navigator.onLine) return;
+      const request = new AbortController();
+      pending = request;
+      const timeout = window.setTimeout(() => request.abort(), 8000);
+      try {
+        const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'progress', key: attempt }),
+          signal: request.signal });
+        if (!response.ok) return;
+        const result: { kind?: unknown; progress?: unknown } = await response.json();
+        if (!request.signal.aborted && result.kind === 'progress' && foodStage(result.progress))
+          setFood({ key: attempt, stage: result.progress });
+      } catch { /* Keep the last confirmed state during a temporary loss of connection. */ }
+      finally { window.clearTimeout(timeout); pending = undefined; }
+    };
+    void update();
+    const timer = window.setInterval(() => void update(), 10000);
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('online', update);
+    return () => {
+      pending?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('online', update);
+    };
+  }, [attempt, endpoint, liveFood]);
 
   async function checkout(selection?: Recovery) {
     if (running.current || offline || blocked || expired || (!selection && !['ready', 'open'].includes(stage))) return;
@@ -253,11 +291,15 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
 
       {paid ? <section className="s14-card s14-progress" aria-label="Food progress">
         <div><h2>Food Progress</h2><Icon name="kitchen" /></div>
-        <p>{dispatch === 'sent' ? 'Sent to Kitchen' : dispatch === 'review' ? 'Staff review needed' : 'Kitchen dispatch not confirmed'}</p>
-        {dispatch === 'sent' && <ol aria-label="Confirmed kitchen stage">
-          <li aria-current="step">Sent to Kitchen</li><li>Preparing</li><li>Ready</li>
+        <p aria-live="polite">{dispatch === 'sent'
+          ? currentFood === 'cancelled' ? 'Order cancelled' : foodSteps.find(([value]) => value === currentFood)?.[1]
+          : dispatch === 'review' ? 'Staff review needed' : 'Kitchen dispatch not confirmed'}</p>
+        {liveFood && currentFood !== 'cancelled' && <ol aria-label="Confirmed kitchen stage">
+          {foodSteps.map(([value, label], index) => <li key={value}
+            data-complete={index < foodSteps.findIndex(([step]) => step === currentFood) || undefined}
+            aria-current={value === currentFood ? 'step' : undefined}>{label}</li>)}
         </ol>}
-        <p className="s13-message">{paidMessage}</p>
+        <p className="s13-message">{liveFood && currentFood === 'cancelled' ? 'Ask staff about this order.' : paidMessage}</p>
       </section> : pending ? <>
         <section className="s14-card s14-pending" aria-label="Payment outcome">
           <Icon name="clock" /><div><h2>Payment outcome: Pending verification</h2><p>Waiting to verify Stripe Checkout.</p></div>

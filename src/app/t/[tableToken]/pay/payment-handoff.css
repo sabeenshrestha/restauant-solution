@@ -110,6 +110,7 @@
 .s14-progress > div + p { font-size: 20px; font-weight: 650; margin-top: -8px; padding-right: 40px; }
 .s14-progress ol { list-style: none; margin: 18px 0 10px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; font-size: 12px; text-align: center; }
 .s14-progress li { border-top: 7px solid #e5e2df; border-radius: 4px 4px 0 0; padding-top: 8px; }
+.s14-progress li[data-complete="true"] { border-color: #004340; }
 .s14-progress li[aria-current="step"] { border-color: #004340; color: #004340; font-weight: 700; }
 .s14-progress p.s13-message { margin-top: 9px; }
 @media (max-width: 360px) {
