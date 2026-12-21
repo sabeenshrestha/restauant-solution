@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cartLineKey, priceChoices } from '../../../../../state/menu-choices.mjs';
 import './assisted-order.css';
 
@@ -41,6 +41,13 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   const router = useRouter();
   const [menu, setMenu] = useState(workspace.menu);
   const [tableId, setTableId] = useState('');
+  const [editingTable, setEditingTable] = useState(false);
+  const tablePicker = useRef<HTMLSelectElement>(null);
+  const changeTableButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (editingTable) tablePicker.current?.focus();
+    else if (tableId) changeTableButton.current?.focus();
+  }, [editingTable, tableId]);
   const [category, setCategory] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const [selected, setSelected] = useState<Item>();
@@ -173,11 +180,23 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
     {!handoff && !unavailable && !proposal && <section className="s18-card s18-table" id="s18-table">
       <span className="s18-pill s18-ready"><span aria-hidden="true">● </span>Assisted Order · {table ? 'Ready' : 'Select a table'}</span>
       <h1><StepIcon type="table" />{location(table)}</h1>
-      <label className="s18-sr" htmlFor="s18-table-id">Table</label>
-      <select id="s18-table-id" disabled={locked} value={tableId} onChange={event => setTableId(event.target.value)}>
-        <option value="">Choose a table</option>
-        {workspace.tables.map(row => <option key={row.tableId} value={row.tableId}>{location(row)}</option>)}
-      </select>
+      {table && <button type="button" ref={changeTableButton} disabled={locked} aria-expanded={editingTable}
+        aria-controls="s18-table-picker" onClick={() => setEditingTable(value => !value)}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M13 4l4 4-4 4m4-4H5m6 4-4 4 4 4m-4-4h12" />
+        </svg>
+        {editingTable ? 'Cancel Change' : 'Change'}
+      </button>}
+      <div id="s18-table-picker" className="s18-table-picker" hidden={Boolean(table) && !editingTable}>
+        <label className="s18-sr" htmlFor="s18-table-id">Table</label>
+        <select ref={tablePicker} id="s18-table-id" disabled={locked} value={tableId} onChange={event => {
+          setTableId(event.target.value);
+          setEditingTable(false);
+        }}>
+          <option value="" disabled>Choose a table</option>
+          {workspace.tables.map(row => <option key={row.tableId} value={row.tableId}>{location(row)}</option>)}
+        </select>
+      </div>
     </section>}
     {notice && <p className="s18-notice" role="status">{notice}</p>}
     {handoff ? <section className="s18-handoff" id="s18-order" aria-label="Guest Payment Link">
