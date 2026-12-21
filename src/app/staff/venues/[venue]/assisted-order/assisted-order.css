@@ -65,6 +65,7 @@
   padding: .25rem .4rem; color: var(--s18-secondary); font-weight: 650; text-decoration: none;
 }
 .s18-page .s18-steps [aria-current] { background: var(--s18-teal); color: #fff; }
+.s18-layout { container: s18-order / inline-size; }
 .s18-grid, .s18-unavailable, .s18-changed, .s18-handoff, .s18-menu ul { display: grid; gap: 1rem; align-items: start; }
 .s18-card {
   display: grid; gap: .85rem; padding: 1rem;
@@ -127,10 +128,14 @@
 .s18-page dialog { border: 1px solid var(--s18-border); border-radius: .8rem; max-width: 90vw; padding: 1rem; }
 .s18-page dialog img { max-width: 100%; height: auto; }
 .s18-page dialog::backdrop { background: #191c1ba0; }
-.s18-grid, .s18-table, .s18-handoff, .s18-unavailable { scroll-margin-top: 6rem; }
+.s18-layout, .s18-table, .s18-handoff, .s18-unavailable { scroll-margin-top: 6rem; }
 @media (min-width: 50rem) {
   .s18-page { padding-bottom: 2rem; }
   .s18-steps { position: static; padding: .4rem 1rem; margin-bottom: 1rem; border-radius: .6rem; box-shadow: none; }
+}
+@container s18-order (min-width: 50rem) {
   .s18-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
   .s18-review { position: sticky; top: 5.5rem; }
 }
+.s18-total strong { overflow-wrap: normal; }
+.s18-amount { white-space: nowrap; }
