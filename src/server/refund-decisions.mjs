@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { activeVenue } from './staff-access.mjs';
 import { grant, hex, paid, revision, run, same } from './service-queue.mjs';
+import { isSandboxRefundPayment, resolveSandboxRefund, sandboxRefundConfig } from './stripe-sandbox-refunds.mjs';
 import { closeReasons, refundStates } from '../state/refund-decision-rules.mjs';
 
 const pageSize = 25;
@@ -63,6 +64,7 @@ export async function readRefundDecisions(db, identity, publicId, params, origin
   return run(db, async session => {
     const { venue } = await managerGrant(db, identity, publicId, session);
     const venueId = venue._id, simulated = localRefundSimulation(db, identity, origin);
+    const sandbox = sandboxRefundConfig(origin)?.venue === publicId;
     const decisions = db.collection('refundDecisions');
     const visible = { venueId, _id: { $regex: decisionId }, state: { $in: Object.keys(refundStates) }, createdAt: { $type: 'date' } };
     const grouped = await decisions.aggregate([{ $match: visible }, { $group: { _id: '$state', count: { $sum: 1 } } }], { session }).toArray();
@@ -74,13 +76,13 @@ export async function readRefundDecisions(db, identity, publicId, params, origin
     const needed = [...rows, ...(target && !rows.some(row => row._id === target._id) ? [target] : [])];
     const orderIds = needed.map(row => row.orderId).filter(item => item?._bsontype === 'ObjectId');
     const orders = await db.collection('orders').find({ _id: { $in: orderIds }, venueId, ...paid },
-      { session, projection: { reference: 1, tableId: 1, currency: 1, totalCents: 1, 'lines.id': 1,
+      { session, projection: { reference: 1, tableId: 1, currency: 1, totalCents: 1, sandboxTest: 1, 'lines.id': 1,
         'lines.name': 1, 'lines.components.id': 1, 'lines.components.name': 1 } }).toArray();
     const tableIds = orders.map(row => row.tableId).filter(item => item?._bsontype === 'ObjectId');
     const tables = await db.collection('diningTables').find({ _id: { $in: tableIds }, venueId },
       { session, projection: { label: 1, floorId: 1 } }).toArray();
     const payments = await db.collection('paymentAttempts').find({ venueId, orderId: { $in: orderIds }, status: 'succeeded' },
-      { session, projection: { orderId: 1, amountCents: 1, currency: 1, refundableReservedCents: 1, refundedCents: 1, mode: 1 } })
+      { session, projection: { orderId: 1, amountCents: 1, currency: 1, refundableReservedCents: 1, refundedCents: 1, mode: 1, paymentIntentId: 1 } })
       .toArray();
     function summary(row) {
       const order = orders.find(item => same(item._id, row.orderId));
@@ -90,6 +92,8 @@ export async function readRefundDecisions(db, identity, publicId, params, origin
       const balance = financial(order, payment);
       const suggested = cents(row.suggestedCents) ? row.suggestedCents : null;
       const maximum = balance && suggested !== null && order ? Math.min(balance.remaining, suggested) : 0;
+      const enabled = simulated && payment?.mode === 'local-simulation' && row.simulation === true ||
+        sandbox && order?.sandboxTest === true && isSandboxRefundPayment(payment);
       return {
         id: row._id, version: row.version, reference: typeof order?.reference === 'string' ? order.reference : 'Order unavailable',
         table: [text(floor?.name, 80), text(table?.label, 80)].filter(Boolean).join(' • ') || 'Table unavailable',
@@ -97,7 +101,7 @@ export async function readRefundDecisions(db, identity, publicId, params, origin
         paidCents: order?.currency === 'AUD' && cents(order.totalCents) ? order.totalCents : null,
         remainingCents: balance?.remaining ?? null,
         approvedCents: cents(row.approvedCents) ? row.approvedCents : null,
-        maximumCents: simulated && payment?.mode === 'local-simulation' && row.simulation === true ? maximum : 0,
+        maximumCents: enabled ? maximum : 0,
       };
     }
     let detail = null;
@@ -113,19 +117,21 @@ export async function readRefundDecisions(db, identity, publicId, params, origin
       const history = await db.collection('refunds').find({ venueId, orderId: target.orderId, decisionId: target._id },
         { session, projection: { status: 1, requestedCents: 1, createdAt: 1, updatedAt: 1, mode: 1 } })
         .sort({ createdAt: -1, _id: -1 }).limit(8).toArray();
+      const sandboxPayment = order?.sandboxTest === true && isSandboxRefundPayment(onlyPayment(payments, order));
       detail = { ...summary(target), item: text(component?.name ?? line?.name, 120) || null,
         cancelled: Number.isSafeInteger(cancellation?.quantity) ? cancellation.quantity : 0,
         served: Number.isSafeInteger(ticket?.stages?.served) ? ticket.stages.served : 0,
         actedAt: iso(target.actedAt), actor: target.actorRole === 'super_admin' ? 'Super Admin' : target.actorRole === 'manager' ? 'Manager' : null,
         closeReason: Object.hasOwn(closeReasons, target.closeReason) ? closeReasons[target.closeReason] : null,
-        simulated: target.simulation === true, canCheck: simulated && target.simulation === true && target.state === 'pending',
+        simulated: target.simulation === true, sandbox: sandboxPayment, canCheck: target.state === 'pending' &&
+          (simulated && target.simulation === true || sandbox && sandboxPayment),
         history: history.map(row => ({ id: String(row._id), state: row.status,
           at: iso(row.updatedAt) ?? iso(row.createdAt), cents: cents(row.requestedCents) ? row.requestedCents : null,
-          simulated: row.mode === 'local-simulation' })),
+          simulated: row.mode === 'local-simulation', sandbox: row.mode === 'stripe-sandbox' })),
       };
     }
     const last = rows.at(-1);
-    return { simulated, counts: Object.fromEntries(grouped.map(row => [row._id, row.count])),
+    return { simulated, sandbox, counts: Object.fromEntries(grouped.map(row => [row._id, row.count])),
       rows: rows.map(summary), detail, nextCursor: list.length > pageSize && last ? `${last.createdAt.getTime()}:${last._id}` : null };
   });
 }
@@ -145,11 +151,14 @@ export function parseRefundAction(id, key, input) {
   throw bad();
 }
 
-export async function actOnRefundDecision(db, identity, publicId, id, key, input, origin = '', now = new Date()) {
+export async function actOnRefundDecision(db, identity, publicId, id, key, input, origin = '', now = new Date(), send = fetch) {
   const data = parseRefundAction(id, key, input);
-  return run(db, async session => {
+  const sandbox = sandboxRefundConfig(origin);
+  const liveSandbox = sandbox?.venue === publicId ? sandbox : null;
+  const initial = await run(db, async session => {
     const { venue, access, member } = await managerGrant(db, identity, publicId, session);
     const venueId = venue._id, actorId = access.staffId;
+    const scope = { venueId, actorId, role: access.role };
     const v = await db.collection('venues').updateOne({ _id: venueId, active: activeVenue }, { $inc: { serviceSequence: 1 } }, { session });
     const m = await db.collection('memberships').updateOne({ _id: member._id, role: access.role, active: true,
       pending: { $ne: true }, unclaimed: { $ne: true } }, { $inc: { administrationSequence: 1 } }, { session });
@@ -160,7 +169,7 @@ export async function actOnRefundDecision(db, identity, publicId, id, key, input
     const previous = await controls.findOne({ _id: operation, venueId }, { session });
     if (previous) {
       if (!same(previous.actorId, actorId) || previous.fingerprint !== fingerprint) throw stale();
-      return previous.result;
+      return { result: previous.result, scope };
     }
     const ledger = db.collection('refundDecisions');
     const row = await ledger.findOne({ _id: id, venueId }, { session });
@@ -168,25 +177,27 @@ export async function actOnRefundDecision(db, identity, publicId, id, key, input
     if (row.version !== data.version) throw stale();
     const orders = db.collection('orders');
     const order = await orders.findOne({ _id: row.orderId, venueId, ...paid },
-      { session, projection: { currency: 1, totalCents: 1, reference: 1 } });
+      { session, projection: { currency: 1, totalCents: 1, reference: 1, sandboxTest: 1 } });
     if (!order) throw stale();
     let status, updates = {}, auditAmount = null;
+    const simulated = row.simulation === true && localRefundSimulation(db, identity, origin);
+    const sandboxOrder = Boolean(liveSandbox && order.sandboxTest === true && !row.simulation);
     const refunds = db.collection('refunds');
     if (data.action === 'close') {
-      if (row.state !== 'awaiting_decision' && !(row.state === 'follow_up' && row.simulation === true &&
-          localRefundSimulation(db, identity, origin))) throw stale();
+      if (row.state !== 'awaiting_decision' && !(row.state === 'follow_up' && (simulated || sandboxOrder))) throw stale();
       status = 'closed';
       updates = { closeReason: data.reason };
     } else {
-      // There is deliberately no Stripe client, credential accessor, or live refund job in this release.
-      if (!localRefundSimulation(db, identity, origin) || row.simulation !== true)
-        throw new RefundDecisionError(403, 'Online refunds are disabled. This action is only available in disposable local QA.');
+      if (!simulated && !sandboxOrder)
+        throw new RefundDecisionError(403, 'Online refunds are disabled for this order or environment.');
       const attempts = db.collection('paymentAttempts');
       const choices = await attempts.find({ venueId, orderId: order._id, status: 'succeeded' }, { session }).limit(2).toArray();
-      const payment = choices.length === 1 && choices[0].mode === 'local-simulation' ? choices[0] : null;
+      const mode = simulated ? 'local-simulation' : 'stripe-sandbox';
+      const payment = choices.length === 1 && choices[0].mode === mode ? choices[0] : null;
+      if (!simulated && !isSandboxRefundPayment(payment)) throw stale();
       const balance = financial(order, payment);
       if (!balance) throw stale();
-      const paymentMatch = { _id: payment._id, venueId, orderId: order._id, mode: 'local-simulation', status: 'succeeded',
+      const paymentMatch = { _id: payment._id, venueId, orderId: order._id, mode, status: 'succeeded',
         refundedCents: balance.refunded, refundableReservedCents: balance.reserved };
       if (data.action === 'confirm') {
         if (row.state !== 'awaiting_decision' && row.state !== 'follow_up') throw stale();
@@ -197,18 +208,18 @@ export async function actOnRefundDecision(db, identity, publicId, id, key, input
         const hold = await attempts.updateOne(paymentMatch, { $inc: { refundableReservedCents: auditAmount } }, { session });
         if (!hold.matchedCount) throw stale();
         await refunds.insertOne({ _id: operation, venueId, orderId: order._id, decisionId: id, paymentAttemptId: payment._id,
-          requestedCents: auditAmount, confirmedBy: actorId, status: 'pending', mode: 'local-simulation', createdAt: now, updatedAt: now }, { session });
+          requestedCents: auditAmount, confirmedBy: actorId, status: 'pending', mode, createdAt: now, updatedAt: now }, { session });
         status = 'pending';
         updates = { refundId: operation, approvedCents: auditAmount };
       } else {
         if (row.state !== 'pending') throw stale();
         const refundMatch = { _id: row.refundId, venueId, orderId: order._id, decisionId: id, status: 'pending',
-          paymentAttemptId: payment._id, mode: 'local-simulation' };
+          paymentAttemptId: payment._id, mode };
         const refund = await refunds.findOne(refundMatch, { session });
         if (!refund || !cents(refund.requestedCents) || refund.requestedCents < 1 ||
             row.approvedCents !== refund.requestedCents || refund.requestedCents > balance.reserved) throw stale();
-        if (payment.testOutcome !== 'completed' && payment.testOutcome !== 'failed')
-          return { state: 'pending', version: row.version, id };
+        if (!simulated || payment.testOutcome !== 'completed' && payment.testOutcome !== 'failed')
+          return { result: { state: 'pending', version: row.version, id }, scope };
         const completed = payment.testOutcome === 'completed';
         auditAmount = refund.requestedCents;
         const release = await attempts.updateOne(paymentMatch,
@@ -229,6 +240,61 @@ export async function actOnRefundDecision(db, identity, publicId, id, key, input
         ...(data.reason && { refundCloseReason: data.reason }), ...(row.simulation && { refundSimulation: true }) } }, { session });
     const result = { id, state: status, version: row.version + 1 };
     await controls.insertOne({ _id: operation, venueId, actorId, fingerprint, result, createdAt: now }, { session });
-    return result;
+    return { result, scope };
+  });
+  return liveSandbox && data.action !== 'close' && initial.result.state === 'pending'
+    ? settleProviderRefund(db, initial.scope, initial.result, liveSandbox, now, send) : initial.result;
+}
+
+async function settleProviderRefund(db, { venueId, actorId, role }, request, config, now, send) {
+  const ledger = db.collection('refundDecisions');
+  const refunds = db.collection('refunds');
+  const attempts = db.collection('paymentAttempts');
+  const current = await ledger.findOne({ _id: request.id, venueId });
+  if (!current) throw stale();
+  if (current.state !== 'pending' || current.version !== request.version)
+    return { id: current._id, state: current.state, version: current.version };
+  const match = { _id: current.refundId, venueId, decisionId: current._id, orderId: current.orderId,
+    mode: 'stripe-sandbox', status: 'pending', requestedCents: current.approvedCents };
+  const refund = await refunds.findOne(match);
+  if (!refund) return request; // Includes the pre-existing local-only simulation.
+  const payment = await attempts.findOne({ _id: refund.paymentAttemptId, venueId, orderId: current.orderId,
+    status: 'succeeded', mode: 'stripe-sandbox' });
+  if (!isSandboxRefundPayment(payment)) return request;
+
+  const outcome = await resolveSandboxRefund(config, refund, payment, now, send);
+  if (!outcome) return request;
+  return run(db, async session => {
+    const decision = await ledger.findOne({ _id: request.id, venueId }, { session });
+    if (!decision) throw stale();
+    if (decision.state !== 'pending' || decision.version !== request.version)
+      return { id: decision._id, state: decision.state, version: decision.version };
+    if (decision.refundId !== refund._id) throw stale();
+    const record = await refunds.findOne(match, { session });
+    if (!record || (record.stripeRefundId && outcome.id !== record.stripeRefundId)) throw stale();
+    const updates = { stripeRefundId: outcome.id, status: outcome.status, updatedAt: now };
+    if (outcome.status === 'pending') {
+      if (!record.stripeRefundId) await refunds.updateOne(match, { $set: updates }, { session });
+      return request;
+    }
+    const order = await db.collection('orders').findOne({ _id: decision.orderId, venueId, sandboxTest: true, ...paid },
+      { session, projection: { currency: 1, reference: 1, totalCents: 1 } });
+    const scopedPayment = { _id: record.paymentAttemptId, venueId, orderId: decision.orderId,
+      status: 'succeeded', mode: 'stripe-sandbox', paymentIntentId: payment.paymentIntentId };
+    const currentPayment = await attempts.findOne(scopedPayment, { session });
+    const balance = financial(order, currentPayment);
+    if (!balance || record.requestedCents > balance.reserved) throw stale();
+    const amount = record.requestedCents;
+    const write = await attempts.updateOne({ ...scopedPayment, refundableReservedCents: balance.reserved, refundedCents: balance.refunded },
+      { $inc: { refundableReservedCents: -amount, refundedCents: outcome.status === 'completed' ? amount : 0 } }, { session });
+    if (!write.matchedCount) throw stale();
+    if (!(await refunds.updateOne(match, { $set: updates }, { session })).matchedCount) throw stale();
+    const decide = await ledger.updateOne({ _id: request.id, version: request.version, refundId: refund._id, venueId, state: 'pending' },
+      { $set: { state: outcome.status, actedAt: now, actorId, actorRole: role }, $inc: { version: 1 } }, { session });
+    if (!decide.matchedCount) throw stale();
+    await db.collection('auditEvents').insertOne({ venueId, actorId, roleAtAction: role, resourceType: 'order',
+      resourceId: decision.orderId, action: 'refund-decision-updated', at: now, safeChange: { orderReference: order.reference,
+        refundDecisionState: outcome.status, refundDecisionCents: amount } }, { session });
+    return { id: request.id, state: outcome.status, version: request.version + 1 };
   });
 }

@@ -2,6 +2,7 @@ import './guest-receipt.css';
 
 type Receipt = {
   reference: string; paidAt: string; timeZone: string; totalCents: number;
+  refunds?: { pendingCents: number; refundedCents: number; needsFollowUp: boolean };
   table: { venueName: string; floorName: string; tableLabel: string };
   lines: { id: string; name: string; choices: string[]; quantity: number; unitCents: number }[];
 };
@@ -28,7 +29,7 @@ function receiptTime(iso: string, timeZone: string) {
 }
 
 export function GuestReceipt({ receipt, menuHref, roundHref }: { receipt: Receipt; menuHref: string; roundHref: string }) {
-  const { table, lines, totalCents, reference, paidAt, timeZone } = receipt;
+  const { table, lines, totalCents, reference, paidAt, timeZone, refunds } = receipt;
   const location = `${table.floorName} ${table.tableLabel}`;
   const count = lines.reduce((n, line) => n + line.quantity, 0);
   return <div className="s15" id="s15-status">
@@ -54,7 +55,18 @@ export function GuestReceipt({ receipt, menuHref, roundHref }: { receipt: Receip
         <div className="s15-total"><strong>Total Paid</strong><strong>{aud(totalCents)}</strong></div>
       </section>
       <section className="s15-card s15-refund" aria-label="Refund status">
-        <Icon name="info" /><h2>Refund Status</h2><span>Not available in Sandbox</span>
+        <Icon name="info" /><h2>Refund Status</h2><span>{!refunds ? 'Not available in Sandbox'
+          : refunds.pendingCents ? 'Pending verification' : refunds.needsFollowUp ? 'Follow-up needed'
+            : refunds.refundedCents ? 'Confirmed by Stripe' : 'No refund recorded'}</span>
+        {refunds && (refunds.refundedCents > 0 || refunds.pendingCents > 0 || refunds.needsFollowUp) &&
+          <dl className="s15-refund-balances">
+            {refunds.refundedCents > 0 && <>
+              <div><dt>Refund confirmed</dt><dd>{aud(refunds.refundedCents)}</dd></div>
+              <div><dt>Net paid after refunds</dt><dd>{aud(totalCents - refunds.refundedCents)}</dd></div>
+            </>}
+            {refunds.pendingCents > 0 && <div><dt>Refund pending</dt><dd>{aud(refunds.pendingCents)}</dd></div>}
+            {refunds.needsFollowUp && <div><dt>Follow-up needed</dt><dd>Ask staff to check your refund.</dd></div>}
+          </dl>}
       </section>
       <aside className="s15-card s15-note">
         <Icon name="shield" /><p>Need a paid-order correction? Ask your server at {location}. Staff handle all post-payment adjustments. No email required. This Sandbox receipt is available only on the browser that started checkout.</p>

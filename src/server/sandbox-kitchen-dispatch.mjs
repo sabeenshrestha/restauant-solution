@@ -83,7 +83,7 @@ function settlementWork(row, menu) {
   });
 }
 
-export async function confirmSandboxPayment(db, scopedRow, sessionId, config, now = new Date()) {
+export async function confirmSandboxPayment(db, scopedRow, sessionId, config, paymentIntentId, now = new Date()) {
   return runSnapshot(db, async session => {
     const bills = db.collection('guestCheckoutTests');
     const key = { _id: scopedRow._id, stripeSessionId: sessionId };
@@ -109,6 +109,9 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, no
           reference: row.reference, tableId, originalTableId: tableId, originalTableLocation: location,
           origin: row.assistedBy ? 'staff' : 'guest', ...(row.assistedBy && { submittedBy: row.assistedBy }), sandboxTest: true, currency: 'AUD', totalCents: row.totalCents, lines,
           paymentState: 'paid', paidAt: now, createdAt: row.createdAt }, { session });
+        await db.collection('paymentAttempts').insertOne({ _id: orderId, venueId, orderId,
+          status: 'succeeded', mode: 'stripe-sandbox', currency: 'AUD', amountCents: row.totalCents,
+          stripeSessionId: sessionId, paymentIntentId, refundableReservedCents: 0, refundedCents: 0, paidAt: now }, { session });
         // Menu publication and live availability take the same venue write lock above.
         // Read inside that transaction so a concurrent sale decision cannot use stale stock.
         const menu = await db.collection('menus').findOne({ _id: venueId, venueId }, { session, projection: { items: 1 } });
