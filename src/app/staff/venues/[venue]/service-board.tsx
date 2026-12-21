@@ -217,6 +217,10 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
   const canDeliver = (row: ServiceRow) => row.quantities.ready > 0 &&
     row.destination !== null && (row.assignment === 'mine' || row.assignment === 'unassigned');
   const groups = orderGroups(filtered);
+  const managementTotals = new Map<string, number>();
+  if (mode === 'management') {
+    for (const row of rows) managementTotals.set(row.orderId, (managementTotals.get(row.orderId) ?? 0) + count(row));
+  }
   const readyGroups = mode === 'runner' ? groups.filter(items => items.some(canDeliver)) : [];
   const visibleGroups = mode === 'runner' && readyForMe ? readyGroups : groups;
   const warning = acknowledgementWarningMinutes(snapshot?.acknowledgementWarningMinutes);
@@ -307,6 +311,7 @@ export function ServiceBoard({ venue, mode }: { venue: string; mode: Mode }) {
             <h3>{first.reference} · {first.destination ? `${first.destination.floor} · ${first.destination.label}` : 'Table unavailable'}</h3>
             <p className="service-summary">Paid · waiting {Math.max(0, Math.floor(((stale ? Date.parse(snapshot.asOf) : now) - Date.parse(first.paidAt)) / 60000))} min{mode === 'runner' && first.assignment !== 'assigned'
               ? (first.assignment === 'mine' ? ' · Assigned to you' : ' · Unassigned') : ''}</p>
+            {mode === 'management' && <p className="service-summary"><strong>{managementTotals.get(first.orderId)} outstanding</strong></p>}
             {mode === 'management' && <Link prefetch={false} href={`/staff/venues/${encodeURIComponent(venue)}/management/expediter?reference=${encodeURIComponent(first.reference)}`}>
               View order across stations
             </Link>}

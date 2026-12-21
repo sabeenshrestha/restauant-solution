@@ -113,6 +113,7 @@ test('QUE-01 counts a paid order once across pages and puts it in both relevant 
   expect(all).toHaveAttribute('aria-pressed', 'true');
   expect(board.getAllByRole('heading', { name: heading })).toHaveLength(1);
   expect(board.getByText(/Paid · waiting \d+ min/)).toBeVisible();
+  expect(board.getByText('3 outstanding')).toBeVisible();
   expect(board.getByText('1 × Grilled main')).toBeVisible();
   expect(board.getByText('2 × Drinks')).toBeVisible();
 
@@ -123,6 +124,7 @@ test('QUE-01 counts a paid order once across pages and puts it in both relevant 
   fireEvent.click(board.getByRole('button', { name: 'Ready at pass · 1 order / 2 dishes' }));
   expect(board.getByRole('heading', { name: heading })).toBeVisible();
   expect(board.getByText('2 × Drinks')).toBeVisible();
+  expect(board.getByText('3 outstanding')).toBeVisible();
   expect(board.queryByText('1 × Grilled main')).not.toBeInTheDocument();
   for (const name of ['Yet to be sent', 'Sent to kitchen']) {
     fireEvent.click(board.getByRole('button', { name: `${name} · 0 orders / 0 dishes` }));
@@ -139,6 +141,7 @@ test('QUE-02 serving two ready mains changes outstanding from three to one', asy
   fireEvent.click(board.getByRole('button', { name: 'Refresh queue' }));
   expect(await board.findByRole('button', { name: 'All active · 1 order / 1 dish' })).toBeVisible();
   expect(board.getByRole('button', { name: 'Ready at pass · 0 orders / 0 dishes' })).toBeVisible();
+  expect(board.getByText('1 outstanding')).toBeVisible();
   expect(board.getByRole('button', { name: 'In preparation · 1 order / 1 dish' })).toBeVisible();
 });
 
@@ -146,6 +149,7 @@ test('QUE-02 cancelled and served portions do not contribute to any active count
   mockQueuePage.mockResolvedValue(managerPage([managerTicket('mains', { served: 1, preparing: 1, cancelled: 1 })]));
   const board = renderManager();
   expect(await board.findByRole('button', { name: 'All active · 1 order / 1 dish' })).toBeVisible();
+  expect(board.getByText('1 outstanding')).toBeVisible();
   expect(board.getByRole('button', { name: 'In preparation · 1 order / 1 dish' })).toBeVisible();
   for (const name of ['Yet to be sent', 'Sent to kitchen', 'Ready at pass']) {
     expect(board.getByRole('button', { name: `${name} · 0 orders / 0 dishes` })).toBeVisible();
