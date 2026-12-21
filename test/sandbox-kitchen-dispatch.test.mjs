@@ -14,8 +14,10 @@ import { linkStripeSession, prepareGuestCheckout, previewCheckoutConfig, recover
 const config = { origin: 'https://preview.example', key: 'sk_test_Synthetic', dispatchVenue: 'shrestha-family-test' };
 const now = new Date('2026-12-17T03:00:00Z');
 const stations = [{ id: 'kitchen', type: 'kitchen' }, { id: 'bar', type: 'bar' }];
-const draft = { revision: 1, totalCents: 3200, lines: [{ id: 'momo', quantity: 2, unitPriceCents: 1600 }] };
-const solo = { id: 'momo', name: 'Momo', categoryId: 'mains', priceCents: 1600, stationId: 'kitchen' };
+const note = 'Sauce on the side';
+const draft = { revision: 1, totalCents: 3200, lines: [{ id: 'momo', quantity: 2, unitPriceCents: 1600, optionIds: ['large'], note }] };
+const solo = { id: 'momo', name: 'Momo', categoryId: 'mains', priceCents: 1500, stationId: 'kitchen',
+  choices: [{ id: 'size', name: 'Size', kind: 'required', options: [{ id: 'regular', name: 'Regular', priceCents: 0 }, { id: 'large', name: 'Large', priceCents: 100 }] }] };
 
 test('sandbox dispatch only enables the designated venue and never Production', () => {
   const env = { VERCEL_ENV: 'preview', GUEST_CHECKOUT_TEST_ENABLED: 'true', STAFF_APP_URL: config.origin,
@@ -32,7 +34,9 @@ test('prepared station snapshots preserve choices and reconcile fixed-deal alloc
     { itemId: 'tea', stationId: 'bar', quantity: 2, shareCents: 100 },
   ] };
   const priced = [{ quantity: 2, unitCents: 1600, choices: ['Size: Large'], name: 'Momo' }];
-  assert.match(kitchenLines(draft, priced, [solo], stations)[0].modifiers[0], /Large/);
+  const line = kitchenLines(draft, priced, [solo], stations)[0];
+  assert.match(line.modifiers[0], /Large/);
+  assert.equal(line.note, note);
   assert.equal(kitchenLines(draft, priced, [{ ...solo, stationId: 'missing' }], stations), null);
   const draftDeal = { totalCents: 4500, lines: [{ id: 'deal', quantity: 3, unitPriceCents: 1500 }] };
   const pricedDeal = [{ name: deal.name, quantity: 3, unitCents: 1500, choices: [] }];
@@ -82,7 +86,10 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     assert.equal((await prepareGuestCheckout(db, token, key, draft, now)).kind, 'prepared');
     assert.equal((await startGuestCheckout(db, token, key, now, config)).failure.kind, 'routing_unavailable');
     await db.collection('menus').updateOne({ _id: venueId }, { $set: { 'items.0.stationId': 'kitchen' } });
+    assert.equal((await prepareGuestCheckout(db, token, key, { ...draft,
+      lines: [{ ...draft.lines[0], note: 'A changed note' }] }, now)).kind, 'mismatch');
     const { row } = await startGuestCheckout(db, token, key, now, config);
+    assert.equal(row.lines[0].note, undefined);
     assert.equal(row.dispatchSnapshot.lines[0].components[0].stationId, 'kitchen');
     assert.equal(await linkStripeSession(db, row, stripeId), true);
     assert.equal((await recoverGuestCheckout(db, token, key, config, pathFor(key), provider(row, key, false))).kind, 'checking');
@@ -109,6 +116,7 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     assert.equal(order.reference, row.reference);
     assert.equal(order.totalCents, 3200);
     assert.equal(order.paymentState, 'paid');
+    assert.equal(order.lines[0].note, note);
     assert.ok(order.paidAt instanceof Date);
     assert.equal(ticket.stationId, 'kitchen');
     assert.equal(ticket.stages.sent, 2);
@@ -130,6 +138,8 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     assert.equal(cook.reference, order.reference);
     assert.equal(cook.quantities.sent, 2);
     assert.equal(cook.destination.label, 'Table 12');
+    assert.equal(cook.note, note);
+    assert.match(cook.modifiers[0], /Large/);
     assert.equal((await action('cook', 'acknowledge', 0, 0)).version, 1);
     assert.equal((await action('cook', 'start', 1, 2)).version, 2);
     assert.equal((await action('cook', 'ready', 2, 1)).version, 3);
@@ -137,6 +147,8 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
       { runnerId: runnerMembership.toHexString(), runnerVersion: 1 }, 0);
     const runner = (await read('runner')).rows[0];
     assert.equal(runner.assignment, 'mine');
+    assert.equal(runner.note, '');
+    assert.deepEqual(runner.modifiers, []);
     assert.equal(runner.quantities.ready, 1);
     assert.equal((await action('runner', 'serve', 3, 1, { tableId: 'table', assignmentVersion: 1 })).version, 4);
     assert.equal((await read('manager')).rows[0].quantities.served, 1);
