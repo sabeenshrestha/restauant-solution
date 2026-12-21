@@ -80,10 +80,12 @@
 .s18-page .s18-warning { background: var(--s18-warning-bg); color: var(--s18-warning-ink); }
 .s18-page .s18-error { color: #9b1519; background: #ffdedb; }
 .s18-table { margin-bottom: 1rem; }
-.s18-table select { width: 100%; }
-.s18-categories { display: flex; gap: .5rem; overflow-x: auto; border: none; margin: 0 0 1rem; padding: .1rem .15rem .25rem; min-width: 0; }
-.s18-categories > button { white-space: nowrap; }
-.s18-categories legend, .s18-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.s18-table select, .s18-table > button { width: 100%; }
+.s18-table-picker[hidden] { display: none; }
+.s18-categories { display: flex; flex-wrap: wrap; gap: .45rem; border: none; margin: 0 0 1rem; padding: 0 0 .25rem; min-width: 0; }
+.s18-categories > button { white-space: normal; max-width: 100%; overflow-wrap: anywhere; background: var(--s18-surface); }
+.s18-categories legend { margin-bottom: .45rem; padding: 0; font-size: .875rem; font-weight: 650; color: var(--s18-secondary); }
+.s18-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .s18-categories [aria-pressed="true"] { background: var(--s18-teal); color: #fff; border-color: var(--s18-teal); }
 .s18-menu li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: start;
