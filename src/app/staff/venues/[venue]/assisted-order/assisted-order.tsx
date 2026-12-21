@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cartLineKey, priceChoices } from '../../../../../state/menu-choices.mjs';
 import './assisted-order.css';
 
@@ -41,6 +41,13 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   const router = useRouter();
   const [menu, setMenu] = useState(workspace.menu);
   const [tableId, setTableId] = useState('');
+  const [editingTable, setEditingTable] = useState(false);
+  const tablePicker = useRef<HTMLSelectElement>(null);
+  const changeTableButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (editingTable) tablePicker.current?.focus();
+    else if (tableId) changeTableButton.current?.focus();
+  }, [editingTable, tableId]);
   const [category, setCategory] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
   const [selected, setSelected] = useState<Item>();
@@ -153,6 +160,10 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   }
 
   const proposed = proposal ? updatedLines(lines, proposal) : [];
+  const quantitiesByItem = new Map<string, number>();
+  for (const line of lines) {
+    quantitiesByItem.set(line.item.id, (quantitiesByItem.get(line.item.id) ?? 0) + line.quantity);
+  }
   const categoryNames = new Map(menu.categories.map(group => [group.id, group.name]));
   const proposedById = new Map(proposed.map(row => [lineId(row), row]));
   const awaitingRemoval = lines.some(row => !proposedById.has(lineId(row)) && !removedForProposal.includes(lineId(row)));
@@ -173,11 +184,23 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
     {!handoff && !unavailable && !proposal && <section className="s18-card s18-table" id="s18-table">
       <span className="s18-pill s18-ready"><span aria-hidden="true">● </span>Assisted Order · {table ? 'Ready' : 'Select a table'}</span>
       <h1><StepIcon type="table" />{location(table)}</h1>
-      <label className="s18-sr" htmlFor="s18-table-id">Table</label>
-      <select id="s18-table-id" disabled={locked} value={tableId} onChange={event => setTableId(event.target.value)}>
-        <option value="">Choose a table</option>
-        {workspace.tables.map(row => <option key={row.tableId} value={row.tableId}>{location(row)}</option>)}
-      </select>
+      {table && <button type="button" ref={changeTableButton} disabled={locked} aria-expanded={editingTable}
+        aria-controls="s18-table-picker" onClick={() => setEditingTable(value => !value)}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M13 4l4 4-4 4m4-4H5m6 4-4 4 4 4m-4-4h12" />
+        </svg>
+        {editingTable ? 'Cancel Change' : 'Change'}
+      </button>}
+      <div id="s18-table-picker" className="s18-table-picker" hidden={Boolean(table) && !editingTable}>
+        <label className="s18-sr" htmlFor="s18-table-id">Table</label>
+        <select ref={tablePicker} id="s18-table-id" disabled={locked} value={tableId} onChange={event => {
+          setTableId(event.target.value);
+          setEditingTable(false);
+        }}>
+          <option value="" disabled>Choose a table</option>
+          {workspace.tables.map(row => <option key={row.tableId} value={row.tableId}>{location(row)}</option>)}
+        </select>
+      </div>
     </section>}
     {notice && <p className="s18-notice" role="status">{notice}</p>}
     {handoff ? <section className="s18-handoff" id="s18-order" aria-label="Guest Payment Link">
@@ -262,14 +285,22 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
             {menu.categories.map(group => <button type="button" aria-pressed={category === group.id}
               key={group.id} onClick={() => setCategory(group.id)}>{group.name}</button>)}
           </fieldset>
-          <ul>{menu.items.filter(item => !category || item.categoryId === category).map(item => <li key={item.id} className={selected?.id === item.id ? 's18-active-item' : undefined}>
+          <ul>{menu.items.filter(item => !category || item.categoryId === category).map(item => {
+            const quantityInDraft = quantitiesByItem.get(item.id) ?? 0;
+            return <li key={item.id} className={selected?.id === item.id ? 's18-active-item' : undefined}
+              data-in-draft={quantityInDraft > 0 || undefined}>
             <div><div className="s18-item-kicker">{selected?.id === item.id && <span className="s18-pill s18-ready">Active Item</span>}
               <small>{categoryNames.get(item.categoryId)}</small></div>
               <strong>{item.name}</strong><span className="s18-price">{money(item.priceCents)}</span></div>
-            <button type="button" className={selected?.id === item.id ? 's18-action' : undefined} disabled={locked} onClick={() => {
+            <div className="s18-item-actions">
+              <span className="s18-item-quantity" aria-live="polite" aria-atomic="true">
+                {quantityInDraft > 0 && <><span className="s18-sr">{item.name} in this draft: </span>×{quantityInDraft}</>}
+              </span>
+              <button type="button" className={selected?.id === item.id ? 's18-action' : undefined} disabled={locked} onClick={() => {
               if (item.choices?.length) { setSelected(item); setOptions([]); }
               else add(item, []);
             }}>{item.choices?.length ? 'Choose options' : 'Add'}</button>
+            </div>
             {selected?.id === item.id && <div className="s18-options">
               <p><strong>Modifiers</strong></p>
               {item.choices?.map(group => <fieldset key={group.id}><legend>{group.name}</legend>
@@ -285,7 +316,8 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
               <button type="button" disabled={locked || !priceChoices(item, options)} onClick={() => add(item, options)}>Add with options</button>
               <button type="button" onClick={() => setSelected(undefined)}>Cancel options</button>
             </div>}
-          </li>)}</ul>
+          </li>;
+          })}</ul>
         </section>
         <section className="s18-card s18-review"><div className="s18-card-heading"><h2>Diner Review Summary</h2>
           <span className="s18-pill">{count} {count === 1 ? 'item' : 'items'}</span></div>

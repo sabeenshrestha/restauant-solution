@@ -116,3 +116,36 @@ test('the changed-cart screen requires explicit removal of an unavailable line',
     revision: 2, totalCents: 800, lines: [{ id: 'samosa', quantity: 1 }]
   });
 });
+
+test('the selected-table card offers Change without clearing the order', () => {
+  const otherTable = { tableId: 'table-b', floorName: 'Downstairs', tableLabel: 'Table 7' };
+  render(<AssistedOrder venueId={venueId} workspace={{ ...workspace, tables: [...workspace.tables, otherTable] }} />);
+  seed();
+  expect(screen.getByRole('heading', { name: 'Upstairs Table 12' })).toBeVisible();
+  expect(screen.queryByRole('combobox', { name: 'Table' })).not.toBeInTheDocument();
+  fireEvent.click(button('Change'));
+  expect(screen.getByRole('combobox', { name: 'Table' })).toHaveFocus();
+  fireEvent.click(button('Cancel Change'));
+  expect(screen.getByRole('heading', { name: 'Upstairs Table 12' })).toBeVisible();
+  fireEvent.click(button('Change'));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Table' }), { target: { value: 'table-b' } });
+  expect(screen.getByRole('heading', { name: 'Downstairs Table 7' })).toBeVisible();
+  expect(screen.getByText('1× Samosa')).toBeVisible();
+  expect(button('Submit Order & Generate Guest Link')).toBeEnabled();
+});
+
+test('menu tiles show the current draft count and clear the highlight when the item is removed', () => {
+  render(<AssistedOrder venueId={venueId} workspace={workspace} />);
+  const tile = screen.getByText('Samosa').closest('li');
+  expect(tile).not.toHaveAttribute('data-in-draft');
+  seed();
+  expect(tile).toHaveAttribute('data-in-draft', 'true');
+  expect(screen.getByText('×1')).toBeVisible();
+  fireEvent.click(button('Add'));
+  expect(screen.getByText('×2')).toBeVisible();
+  fireEvent.click(button('Remove one Samosa'));
+  expect(screen.getByText('×1')).toBeVisible();
+  fireEvent.click(button('Remove one Samosa'));
+  expect(screen.queryByText('×1')).not.toBeInTheDocument();
+  expect(tile).not.toHaveAttribute('data-in-draft');
+});
