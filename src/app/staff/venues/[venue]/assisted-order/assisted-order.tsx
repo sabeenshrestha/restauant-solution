@@ -255,7 +255,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
         <button type="button" onClick={() => setProposal(undefined)}>Back to Menu</button>
       </div>
     </section> : <>
-      <div className="s18-grid" id="s18-order">
+      <div className="s18-layout" id="s18-order"><div className="s18-grid">
         <section className="s18-menu" aria-label="Menu">
           <fieldset className="s18-categories"><legend>Categories</legend>
             <button type="button" aria-pressed={!category} onClick={() => setCategory('')}>All</button>
@@ -299,7 +299,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
           <button type="button" className="s18-action" disabled={!table || !lines.length || busy}
             onClick={() => void submit(lines, menu.revision)}><StepIcon type="qr" />{busy ? 'Checking…' : attempt ? 'Retry same order' : 'Submit Order & Generate Guest Link'}</button>
         </section>
-      </div>
+      </div></div>
     </>}
   </div>;
 }
