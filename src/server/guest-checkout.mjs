@@ -330,7 +330,7 @@ export async function reconcileSandboxCheckoutCompletion(db, config, sessionId, 
 
   // Same atomic confirmation and release as the browser-return path. Parallel
   // deliveries, Stripe retries and a simultaneous guest return create one order.
-  const result = await confirmSandboxPayment(db, row, sessionId, config);
+  const result = await confirmSandboxPayment(db, row, sessionId, config, session.payment_intent);
   return result.kind === 'paid' ? 'acknowledged' : 'retry';
 }
 
@@ -354,7 +354,7 @@ export async function recoverGuestCheckout(db, token, key, config, returnPath, s
   if (!matchesBill(session, config, row, returnPath)) return { kind: 'checking' };
   if (!row.stripeSessionId && !await linkStripeSession(db, row, session.id)) return { kind: 'checking' };
   if (isPaidSession(session)) {
-    return confirmSandboxPayment(db, row, session.id, config);
+    return confirmSandboxPayment(db, row, session.id, config, session.payment_intent);
   }
   if (session.status === 'expired' && session.payment_status === 'unpaid') return { kind: 'expired' };
   const url = session.status === 'open' && session.payment_status === 'unpaid' ? checkoutUrl(session) : null;
