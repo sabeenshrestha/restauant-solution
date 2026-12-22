@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atlasDrillArgs, assertAtlasDns } from '../scripts/feedback-restore-atlas.mjs';
+import { atlasDrillArgs, assertAtlasDns, atlasDrillFailure } from '../scripts/feedback-restore-atlas.mjs';
 
 const host = 'privacy-ledger-preview.example.mongodb.net';
 test('Atlas drill accepts only an explicit approved-name SRV host with distinct usernames', () => {
@@ -22,4 +22,11 @@ test('Atlas drill checks SRV targets before asking for passwords', async () => {
   for (const rows of [[], [{name: 'localhost'}], [{name: 'mongodb.net.example.test'}]]) {
     await assert.rejects(assertAtlasDns(host, async () => rows));
   }
+});
+
+test('Atlas drill reports fixed diagnostics for Atlas code 8000 without revealing details', () => {
+  assert.equal(atlasDrillFailure({ code: 8000, message: 'bad auth: secret-atlas-user' }), 'authentication failed');
+  assert.equal(atlasDrillFailure({ code: 8000, message: 'not authorized on secret-namespace' }), 'operation not permitted');
+  assert.equal(atlasDrillFailure({ name: 'MongoServerSelectionError', message: 'mongodb+srv://secret' }), 'network or endpoint unavailable');
+  assert.equal(atlasDrillFailure({ code: 8000, message: 'unexpected message mongodb+srv://secret' }), 'database or drill check failed');
 });

@@ -59,3 +59,16 @@ export async function atlasDrillCredentials({host, writer, reader}) {
     encodeURIComponent(password) + '@' + host + '/?tls=true&authSource=admin';
   return { writerUri: uri(writer, writerPassword), readerUri: uri(reader, readerPassword) };
 }
+
+// Never return driver-supplied messages: they may contain endpoint or account details.
+export function atlasDrillFailure(error) {
+  const message = typeof error?.message === 'string' ? error.message.toLowerCase() : '';
+  if (error?.code === 18 || /(?:authentication failed|bad auth|auth failed|invalid credentials)/.test(message))
+    return 'authentication failed';
+  if (error?.code === 13 || /(?:not authorized|unauthorized|not allowed to|permission denied)/.test(message))
+    return 'operation not permitted';
+  if (/Mongo(?:ServerSelection|Network|NetworkTimeout)Error/.test(error?.name ?? '') ||
+      ['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN'].includes(error?.code))
+    return 'network or endpoint unavailable';
+  return 'database or drill check failed';
+}
