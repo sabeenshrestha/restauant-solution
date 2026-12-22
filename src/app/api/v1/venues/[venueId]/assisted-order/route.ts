@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { parseCartReview } from '../../../../../../server/cart-review.mjs';
-import { assistedCheckoutChannel, cancelAssistedSandboxBill, previewCheckoutConfig, renderAssistedPayQr, submitAssistedSandboxBill, validCheckoutKey } from '../../../../../../server/guest-checkout.mjs';
+import { assistedCheckoutChannel, cancelAssistedSandboxBill, checkAssistedSandboxBill, previewCheckoutConfig, renderAssistedPayQr, submitAssistedSandboxBill, validCheckoutKey } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from '../../../../../../server/staff-session.mjs';
@@ -24,6 +24,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ venueId
     const input = value as { key?: unknown; table?: unknown; action?: unknown; cart?: unknown } | null;
     if (!input || typeof input.key !== 'string' || !validCheckoutKey(input.key)) return reply({ kind: 'invalid_request' }, 400);
     const db = await staffDatabase();
+    if (input.action === 'status') {
+      const result = await checkAssistedSandboxBill(db, identity, venueId, input.key, config);
+      if (result.kind === 'rate_limited') return Response.json(result, { status: 429, headers: { ...headers, 'Retry-After': '300' } });
+      return reply(result, result.kind === 'forbidden' ? 403 : result.kind === 'missing' ? 404 : 200);
+    }
     if (input.action === 'cancel') {
       const result = await cancelAssistedSandboxBill(db, identity, venueId, input.key);
       return reply(result, result.kind === 'cancelled' ? 200 : result.kind === 'forbidden' ? 403 : 409);
@@ -31,12 +36,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ venueId
     const cart = parseCartReview(input.cart);
     if (input.action !== 'submit' || !cart || typeof input.table !== 'string' || !input.table || input.table.length > 128)
       return reply({ kind: 'invalid_request' }, 400);
-    const result = await submitAssistedSandboxBill(db, identity, venueId, input.table, input.key, cart);
+    const result = await submitAssistedSandboxBill(db, identity, venueId, input.table, input.key, cart, new Date(), true);
     if (result.kind === 'prepared') {
       const url = new URL(`/t/${assistedCheckoutChannel}/pay?attempt=${input.key}`, config.origin).href;
       const qr = await renderAssistedPayQr(url);
       return reply({ ...result, url, qr }, 200);
     }
+    if (result.kind === 'rate_limited') return Response.json(result, { status: 429, headers: { ...headers, 'Retry-After': '300' } });
     return reply(result, result.kind === 'forbidden' ? 403 : 409);
   } catch { return reply({ kind: 'checking' }, 503); }
 }

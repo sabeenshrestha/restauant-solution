@@ -139,7 +139,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
     inFlight.current = true;
     setBusy(true);
     try {
-      const response = await fetch('/api/v1/tables/staff-assisted/checkout', { method: 'POST', cache: 'no-store',
+      const response = await fetch(endpoint, { method: 'POST', cache: 'no-store',
         referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'status', key: attempt }) });
       const result = await response.json();
@@ -148,7 +148,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
       if (response.ok && ['open', 'retryable', 'checking'].includes(result.kind)) setExistingCheckout(true);
       if (!response.ok) setExistingCheckout(true);
       if (response.ok && Number.isSafeInteger(result.bill?.totalCents)) setVerifiedTotal(result.bill.totalCents);
-      setPayment(!response.ok ? 'Payment status unavailable'
+      setPayment(result.kind === 'rate_limited' ? 'Checkout is busy · check the same bill in five minutes' : !response.ok ? 'Payment status unavailable'
         : result.kind === 'paid' ? result.dispatch === 'sent' ? 'Payment confirmed · sent to kitchen'
           : result.dispatch === 'review' ? 'Payment confirmed · unavailable items sent for refund review'
             : 'Payment confirmed · kitchen dispatch held'

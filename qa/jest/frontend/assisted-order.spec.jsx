@@ -62,6 +62,10 @@ test('a confirmed expired payment link cannot be shared again', async () => {
   expect(button('Copy Payment Link')).toBeVisible();
   fireEvent.click(button('Check Payment Status'));
   expect(await screen.findByText('Payment link expired')).toBeVisible();
+  expect(globalThis.fetch.mock.calls[1][0]).toBe(`/api/v1/venues/${venueId}/assisted-order`);
+  expect(JSON.parse(globalThis.fetch.mock.calls[1][1].body)).toEqual({
+    action: 'status', key: JSON.parse(globalThis.fetch.mock.calls[0][1].body).key,
+  });
   expect(screen.queryByRole('button', { name: 'Copy Payment Link' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Show Fullscreen QR' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Open payment link' })).not.toBeInTheDocument();

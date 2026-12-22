@@ -5,6 +5,7 @@ import { checkoutLines, reviewGuestCart } from './cart-review.mjs';
 import { publicView, readGuestMenuInSnapshot } from './menu.mjs';
 import { isTableQrToken, runSnapshot } from './table-qr.mjs';
 import { hasReceiptDevice, isReceiptDevice, receiptDeviceHash, sandboxBillId } from './guest-sandbox-receipt.mjs';
+import { admitCheckout } from './guest-checkout-security.mjs';
 import { confirmSandboxPayment, snapshotSandboxDispatch } from './sandbox-kitchen-dispatch.mjs';
 
 import { staffVenueAccess } from './staff-access.mjs';
@@ -103,7 +104,7 @@ export async function assistedOrderingWorkspace(db, identity, venueId, now = new
   });
 }
 
-export async function submitAssistedSandboxBill(db, identity, venueId, tableId, key, cart, now = new Date()) {
+export async function submitAssistedSandboxBill(db, identity, venueId, tableId, key, cart, now = new Date(), rateLimit = false) {
   const _id = checkoutId(assistedCheckoutChannel, key);
   const cartHash = digest(JSON.stringify({ tableId, cart }));
   const operation = () => runSnapshot(db, async session => {
@@ -124,6 +125,7 @@ export async function submitAssistedSandboxBill(db, identity, venueId, tableId, 
     if (failure) return failure;
     if (!await snapshotSandboxDispatch(db, snapshot, { _id: table._id }, cart, lines, session))
       return { kind: 'routing_unavailable' };
+    if (rateLimit && !await admitCheckout(db, snapshot.table, String(grant.staffId), 'prepare')) return { kind: 'rate_limited' };
     const membership = await db.collection('memberships').updateOne({
       venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true,
     }, { $inc: { administrationSequence: 1 } }, { session });
@@ -157,6 +159,34 @@ export async function cancelAssistedSandboxBill(db, identity, venueId, key, now 
     }, { $set: { cancelledAt: now } }, { session });
     return result.matchedCount ? { kind: 'cancelled' } : { kind: 'not_cancellable' };
   });
+}
+
+// Staff reconciliation is a different trust boundary from the guest link.
+// Only the current, active issuer at this venue can check their assisted bill.
+// Never claim a guest device, expose a payment URL, or open/retry a payment here.
+export async function checkAssistedSandboxBill(db, identity, venueId, key, config, send = fetch, now = new Date()) {
+  if (!validCheckoutKey(key) || config.dispatchVenue !== venueId) return { kind: 'forbidden' };
+  const access = await runSnapshot(db, async session => {
+    const authorized = await assistedGrant(db, identity, venueId, session);
+    if (!authorized) return null;
+    const { venue, grant } = authorized;
+    const row = await db.collection(collection).findOne({
+      _id: checkoutId(assistedCheckoutChannel, key), assistedVenue: venue._id, assistedBy: grant.staffId,
+    }, { session });
+    return row ? { row, staffId: grant.staffId } : null;
+  });
+  if (!access) return { kind: 'forbidden' };
+  const { row, staffId } = access;
+  if (!row.paidConfirmedAt && !await admitCheckout(db, row.table, String(staffId), 'provider', row._id, now))
+    return { kind: 'rate_limited' };
+  const path = `/t/${assistedCheckoutChannel}/pay?attempt=${key}`;
+  const result = await recoverGuestCheckout(db, assistedCheckoutChannel, key, config, path, send, now);
+  const status = { kind: result.kind, ...('dispatch' in result && { dispatch: result.dispatch }) };
+  if (result.kind !== 'paid' && result.kind !== 'open') return status;
+  const latest = await db.collection(collection).findOne({
+    _id: row._id, assistedVenue: row.assistedVenue, assistedBy: staffId,
+  }, { projection: { totalCents: 1 } });
+  return latest ? { ...status, bill: { totalCents: latest.totalCents } } : { kind: 'forbidden' };
 }
 
 /** @param {string} [device] */
