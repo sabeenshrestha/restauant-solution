@@ -2,7 +2,7 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { cookies, headers } from 'next/headers';
 import { useSelectedLayoutSegment } from 'next/navigation';
-import { proxy } from '../../../src/proxy';
+import { proxy, securityPolicy } from '../../../src/proxy';
 import { readIdentity, beginLogin, finishLogin, rotateStaffRevision } from '../../../src/server/staff-session.mjs';
 import { availableVenues, workspaceVenue } from '../../../src/server/staff-access.mjs';
 import { readWorkspaceDestinations } from '../../../src/server/venue-settings.mjs';
@@ -435,4 +435,32 @@ test('management navigation opens the dedicated floor queue', async () => {
   render(<><VenueNavigation venue="bistro" venueName="Bistro" roleLabel="Manager" feedbackQr={false} current="" />{await ManagementFloorRequests(ctx())}</>);
   expect(screen.getByRole('link', { name: 'Floor requests' })).toHaveAttribute('href', '/staff/venues/bistro/management/floor-requests');
   expect(screen.getByText('Floor queue')).toBeInTheDocument();
+});
+
+test('production browser policy denies script/style injection and confines auth form redirects', () => {
+  const policy = securityPolicy('fixture-nonce', false, 'https://identity.example.test/tenant');
+  expect(policy).toContain("script-src 'self' 'nonce-fixture-nonce' 'strict-dynamic'");
+  expect(policy).toContain("style-src 'self' 'nonce-fixture-nonce'");
+  expect(policy).toContain("style-src-attr 'none'");
+  expect(policy).toContain("frame-ancestors 'none'");
+  expect(policy).toContain("form-action 'self' https://identity.example.test");
+  expect(policy).not.toContain('unsafe-inline');
+  expect(policy).not.toContain('unsafe-eval');
+  for (const issuer of [undefined, 'https://example.test;script-src', 'http://example.test', 'https://user:password@example.test', 'bogus']) {
+    const directive = securityPolicy('fixture', false, issuer).split('; ').find(x => x.startsWith('form-action'));
+    expect(directive).toBe("form-action 'self'");
+  }
+  const development = securityPolicy('fixture', true);
+  expect(development).toContain("'unsafe-eval'");
+  expect(development).toContain("style-src 'self' 'unsafe-inline'");
+});
+
+test('proxy replaces forged nonce and CSP and generates unique nonces', () => {
+  const request = { headers: new Headers({'x-nonce': 'attacker', 'content-security-policy': "script-src *"}), nextUrl: new URL('https://app.example.test/staff') };
+  const first = proxy(request).headers;
+  const second = proxy(request).headers;
+  expect(first.get('x-nonce')).not.toBe('attacker');
+  expect(first.get('x-nonce')).not.toBe(second.get('x-nonce'));
+  expect(first.get('content-security-policy')).toContain(`'nonce-${first.get('x-nonce')}'`);
+  expect(first.get('content-security-policy')).not.toContain('script-src *');
 });
