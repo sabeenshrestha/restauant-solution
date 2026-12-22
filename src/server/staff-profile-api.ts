@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { Binary } from 'mongodb';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
@@ -54,6 +55,7 @@ export async function staffProfileRequest(req: Request, photo = false) {
     return Response.json(await saveStaffProfile(db, identity, await profileBody(req)), { headers });
   } catch (error) {
     const known = error instanceof StaffProfileError;
+    recordStaffRejection(known ? error.status : 503, 'staff_profile');
     return Response.json({ message: known ? error.message : 'The staff profile is temporarily unavailable.' },
       { status: known ? error.status : 503, headers });
   }

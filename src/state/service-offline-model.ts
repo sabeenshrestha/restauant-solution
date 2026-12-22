@@ -18,6 +18,19 @@ export function cacheRows(rows: ServiceRow[], role: OfflineRole) {
 }
 
 export const maxReplayAge = 7 * 86400000;
+
+// Remove a former worker's cached details while keeping unresolved report
+// payloads and dependency IDs. Expired reports remain, but cannot auto-replay.
+export function retainOfflineWork(state: OfflineState, revision: string | null, now: number, denied = false): OfflineState {
+  const changed = denied || !revision || state.cacheRevision !== revision;
+  const expired = !!state.snapshot && !validOfflineAge(now - Date.parse(state.snapshot.asOf));
+  if (!changed && !expired) return state;
+  const edits = state.edits.filter(edit => edit.status !== 'applied').map(edit => ({
+    ...edit, reference: 'Saved action', table: 'Previous work', name: 'Ticket details removed',
+    status: edit.status === 'pending' && now - Date.parse(edit.occurredAt) > maxReplayAge ? 'blocked' as const : edit.status,
+  }));
+  return { ...state, snapshot: null, limited: false, cacheRevision: undefined, edits };
+}
 export const monotonicStamp = (value: string) => Date.parse(value);
 
 export function applyLocal(row: ServiceRow, edit: OfflineEdit) {

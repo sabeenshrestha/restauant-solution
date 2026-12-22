@@ -169,3 +169,23 @@ test('monitor signals old queued or abandoned work and recovers without changing
     await client.close();
   }
 });
+
+test('scheduler and authenticated health report safe incident signals without sending mail', async t => {
+  const lines = [];
+  t.mock.method(console, 'warn', line => lines.push(line));
+  const database = async () => { throw new Error('private diagnostic'); };
+  const sender = () => assert.fail('no sender');
+  assert.equal((await runFeedbackCron(request('wrong'), { env: enabled, database, sender })).status, 404);
+  assert.equal((await runFeedbackCron(request(), { env: enabled, database, sender })).status, 503);
+  assert.equal((await readFeedbackQueueHealth(request(healthSecret), { env: enabled, database })).status, 503);
+  assert.equal((await readFeedbackQueueHealth(request(healthSecret), {
+    env: { ...enabled, FEEDBACK_EMAIL_ENABLED: 'false' }, database,
+  })).status, 204);
+  assert.deepEqual(lines.map(line => JSON.parse(line).kind), ['feedback_scheduler_denied',
+    'feedback_scheduler_failure', 'feedback_scheduler_failure', 'feedback_queue_disabled']);
+  for (const line of lines) {
+    assert.equal(line.includes(secret), false);
+    assert.equal(line.includes(healthSecret), false);
+    assert.equal(line.includes('private diagnostic'), false);
+  }
+});
