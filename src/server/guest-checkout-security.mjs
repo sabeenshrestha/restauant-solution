@@ -83,10 +83,33 @@ export async function claimAssistedCheckout(db, channel, key, device, now = new 
   if (channel !== 'staff-assisted' || !isReceiptDevice(device)) return false;
   const existing = await authorizedCheckout(db, channel, key, device);
   if (existing) return true;
+  return claimUnownedAssistedCheckout(db, channel, key, device, now);
+}
+
+async function claimUnownedAssistedCheckout(db, channel, key, device, now) {
   return Boolean((await db.collection('guestCheckoutTests').updateOne({
     _id: sandboxBillId(channel, key), assistedBy: { $exists: true },
     receiptDeviceHash: { $exists: false }, startedAt: { $exists: false },
     paidConfirmedAt: { $exists: false }, cancelledAt: { $exists: false },
     createdAt: { $gt: new Date(now.getTime() - 15 * 60_000) },
   }, { $set: { receiptDeviceHash: receiptDeviceHash(device) } })).matchedCount);
+}
+
+// Existing owners can retry idempotently even after a quota was exhausted.
+// Limit only unowned claim attempts, including valid-format but unknown keys,
+// using bounded source and venue scopes; an attacker cannot create unlimited
+// buckets by rotating untrusted bill keys. No provider call occurs here.
+export async function admitAssistedCheckoutClaim(db, channel, key, device, venue, source, now = new Date()) {
+  if (channel !== 'staff-assisted' || !isReceiptDevice(device) || !venue) return 'unavailable';
+  if (await authorizedCheckout(db, channel, key, device)) return 'claimed';
+  await ensureExpiryIndex(db);
+  for (const [dimension, scope, maximum] of [
+    ['assisted-claim:source', [venue, source], 120], ['assisted-claim:venue', venue, 600],
+  ]) {
+    if (!await consume(db, dimension, scope, maximum, now)) {
+      recordSecurityEvent('request_rate_limited', 'guest_checkout');
+      return 'rate_limited';
+    }
+  }
+  return await claimUnownedAssistedCheckout(db, channel, key, device, now) ? 'claimed' : 'unavailable';
 }
