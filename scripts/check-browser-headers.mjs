@@ -18,6 +18,10 @@ async function document(path) {
   assert.ok(!csp.includes('unsafe-inline') && !csp.includes('unsafe-eval'));
   assert.ok(!response.headers.has('x-powered-by'));
   const html = await response.text();
+  if (path === '/missing-browser-policy-route') {
+    assert.ok(html.includes('Page not found'));
+    assert.ok(!/<style\b/i.test(html), 'error page must not emit inline styles');
+  }
   const scripts = [...html.matchAll(/<script\b[^>]*>/gi)].map(match => match[0]);
   assert.ok(scripts.length > 0, 'no script tags: ' + path);
   for (const script of scripts) assert.ok(script.includes(`nonce="${nonce}"`), 'script lacks matching nonce: ' + path);

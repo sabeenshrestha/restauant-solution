@@ -19,6 +19,8 @@ import StaffSignIn from '../../../src/app/staff/page';
 import StaffLayout from '../../../src/app/staff/layout';
 import RootLayout from '../../../src/app/layout';
 import Home from '../../../src/app/page';
+import NotFound from '../../../src/app/not-found';
+import GlobalError from '../../../src/app/global-error';
 import StaffError from '../../../src/app/staff/error';
 import Venues from '../../../src/app/staff/venues/page';
 import VenuesLayout from '../../../src/app/staff/venues/layout';
@@ -463,4 +465,18 @@ test('proxy replaces forged nonce and CSP and generates unique nonces', () => {
   expect(first.get('x-nonce')).not.toBe(second.get('x-nonce'));
   expect(first.get('content-security-policy')).toContain(`'nonce-${first.get('x-nonce')}'`);
   expect(first.get('content-security-policy')).not.toContain('script-src *');
+});
+
+test('root missing-page and error fallback render without inline styles', () => {
+  const view = render(<NotFound />);
+  expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  expect(view.container.querySelector('[style]')).toBeNull();
+  const reset = jest.fn();
+  const fallback = GlobalError({ error: new Error('test'), reset });
+  expect(fallback.props.lang).toBe('en-AU');
+  view.rerender(fallback.props.children.props.children);
+  expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeVisible();
+  expect(view.container.querySelector('[style]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(reset).toHaveBeenCalledTimes(1);
 });
