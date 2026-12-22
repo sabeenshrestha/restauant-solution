@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
@@ -54,6 +55,7 @@ export async function runnerAssignmentsRequest(req: Request, venue: string, tabl
       await readBody(req), Number(match.slice(1, -1))), { headers });
   } catch (error) {
     const known = error instanceof RunnerAssignmentError;
+    recordStaffRejection(known ? error.status : 503, 'runner_assignments');
     return Response.json({ message: known ? error.message : 'Table assignments are temporarily unavailable.' },
       { status: known ? error.status : 503, headers });
   }

@@ -4,7 +4,7 @@ import { readSandboxFoodProgress } from '../../../../../../server/guest-food-pro
 import { parseGuestCheckoutCart } from '../../../../../../server/cart-review.mjs';
 import { assistedCheckoutChannel, isCheckoutChannel, prepareGuestCheckout, guestCheckoutSummary, startGuestCheckout, retryGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
-import { admitCheckout, authorizedCheckout, checkoutSource, claimAssistedCheckout } from '../../../../../../server/guest-checkout-security.mjs';
+import { admitAssistedCheckoutClaim, admitCheckout, authorizedCheckout, checkoutSource } from '../../../../../../server/guest-checkout-security.mjs';
 import { resolveTableQr } from '../../../../../../server/table-qr.mjs';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 
@@ -58,7 +58,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
       return grantCookie(reply({ kind: 'prepared', path }, 200));
     }
     if (input.action === 'claim') {
-      if (!await claimAssistedCheckout(db, tableToken, key, device)) return reply({ kind: 'unavailable' }, 404);
+      const claim = await admitAssistedCheckoutClaim(db, tableToken, key, device, config.dispatchVenue, checkoutSource(req));
+      if (claim === 'rate_limited') return throttled();
+      if (claim !== 'claimed') return reply({ kind: 'unavailable' }, 404);
       return grantCookie(reply({ kind: 'claimed' }, 200));
     }
     const authorized = await authorizedCheckout(db, tableToken, key, existing);

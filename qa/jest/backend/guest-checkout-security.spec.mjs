@@ -2,14 +2,14 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 import { POST } from '../../../src/app/api/v1/tables/[tableToken]/checkout/route';
 import { POST as staffPost } from '../../../src/app/api/v1/venues/[venueId]/assisted-order/route';
 import { readIdentity } from '../../../src/server/staff-session.mjs';
-import { admitCheckout, authorizedCheckout, claimAssistedCheckout } from '../../../src/server/guest-checkout-security.mjs';
+import { admitCheckout, authorizedCheckout, admitAssistedCheckoutClaim } from '../../../src/server/guest-checkout-security.mjs';
 import { checkAssistedSandboxBill, guestCheckoutSummary, prepareGuestCheckout, recoverGuestCheckout, startGuestCheckout, retryGuestCheckout } from '../../../src/server/guest-checkout.mjs';
 import { readSandboxFoodProgress } from '../../../src/server/guest-food-progress.mjs';
 import { resolveTableQr } from '../../../src/server/table-qr.mjs';
 import { receiptCookieName } from '../../../src/server/guest-sandbox-receipt.mjs';
 
 jest.mock('../../../src/server/guest-checkout-security.mjs', () => ({
-  admitCheckout: jest.fn(), authorizedCheckout: jest.fn(), claimAssistedCheckout: jest.fn(), checkoutSource: () => 'shared',
+  admitCheckout: jest.fn(), authorizedCheckout: jest.fn(), admitAssistedCheckoutClaim: jest.fn(), checkoutSource: () => 'shared',
 }));
 jest.mock('../../../src/server/guest-checkout.mjs', () => ({
   assistedCheckoutChannel: 'staff-assisted', isCheckoutChannel: () => true, validCheckoutKey: () => true,
@@ -56,11 +56,18 @@ test('preflight sets a secure browser cookie before allowing prepare or assisted
     expect(response.headers.get('set-cookie')).toMatch(/^__Host-s15-.*; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
   }
   expect(prepareGuestCheckout).not.toHaveBeenCalled();
-  expect(claimAssistedCheckout).not.toHaveBeenCalled();
-  claimAssistedCheckout.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  expect(admitAssistedCheckoutClaim).not.toHaveBeenCalled();
+  admitAssistedCheckoutClaim.mockResolvedValueOnce('claimed').mockResolvedValueOnce('unavailable').mockResolvedValueOnce('rate_limited');
   expect((await post('claim', { channel: 'staff-assisted', cookie: true })).status).toBe(200);
   expect((await post('claim', { channel: 'staff-assisted', cookie: true })).status).toBe(404);
-  expect(claimAssistedCheckout).toHaveBeenCalledTimes(2);
+  const throttled = await post('claim', { channel: 'staff-assisted', cookie: true });
+  expect(throttled.status).toBe(429);
+  expect(throttled.headers.get('retry-after')).toBe('300');
+  expect(await throttled.json()).toEqual({ kind: 'rate_limited' });
+  expect(admitAssistedCheckoutClaim).toHaveBeenCalledTimes(3);
+  expect(admitAssistedCheckoutClaim).toHaveBeenCalledWith(expect.anything(), 'staff-assisted', key, device, 'test', 'shared');
+  expect(startGuestCheckout).not.toHaveBeenCalled();
+  expect(recoverGuestCheckout).not.toHaveBeenCalled();
   expect((await post('prepare', { cookie: true, fields: { cart: {} } })).status).toBe(200);
 });
 
@@ -104,6 +111,6 @@ test('staff status uses its authenticated venue route, not the guest grant or cl
   const paid = await request();
   expect(paid.status).toBe(200);
   expect(await paid.json()).toEqual({ kind: 'paid', dispatch: 'sent', bill: { totalCents: 800 } });
-  expect(claimAssistedCheckout).not.toHaveBeenCalled();
+  expect(admitAssistedCheckoutClaim).not.toHaveBeenCalled();
   expect(authorizedCheckout).not.toHaveBeenCalled();
 });

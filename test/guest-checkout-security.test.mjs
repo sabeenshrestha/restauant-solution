@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
-import { admitCheckout, authorizedCheckout, checkoutSource, claimAssistedCheckout } from '../src/server/guest-checkout-security.mjs';
+import { admitAssistedCheckoutClaim, admitCheckout, authorizedCheckout, checkoutSource, claimAssistedCheckout } from '../src/server/guest-checkout-security.mjs';
 import { receiptDeviceHash, sandboxBillId } from '../src/server/guest-sandbox-receipt.mjs';
 
 const key = 'a'.repeat(64), device = 'b'.repeat(64), other = 'c'.repeat(64), channel = 'T'.repeat(43);
@@ -84,5 +84,27 @@ test('source cap spans tables, venue cap spans sources, and different venues sta
       { venueId: 'busy', tableId: `other-${i}` }, `different-${i}`, 'prepare', undefined, now)));
     assert.equal(venueResults.filter(Boolean).length, 120);
     assert.equal(await admitCheckout(db, { venueId: 'unrelated', tableId: 'table-1' }, 'shared-source', 'prepare', undefined, now), true);
+  } finally { await db.dropDatabase(); await client.close(); }
+});
+
+test('assisted claims bound unknown and competing attempts without consuming existing owner or paid-read quota', { skip: !process.env.STAFF_TEST_MONGO_URI }, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`rs_assisted_claim_rate_${randomBytes(5).toString('hex')}`);
+  const assisted = 'staff-assisted';
+  try {
+    await db.collection('guestCheckoutTests').insertOne({ _id: sandboxBillId(assisted, key), assistedBy: new ObjectId(), table: scope, createdAt: now });
+    assert.equal(await admitAssistedCheckoutClaim(db, assisted, key, device, scope.venueId, 'source', now), 'claimed');
+    const attempts = await Promise.all(Array.from({ length: 130 }, (_, i) => admitAssistedCheckoutClaim(db,
+      assisted, i % 2 ? key : randomBytes(32).toString('hex'), other, scope.venueId, 'source', now)));
+    assert.equal(attempts.filter(x => x === 'unavailable').length, 119);
+    assert.equal(attempts.filter(x => x === 'rate_limited').length, 11);
+    assert.equal(await admitAssistedCheckoutClaim(db, assisted, key, device, scope.venueId, 'source', now), 'claimed');
+    assert.ok(await authorizedCheckout(db, assisted, key, device));
+    assert.equal(await authorizedCheckout(db, assisted, key, other), null);
+    assert.equal(await admitCheckout(db, scope, 'source', 'provider', 'separate-bill', now), true);
+    const fresh = randomBytes(32).toString('hex');
+    await db.collection('guestCheckoutTests').insertOne({ _id: sandboxBillId(assisted, fresh), assistedBy: new ObjectId(), table: scope, createdAt: now });
+    assert.equal(await admitAssistedCheckoutClaim(db, assisted, fresh, other, scope.venueId, 'other-source', now), 'claimed');
+    assert.equal(await admitAssistedCheckoutClaim(db, assisted, key, other, scope.venueId, 'source', new Date(now.getTime() + 5 * 60_000)), 'unavailable');
   } finally { await db.dropDatabase(); await client.close(); }
 });

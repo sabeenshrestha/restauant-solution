@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { advanceFloorRequest, FloorRequestError, readFloorRequests, requestTableHelp } from './floor-requests.mjs';
 import { staffDatabase } from './staff-db.mjs';
@@ -50,7 +51,10 @@ export async function guestTableHelpRequest(req: Request, token: string) {
 
 export async function staffFloorRequest(req: Request, venue: string, id?: string) {
   try {
-    const unauthenticated = () => json({ code: 'sign_in', message: 'Sign in to continue.' }, 401);
+    const unauthenticated = () => {
+      recordStaffRejection(401, 'floor_requests');
+      return json({ code: 'sign_in', message: 'Sign in to continue.' }, 401);
+    };
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) return unauthenticated();
     const config = settings();
@@ -62,5 +66,8 @@ export async function staffFloorRequest(req: Request, venue: string, id?: string
     if (id === undefined) return json(await readFloorRequests(await staffDatabase(), identity, venue));
     const body = await readBody(req, config.origin);
     return json(await advanceFloorRequest(await staffDatabase(), identity, venue, id, body));
-  } catch (error) { return errorReply(error); }
+  } catch (error) {
+    if (error instanceof FloorRequestError) recordStaffRejection(error.status, 'floor_requests');
+    return errorReply(error);
+  }
 }

@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { readDirectoryBody } from './directory-body.mjs';
 import { randomUUID } from 'node:crypto';
@@ -76,6 +77,7 @@ export async function directoryRequest(
     );
   } catch (error) {
     const status = error instanceof DirectoryError ? error.status : 503;
+    recordStaffRejection(status, 'staff_directory');
     return Response.json(
       {
         code:
