@@ -90,6 +90,9 @@ jobs:
     name: codeql-security
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # The release gate must inspect every result, not only modified PR lines.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: 'false'
     permissions:
       contents: read
       security-events: write
@@ -107,32 +110,9 @@ jobs:
           category: /language:javascript-typescript
           output: ${{ runner.temp }}/codeql-sarif
           upload: always
+      - name: Test SARIF severity gate
+        run: node --test test/codeql-gate.test.mjs
       - name: Block high and critical findings or an incomplete scan
         env:
           SARIF_DIR: ${{ runner.temp }}/codeql-sarif
-        run: |
-          python3 - <<'PY'
-          import json, os, pathlib, sys
-          sarifs = list(pathlib.Path(os.environ["SARIF_DIR"]).rglob("*.sarif"))
-          if not sarifs:
-              sys.exit("CodeQL produced no SARIF results")
-          runs = results = blocked = 0
-          for path in sarifs:
-              data = json.loads(path.read_text())
-              for run in data["runs"]:
-                  runs += 1
-                  rules = {r["id"]: r for r in run["tool"]["driver"].get("rules", [])}
-                  for result in run.get("results", []):
-                      results += 1
-                      rule = rules.get(result.get("ruleId"))
-                      if rule is None:
-                          sys.exit("CodeQL result has no matching rule metadata")
-                      severity = rule.get("properties", {}).get("security-severity")
-                      level = result.get("level", rule.get("defaultConfiguration", {}).get("level"))
-                      if (severity is not None and float(severity) >= 7) or (severity is None and level == "error"):
-                          blocked += 1
-          if not runs:
-              sys.exit("CodeQL produced no analysis runs")
-          print(f"CodeQL: {runs} run(s); {results} finding(s); {blocked} high/critical or error finding(s)")
-          sys.exit(1 if blocked else 0)
-          PY
+        run: node scripts/check-codeql-sarif.mjs "$SARIF_DIR"

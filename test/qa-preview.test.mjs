@@ -78,14 +78,16 @@ test('phone proxy allows only issued guest routes, same-origin feedback and stat
   assert.equal(qaPath('/staff?source=test'),'/staff');
 });
 
-test('staff sessions stay in the private proxy and are never forwarded by the phone proxy', async () => {
+test('staff sessions stay in the private proxy and are never forwarded by the phone proxy', async (t) => {
   async function listen(server) {
     await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
     return server.address().port;
   }
   const upstream = createServer((req,res) => {
     req.resume();
-    res.writeHead(200,{'Content-Type':'application/json','Set-Cookie':['restaurant_staff=; Max-Age=0; Path=/','restaurant_staff_revision=foo; Path=/']}).end(JSON.stringify({cookie:req.headers.cookie ?? null,
+    const headers = { 'Content-Type': 'application/json' };
+    if (req.url === '/staff/qa-signout') headers['Set-Cookie'] = ['restaurant_staff=; Max-Age=0; Path=/','restaurant_staff_revision=foo; Path=/'];
+    res.writeHead(200,headers).end(JSON.stringify({cookie:req.headers.cookie ?? null,
       authorization:req.headers.authorization ?? null, host:req.headers.host, origin:req.headers.origin ?? null,
       url:req.url, rsc:req.headers.rsc ?? null, idempotencyKey:req.headers['idempotency-key'] ?? null}));
   });
@@ -102,6 +104,12 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     assert.equal(boot.status,303);
     const issued = boot.headers.getSetCookie();
     const cookie = issued[0].split(';')[0];
+    const cookieName = cookie.split('=')[0];
+    assert.match(cookie, /^restaurant_qa_[a-f0-9]{12}=[A-Za-z0-9_-]{32}$/);
+    assert.ok(!cookie.includes(secret));
+    assert.ok(!cookie.includes('manager'));
+    const forged = await fetch(`${privateUrl}/staff`, { headers: { cookie: `${cookieName}=${secret}.manager` } });
+    assert.equal((await forged.json()).cookie, null);
     assert.deepEqual(issued.slice(1), [
       'restaurant_staff_revision=manager; SameSite=Strict; Max-Age=1800; Path=/staff/venues/qa-bistro',
       'restaurant_staff_revision=manager; SameSite=Strict; Max-Age=1800; Path=/staff/venues/qa-other',
@@ -112,12 +120,7 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     const privateReply = await privateResponse.json();
     assert.equal(privateReply.cookie,'restaurant_staff=synthetic; restaurant_staff_revision=manager');
     assert.equal(privateReply.authorization,null);
-    assert.deepEqual(privateResponse.headers.getSetCookie(),[
-      `restaurant_qa_${secret.slice(0, 12)}=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/`,
-      'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-bistro',
-      'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-other',
-      'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/profile',
-    ]);
+    assert.deepEqual(privateResponse.headers.getSetCookie(), []);
     assert.equal((await fetch(`${phoneUrl}/staff/venues/qa-bistro/management`,{headers:inbound})).status,404);
     for (const path of ['/api/v1/staff/profile','/api/v1/staff/profile/photo']) {
       const reply = await fetch(`${privateUrl}${path}`, { headers:inbound });
@@ -136,6 +139,23 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     });
     assert.equal(submitted.status,200);
     assert.equal((await submitted.json()).idempotencyKey,'qa-submission');
+    const logout = await fetch(`${privateUrl}/staff/qa-signout`, { headers: inbound });
+    assert.deepEqual(logout.headers.getSetCookie(),[
+      `${cookieName}=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/`,
+      'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-bistro',
+      'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-other',
+      'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/profile',
+    ]);
+    const replay = await fetch(`${privateUrl}/staff`, { headers: inbound });
+    assert.equal((await replay.json()).cookie, null);
+    const secondBoot = await fetch(`${privateUrl}/qa/${secret}/manager`, { redirect: 'manual' });
+    const secondCookie = secondBoot.headers.getSetCookie()[0].split(';')[0];
+    assert.notEqual(secondCookie, cookie);
+    const expiry = Date.now() + 1800 * 1000 + 1;
+    t.mock.method(Date, 'now', () => expiry);
+    const expired = await fetch(`${privateUrl}/staff`, { headers: { cookie: secondCookie } });
+    assert.equal((await expired.json()).cookie, null);
+    t.mock.restoreAll();
   } finally {
     await Promise.all([upstream,staff,guest].map(server=>new Promise(resolve=>server.close(resolve))));
   }
