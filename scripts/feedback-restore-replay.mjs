@@ -75,7 +75,8 @@ async function replay(db, markers, expected, apply) {
     for await (const row of cases.find({ state: 'closing' }, { projection: { _id: 1, venueId: 1 } })) {
       check(row._id instanceof ObjectId && row.venueId instanceof ObjectId, 'A closing case has invalid identity.');
       const id = row.venueId.toHexString() + ':' + row._id.toHexString();
-      check(await read({ _id: id }).hasNext(), 'A closing case has no durable marker; keep the restore offline.');
+      check(await markers.collection.findOne({ _id: id }, { session, projection: { _id: 1 } }),
+        'A closing case has no durable marker; keep the restore offline.');
     }
     if (!apply) return { checked: seen, matched, needsPurge, changed, releaseReady: false };
 

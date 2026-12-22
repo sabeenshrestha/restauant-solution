@@ -132,11 +132,14 @@ try {
     { _id: membershipId, venueId, staffId, active: true, role: 'manager', version: 0 },
     { venueId, staffId: runnerId, active: true, role: 'runner', version: 0 },
   ]);
-  const body = { category: 'food_complaint', message, contactEmail: privateEmail, tableLabel: oldTable, orderReference: privateOrder };
+  const body = { category: 'food_complaint', message, tableLabel: oldTable, orderReference: privateOrder };
   const aKey = randomUUID();
   const a = (await submitFeedback(db, token, aKey, body, now)).reference;
   const b = (await submitFeedback(db, token, randomUUID(), body, now)).reference;
   const open = (await submitFeedback(db, token, randomUUID(), { category: 'compliment', message: 'Open unrelated fixture.' }, now)).reference;
+  // Model legacy contact fields found in backups, independent of current intake gates.
+  await db.collection('feedbackCases').updateMany({ venueId, reference: { $in: [a, b] } },
+    { $set: { 'sensitive.contactEmail': privateEmail } });
   const assign = { kind: 'assign', assigneeId: membershipId.toHexString(), assigneeVersion: 0 };
   const update = (ref, version, change, writer) => updateFeedbackCase(db, identity, publicId, ref, version, change, writer, now);
   await update(a, 0, assign);
@@ -210,13 +213,19 @@ try {
     assert.deepEqual(await submitFeedback(readback, token, aKey, body, now), { received: true, reference: a });
     assert.equal((await readback.collection('feedbackCases').findOne({ reference: a })).sensitive, undefined);
     const sent = [];
-    assert.equal(await processFeedbackNotification(readback, {
+    const mail = {
       origin: 'https://fixture.invalid', from: 'noreply@example.invalid', send: async payload => {
         sent.push(payload);
         return { ok: true };
       },
-    }, new Date(now.getTime() + 1000)), true);
-    assert.equal(sent.length, 1);
+    };
+    const mailTime = new Date(now.getTime() + 1000);
+    const caseJob = ref => async session => ({ resourceId: (await readback.collection('feedbackCases')
+      .findOne({ reference: ref }, { session, projection: { _id: 1 } }))._id });
+    assert.equal(await processFeedbackNotification(readback, mail, mailTime, caseJob(b)), true);
+    assert.equal(sent.length, 0, 'a resolved restored case must not notify');
+    assert.equal(await processFeedbackNotification(readback, mail, mailTime, caseJob(open)), true);
+    assert.equal(sent.length, 1, 'the unrelated open test case must notify to the fake sender');
     assert(filtered(sent));
     assert(filtered(await readback.collection('jobs').find({}).toArray()));
     const audit = await readback.collection('auditEvents').find({}).toArray();
