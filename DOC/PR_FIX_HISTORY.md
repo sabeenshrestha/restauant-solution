@@ -75,6 +75,16 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#43, #46 and #74–#76 
 - `b86a055` marked VEN-01 Done after the live Auth0 retest and post-merge checks. Feature sign-off was not a pilot release.
 - GitHub returned no standalone issues, unmerged closed PRs, or stored PR review threads for this range. This backfill records fixes supported by PRs, commit diffs and retained QA evidence. It cannot establish the details or status of reports that were never recorded in those sources.
 
+## Security hardening and hosted regression fixes — 22 December 2026
+
+| Pull request | Merge SHA | Change and verification | Project checks |
+|---|---|---|---|
+| [#144](https://github.com/sabeenshrestha/restauant-solution/pull/144) | `d7bc301` | Browser security headers and enforced CSP. Auth0 login, QR menu and Sandbox return verified on reviewed `58202a7`. Preview toolbar intentionally blocked. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/51025047215/job/157534423546) |
+| [#141](https://github.com/sabeenshrestha/restauant-solution/pull/141) | `1b08494` | Durable session revocation and inactivity timeout, scoped TTL index; live Auth0 logout across two tabs and actual 30-minute idle expiry passed on reviewed `4b7cb7a`. MFA not enabled. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/51027937764/job/157544286002) |
+| [#143](https://github.com/sabeenshrestha/restauant-solution/pull/143) | `aedef10` | Guest checkout browser ownership, one-time assisted link claim, scoped durable quotas. Hosted QA reproduced staff payment status unavailable; fixed with authenticated venue-scoped issuer-only reconciliation, no guest grant or provider URL. Final reviewed `84a12de`: unpaid then paid staff status, physical-phone Sandbox A$14 and one kitchen ticket, competing claim denied. Prior reviewed `c15b2f3`: copied QR link rejected and quota recovery on same unpaid reference. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/51044262832/job/157599937805) |
+
+See [hosted evidence and remaining release gates](../PROJECT_PROGRESS.md#security-hardening-hosted-qa--22-december-2026). Production untouched; no commercial sign-off.
+
 ## Keep the ledger current
 
 For every merged PR, add the PR, merge SHA, and what changed. Describe each bug by its symptom, fix and verification; flag any untested scenario. Link an issue or review discussion when one exists. Record direct fixes separately with their commit. Identify documentation-only and refactor PRs as such. Keep feature acceptance and pilot release status in [the progress tracker](../PROJECT_PROGRESS.md).
