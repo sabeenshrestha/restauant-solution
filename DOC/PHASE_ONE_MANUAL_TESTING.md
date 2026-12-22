@@ -12,8 +12,8 @@
 
 The [PRD](PRD.md) is the source of truth for build status. The [project tracker](../PROJECT_PROGRESS.md) records prior evidence. This guide is an execution checklist, not release approval. Keep tests below marked **Not run** until they are performed on the named candidate. Prior Preview passes can inform the run; they do not close the pilot gates.
 
-- **Payment gate (PAY-01/02/05, ORD-02/03/04):** The existing Sandbox evidence covers return-triggered dispatch, independent payments/private receipts at one table, another round, staff-assisted phone checkout, an in-flight pause/sell-out and a verified partial refund. Sign-off still needs hosted unattended dispatch with no guest return (P09; the Sandbox relay is code-only and intentionally paused), a successful replacement payment after confirmed unpaid expiry (P03), and final refund and reconciliation acceptance (D08/T06). Test the Manager’s paid-but-held recovery separately (P11) so it does not mask the no-return gate.
-- **Service and device QA (KIT, RUN, QUE, VEN, MEN):** Test one paid Cook ticket with a real test modifier and note (K08). Run a simulated service to prove quantity counts, cancellation races, timely ready updates across devices, transfer and handover, held work and audit, and physical offline recovery. Recheck S18 at phone and tablet widths (P10), plus the printed QR and remaining floor-help cases. Record covered substeps, including existing Preview offline conflict and audit passes, rather than reopening them as development.
+- **Payment gate (PAY-01/02/05, ORD-02/03/04):** The existing Sandbox evidence covers return-triggered dispatch, independent payments/private receipts at one table, another round, staff-assisted phone checkout, an in-flight pause/sell-out and a verified partial refund. Earlier protected Preview passed unattended Sandbox dispatch and replay (P09), paid-but-held Manager recovery (P11), and a same-bill replacement after confirmed unpaid expiry (P03). See the project tracker for exact evidence. Repeat in candidate regression; final refund and reconciliation acceptance (D08/T06) remains open.
+- **Service and device QA (KIT, RUN, QUE, VEN, MEN):** K08 paid Cook modifier and note passed on protected Preview at `5c37b79`; the two-station deal and expediter evidence was captured earlier. See the project tracker. Repeat combined coverage in the full rehearsal. Run a simulated service to prove quantity counts, cancellation races, timely ready updates across devices, transfer and handover, held work and audit, and physical offline recovery. Recheck S18 at phone and tablet widths (P10), plus the printed QR and remaining floor-help cases. Record covered substeps, including existing Preview offline conflict and audit passes, rather than reopening them as development.
 - **Feedback and privacy gate (FB-03/04):** Assignment, notification and guarded closure exist. Restricted guest-contact follow-up, the independent restore/anonymisation drill and privacy approval remain open. Keep live feedback disabled. F09 is blocked until its contact workflow is approved and available.
 - **Release decision:** Confirm live payment scope, capacity, separately configured Production, backup/restore and rollback ownership, then run the physical-device rehearsal and obtain the sign-offs in section 11. Do not treat Sandbox evidence as Production approval.
 
@@ -370,7 +370,7 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | K05 | Not run | | | |
 | K06 | Not run | | | |
 | K07 | Not run | | | |
-| K08 | Not run | | | |
+| K08 | Partial evidence (prior Preview) | 22 Dec 2026 / `5c37b79` | Cook modifier, extra and note passed on `ORD-AA8F8A15`; prior split `ORD-739072BE` separately verified | Full candidate rehearsal remains open |
 | R01 | Not run | | | |
 | R02 | Not run | | | |
 | R03 | Not run | | | |
