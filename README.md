@@ -72,6 +72,8 @@ Before first use in a test or pilot database, run `node scripts/table-qr-indexes
 
 In a disposable test deployment, use the existing application HTTPS origin and MongoDB replica-set configuration. Apply the feedback indexes with node scripts/feedback-indexes.mjs and set FEEDBACK_QR_ENABLED=true only in that test deployment. Sign in as a Super Admin, open Management → Feedback QR code, download the PNG and scan it on a phone. Use synthetic submissions only; feedback and notifications are not released for real guests; anonymisation remains separate. Leave feedback intake disabled for public deployments. Do not log raw feedback-link paths or request bodies.
 
+For protected hosted Preview, also set `FEEDBACK_QA_VENUE` to the exact synthetic venue public ID. Other venue codes cannot issue or accept feedback through this deployment. For contact testing, separately set `FEEDBACK_CONTACT_QA_ENABLED=true` and `FEEDBACK_CONTACT_QA_VENUE` to that same public ID; only `example.test` or `example.invalid` addresses with explicit consent are accepted. Keep email disabled. Production QR and guest intake stay unavailable even if `FEEDBACK_QR_ENABLED=true`; release requires a separate privacy approval and rollout change.
+
 ### Feedback notification worker (FB-02)
 
 Run the app and worker against the same isolated test database. Re-run node scripts/feedback-indexes.mjs. Configure the venue’s monitored test mailbox in Venue settings, and give the worker an HTTPS STAFF_APP_URL, a verified sender address in FEEDBACK_EMAIL_FROM and a sending-only RESEND_API_KEY in deployment secrets. Set FEEDBACK_EMAIL_ENABLED=true only for the intended test worker. Run node scripts/feedback-notification-worker.mjs --watch alongside the app, or omit --watch for a bounded one-off drain. With the flag off, the worker exits without sending. The guest form uses its separate FEEDBACK_QR_ENABLED flag; leave it off for real guests until the privacy workflow is ready.
@@ -151,3 +153,79 @@ Scope `SANDBOX_KITCHEN_DISPATCH_VENUE=shrestha-family-test` to **Preview / devel
 - To stop this test integration, disable the Stripe Sandbox event destination, turn off the relay flag and remove its Trusted Sources grant. Do not change restaurant Production.
 - On the isolated test venue, complete a **new** Sandbox payment without letting the guest return page run. On the already open staff board, verify one paid order and its station tickets. Resend the same Stripe event and reopen the bill; confirm no duplicate. Verify the Stripe delivery history and record the deployment and order reference. A disabled or inaccessible endpoint leaves the browser-return fallback unchanged. Do not treat a provider test event with no matching test bill as end-to-end proof.
 
+
+
+### Security monitoring and incident response (OWASP A09 / ASVS V16)
+
+The server emits UTC JSON security events using schema `restaurant.security.v1`.
+Only an event ID, timestamp, event kind, severity and fixed component label are
+emitted. No request or identity, IP, body, URL, bill/receipt key, Stripe
+signature, provider error, credential or feedback text is included. Existing
+venue audit history remains the authoritative actor-attributed record for role,
+membership and business changes; do not export that history into the security
+stream. Application logging does not query MongoDB or send email, and log-sink
+failure does not change the original authentication, payment or scheduler
+decision. Use separate, access-controlled durable drains for Preview and
+Production; redact infrastructure URL/query logs separately.
+
+| Signal | Initial threshold per fixed five-minute UTC window |
+| --- | --- |
+| Staff authentication rejection | 10 (warning) |
+| Staff permission rejection | 5 (warning) |
+| Request rate limiting (for instrumented routes) | 20 (warning) |
+| Invalid Stripe Sandbox webhook | 5 (warning) |
+| Stripe webhook retry/uncertain dispatch | 1 (critical) |
+| Unauthorized feedback scheduler/health call | 5 (warning) |
+| Scheduler or authenticated queue health failure/backlog | 1 (critical) |
+
+Initial instrumentation covers staff callback, service queue, refund decisions,
+venue settings and staff profile, Stripe Sandbox webhook, and feedback
+scheduler/health. Extend the same fixed-label helper to remaining API families,
+checkout throttles and relay after integrating their independent branches.
+Do not convert concealed 404s to explicit authorization errors to improve logs.
+Normal stale-version 409s are not security events.
+
+Use the existing authenticated feedback queue health check independently of the
+scheduler every five minutes. When that check is expected, absence of any
+authenticated health result for 15 minutes is critical, including a failed or
+missing log drain. Disabled email is explicitly reported (not healthy). The
+monitor must be configured to flag disabled health when service is expected on.
+No heartbeat is assumed for a deliberately disabled or unconfigured service.
+
+For a trusted JSON-lines export of the application security stream, run
+`node scripts/security-evaluate.mjs --require-queue-heartbeat < security-events.jsonl`.
+Omit the heartbeat flag only when the check is deliberately not scheduled.
+The evaluator considers the preceding 30 minutes and groups by fixed event kind
+and UTC window. Duplicate transport copies of an event ID count once. A stable
+incident ID lets an external durable destination upsert (rather than duplicate)
+alerts, across evaluator restarts; the evaluator itself maintains no persistent
+state, alert acknowledgement, retention or delivery. Collect only normalized
+application event records, never public-client messages. Exit 0 = no incidents,
+2 = incidents, 1 = evaluator failure. Repeated warnings and fixed-window limits
+are starting thresholds, not abuse prevention; tune with protected Preview
+evidence. A log drain that cannot deliver or a failed evaluator must be monitored
+out of band; never infer that a silent source is healthy.
+
+Before enabling any monitored destination, the release owner approves its
+security access controls, independently retained append-only logs, redaction
+rules, retention/cleanup, separate environment scope, alert recipients, on-call
+coverage, and incident-ID acknowledgement/escalation. Store no secrets in the
+log export. Test one alert and one duplicate delivery, an unavailable collector,
+a missed heartbeat, and reopening a still-unresolved incident. No live
+notification destination is provisioned by this code.
+
+**Incident response:** For repeated staff rejection, investigate access and
+Auth0 security logs without revealing session tokens or personal data; if
+compromise is suspected, revoke affected sessions with the identity owner and
+review privileged grants. For uncertain payment dispatch, verify the original
+Stripe Sandbox payment and the existing order/ticket/refund ledger; replay only
+the original verified event, never create a second charge or automatic refund.
+For feedback queue failure, check the authenticated health signal, pause intake
+if necessary under the privacy owner's approval, preserve existing jobs, and
+recover using their original idempotency keys. For every critical incident
+record the incident ID, UTC detection, release/affected environment, containment,
+owner, evidence, recovery and approval in the restricted incident record. Do not
+publish sensitive evidence in GitHub. The detector fixtures exercise threshold,
+redaction, duplicate, outage and stale-heartbeat behavior. Hosted drain,
+notification delivery, independent assessment and owner sign-off remain
+release gates.

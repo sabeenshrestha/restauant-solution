@@ -1,3 +1,4 @@
+import { recordSecurityEvent } from '../../../../server/security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { staffVenueLanding } from '../../../../server/staff-return';
@@ -12,6 +13,7 @@ export async function GET(request: Request) {
       await cookies(),
     );
   } catch {
+    recordSecurityEvent('staff_auth_failed', 'staff_callback');
     redirect('/staff?state=failed');
   }
   redirect(staffVenueLanding(returnTo));
