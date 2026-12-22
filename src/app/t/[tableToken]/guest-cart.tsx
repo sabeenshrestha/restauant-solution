@@ -54,6 +54,7 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
   const [menu, setMenu] = useState(initialMenu);
   const [review, setReview] = useState<{ key: string; response: ReviewResponse }>();
   const [draftNotice, setDraftNotice] = useState<string>();
+  const [existingCheckout, setExistingCheckout] = useState<{ href: string; cartKey: string }>();
   const [checking, setChecking] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const activeCheck = useRef<AbortController>(null);
@@ -226,7 +227,13 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
     if (!checkoutUrl || !online || readOnly || preparing || result?.kind !== 'ready') return;
     setPreparing(true);
     setDraftNotice(undefined);
+    setExistingCheckout(undefined);
     try {
+      // Keep the same bill key when only a note changes. Never start a second payment for that edit.
+      const checkoutCart = dispatchPreview ? { ...request, lines: request.lines.map((line, index) => {
+        const note = lines[index]?.note?.trim();
+        return note ? { ...line, note } : line;
+      }) } : request;
       const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(reviewKey));
       const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
       const storage = `s13:${scope}:${hash}`;
@@ -238,14 +245,19 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
         return fresh;
       });
       const response = await fetch(checkoutUrl, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'prepare', key, cart: request }) });
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'prepare', key, cart: checkoutCart }) });
       const payload = await response.json();
-      if (response.ok && payload.kind === 'prepared' &&
-        payload.path === `${window.location.pathname}/pay?attempt=${key}`) {
-        const destination = new URL(payload.path, window.location.origin);
+      const originalPath = `${window.location.pathname}/pay?attempt=${key}`;
+      if ((response.ok && payload.kind === 'prepared' && payload.path === originalPath) ||
+        (response.status === 409 && payload.kind === 'mismatch')) {
+        const destination = new URL(originalPath, window.location.origin);
         const round = new URLSearchParams(window.location.search).get('round');
         if (round && /^[a-f0-9]{32}$/.test(round)) destination.searchParams.set('round', round);
-        window.location.assign(destination.pathname + destination.search);
+        const href = destination.pathname + destination.search;
+        if (response.status === 409) {
+          setDraftNotice('This draft does not match the prepared bill. Reopen the original bill to check its payment status.');
+          setExistingCheckout({ href, cartKey: reviewKey });
+        } else window.location.assign(href);
       } else if (response.status === 409 && ['changed', 'blocked'].includes(payload.kind)) {
         if (payload.kind === 'blocked') setServiceBlock(payload.reason);
         setReview({ key: reviewKey, response: payload });
@@ -337,6 +349,7 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
         <span className="cart-badge">{count} {count === 1 ? 'item' : 'items'}</span>
       </div>
       {draftNotice && <p className="cart-notice" role="status">{draftNotice}</p>}
+      {existingCheckout?.cartKey === reviewKey && <a href={existingCheckout.href}>Reopen original bill</a>}
       {result?.kind === 'changed' ? <CartReviewPanel key={reviewKey} review={result} previous={previousTotal}
         lines={lines.map(line => {
           const key = keyOfLine(line);
@@ -411,7 +424,7 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
                     <textarea maxLength={maxCartNote} rows={2} value={line.note ?? ''} placeholder="Optional dish note"
                       onChange={event => dispatch(actions.setNote({ id: key, note: event.target.value }))} />
                   </label>
-                  <small>Saved on this device only. Don’t include personal details.</small>
+                  <small>{dispatchPreview ? 'Sent to the kitchen after payment. Don’t include personal details.' : 'Saved on this device only. Don’t include personal details.'}</small>
                 </details>
                 <div className="cart-quantity">
                   <span>Quantity</span>

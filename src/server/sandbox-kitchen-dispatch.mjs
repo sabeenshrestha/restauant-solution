@@ -29,7 +29,8 @@ export function kitchenLines(cart, priced, items, stations) {
     const totalCents = confirmed.unitCents * selection.quantity;
     total += totalCents;
     lines.push({ id: `line-${index}`, kind: deal ? 'deal' : 'dish', name: confirmed.name,
-      quantity: selection.quantity, unitPriceCents: confirmed.unitCents, totalCents, modifiers: confirmed.choices, components });
+      quantity: selection.quantity, unitPriceCents: confirmed.unitCents, totalCents, modifiers: confirmed.choices,
+      ...(selection.note && { note: selection.note }), components });
   }
   return total === cart.totalCents ? lines : null;
 }
