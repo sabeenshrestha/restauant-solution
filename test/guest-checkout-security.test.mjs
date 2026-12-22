@@ -72,3 +72,17 @@ test('index or database write failure is not treated as admission', async () => 
   await assert.rejects(admitCheckout({collection: () => ({createIndex: async () => { throw Error('index unavailable'); }})}, scope, 'shared', 'prepare'), /index unavailable/);
   await assert.rejects(admitCheckout({collection: () => ({createIndex: async () => 1, updateOne: async () => { throw Error('write unavailable'); }})}, scope, 'shared', 'prepare'), /write unavailable/);
 });
+
+test('source cap spans tables, venue cap spans sources, and different venues stay independent', { skip: !process.env.STAFF_TEST_MONGO_URI }, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`rs_checkout_global_${randomBytes(5).toString('hex')}`);
+  try {
+    const sourceResults = await Promise.all(Array.from({length: 125}, (_, i) => admitCheckout(db,
+      { venueId: 'busy', tableId: `table-${i}` }, 'shared-source', 'prepare', undefined, now)));
+    assert.equal(sourceResults.filter(Boolean).length, 120);
+    const venueResults = await Promise.all(Array.from({length: 130}, (_, i) => admitCheckout(db,
+      { venueId: 'busy', tableId: `other-${i}` }, `different-${i}`, 'prepare', undefined, now)));
+    assert.equal(venueResults.filter(Boolean).length, 120);
+    assert.equal(await admitCheckout(db, { venueId: 'unrelated', tableId: 'table-1' }, 'shared-source', 'prepare', undefined, now), true);
+  } finally { await db.dropDatabase(); await client.close(); }
+});

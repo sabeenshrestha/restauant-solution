@@ -15,13 +15,19 @@ export function checkoutSource(request, env = process.env) {
 }
 
 async function ensureExpiryIndex(db) {
-  let promise = indexes.get(db);
+  // staffDatabase() returns a fresh Db wrapper on each call. Cache only the
+  // index setup by underlying client and database, not the admission state.
+  const client = db.client ?? db;
+  let databases = indexes.get(client);
+  if (!databases) { databases = new Map(); indexes.set(client, databases); }
+  const name = db.databaseName;
+  let promise = databases.get(name);
   if (!promise) {
     promise = db.collection(collection).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-    indexes.set(db, promise);
+    databases.set(name, promise);
   }
   try { await promise; }
-  catch (error) { indexes.delete(db); throw error; }
+  catch (error) { databases.delete(name); throw error; }
 }
 
 async function consume(db, dimension, scope, maximum, now) {
