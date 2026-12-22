@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { readDirectoryBody } from './directory-body.mjs';
 import { randomUUID } from 'node:crypto';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { staffScope } from './staff-scope.mjs';
@@ -45,9 +46,7 @@ export async function directoryRequest(
       throw new DirectoryError(403, 'A same-origin request is required.');
     if (req.headers.get('content-type')?.split(';')[0] !== 'application/json')
       throw new DirectoryError(400, 'Send JSON membership details.');
-    const body = await req.json().catch(() => {
-      throw new DirectoryError(400, 'Invalid JSON.');
-    });
+    const body = await readDirectoryBody(req);
     const db = await staffDatabase();
     if (staffId === undefined) {
       const key = req.headers.get('idempotency-key');

@@ -12,7 +12,16 @@ const active = { $ne: false };
 const digest = value => createHash('sha256').update(value, 'ascii').digest('hex');
 const run = (db, work) => db.client.withSession(session =>
   session.withTransaction(() => work(session), { readConcern: { level: 'snapshot' } }));
-export const feedbackEnabled = () => process.env.FEEDBACK_QR_ENABLED === 'true';
+// Live intake is intentionally unavailable until a separately reviewed privacy release.
+const productionFeedback = env => env.VERCEL_ENV === 'production' ||
+  (!env.VERCEL_ENV && env.NODE_ENV === 'production' && !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(env.STAFF_APP_URL ?? ''));
+export const feedbackEnabled = (env = process.env) => env.FEEDBACK_QR_ENABLED === 'true' &&
+  !productionFeedback(env) && (env.VERCEL_ENV === 'preview'
+    ? Boolean(env.FEEDBACK_QA_VENUE?.trim())
+    : !env.VERCEL_ENV || env.VERCEL_ENV === 'development');
+const feedbackVenueAllowed = (publicId, env) => !productionFeedback(env) &&
+  (env.VERCEL_ENV === 'preview' ? Boolean(publicId && env.FEEDBACK_QA_VENUE === publicId)
+    : !env.VERCEL_ENV || env.VERCEL_ENV === 'development');
 export const isFeedbackToken = token => typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token);
 const gone = () => new FeedbackError(404, 'Ask a staff member for the current feedback code.');
 
@@ -34,6 +43,7 @@ export async function readFeedbackQr(db, identity, publicId) {
 }
 
 export async function issueFeedbackQr(db, identity, publicId, expected, origin) {
+  if (!feedbackVenueAllowed(publicId, process.env)) throw new FeedbackError(404, 'Feedback QR isn’t enabled.');
   if (!Number.isSafeInteger(expected) || expected < 0 || expected === Number.MAX_SAFE_INTEGER) {
     throw new FeedbackError(400, 'Send a valid feedback QR version.');
   }
@@ -66,9 +76,9 @@ const findVenue = (db, tokenDigest, session) => db.collection('venues').findOne(
 );
 
 export async function resolveFeedbackQr(db, token, env = process.env) {
-  if (!isFeedbackToken(token)) return null;
+  if (!isFeedbackToken(token) || productionFeedback(env)) return null;
   const venue = await findVenue(db, digest(token));
-  return venue?.name ? { venueName: venue.name, ...(feedbackContactQaEnabled(venue.publicId, env) && { contactQa: true }) } : null;
+  return venue?.name && feedbackVenueAllowed(venue.publicId, env) ? { venueName: venue.name, ...(feedbackContactQaEnabled(venue.publicId, env) && { contactQa: true }) } : null;
 }
 
 export function validateFeedback(input, contactQa = false) {
@@ -101,7 +111,7 @@ export function validateFeedback(input, contactQa = false) {
 }
 
 export async function submitFeedback(db, token, key, input, now = new Date(), env = process.env) {
-  if (!isFeedbackToken(token)) throw gone();
+  if (!isFeedbackToken(token) || productionFeedback(env)) throw gone();
   if (typeof key !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key)) {
     throw new FeedbackError(400, 'A new feedback submission key is required.');
   }
@@ -112,7 +122,7 @@ export async function submitFeedback(db, token, key, input, now = new Date(), en
     try {
       return await run(db, async session => {
         const venue = await findVenue(db, tokenDigest, session);
-        if (!venue?.name) throw gone();
+        if (!venue?.name || !feedbackVenueAllowed(venue.publicId, env)) throw gone();
         const payload = validateFeedback(input, feedbackContactQaEnabled(venue.publicId, env));
         const venueId = venue._id;
         const submission = digest(`${venueId.toHexString()}:${key.toLowerCase()}`);
