@@ -1,10 +1,21 @@
 # Restaurant Solution • Phase One manual test and sign-off guide
 
-**Candidate tested** [develop at efcc0a6](https://github.com/sabeenshrestha/restauant-solution/commit/efcc0a6cd28ebb35393fb5b0a46587a133d62982) · 22 December 2026 · Australia/Sydney · AUD
+**Implementation baseline** [develop at b185b90](https://github.com/sabeenshrestha/restauant-solution/commit/b185b90d96052cabe806c38ee3784ddf2c47b954) · 23 December 2026 · Australia/Sydney · AUD
 
-**Run status — Partial candidate rehearsal recorded (22 December 2026).** This is a reusable test plan for QA, venue staff and release owners. Copy the record tables at the end for each build. A completed feature, green CI run or screenshot alone cannot close a pilot check.
+**Current run — automated checks and anonymous Preview requests.** Start a fresh log for this candidate. Earlier physical evidence is preserved below the log. No hosted, physical, pilot or final approval is implied.
 
-**Coverage** — 79 functional and release checks, six service rehearsals and three device/design checks. Use Find with a screen number such as S25 or a case ID such as O06.
+**QA before the venue walkthrough** — On 23 December a temporary source copy assembled from local 6d44255 and the GitHub changes through b185b90 ran on Node 25.2.1 using local dependencies. The 41 changed source, script, config and test files matched GitHub change counts. No protected Preview or Production settings changed.
+
+| Evidence | Result | Next check |
+| --- | --- | --- |
+| Jest UI and backend | 213 frontend and 86 backend passed, including staff scope, payment, contact, offline and HTTP contracts | Repeat through a browser with real test sessions. |
+| Selected Node tests | 96 passed, 42 skipped without isolated test MongoDB. One phone-proxy isolation test failed to start its listener with EPERM on loopback. | Supply the disposable replica set and rerun on a host permitting loopback. Confirm proxy isolation before phone tunnelling. |
+| Protected Preview • partial A01, A14 and X03 | [Deployment](https://vercel.com/sabeen-shresthas-projects/restaurant-solution-preview/J71unBV3crG8DR4E35egoZ5koWWU) matched the baseline. Anonymous GET /staff returned 200 with Staff sign-in. GET /staff/session returned 401 expired and no-store. GET /qa-missing-page returned 404. Both HTML responses supplied all six headers in §2D, including DENY, nosniff and no-referrer. | Repeat with authenticated users, guest QR and payment return in a browser. Header presence alone does not verify full policy behaviour. |
+| Manual and operational | No new manual passes. No workflow result returned for the exact merge revision in this check. | Confirm candidate CI and deployed revision, run §2D, then the §1 smoke route and full log. |
+
+**Handoff** — QA records actual results, blockers and failed evidence first. Give the venue tester the same deployment, test profiles and a clean copy of the log. Rerun failed cases and adjacent flows on the fix. Stop for money, privacy, access or quantity mismatches.
+
+**Coverage** — 95 functional and release checks, six service rehearsals and three device/design checks. Use Find with a screen number such as S25 or a case ID such as O06.
 
 ## 1. Start here
 
@@ -14,13 +25,13 @@ The [PRD](PRD.md) is the source of truth for build status. The [project tracker]
 
 - **Payment gate (PAY-01/02/05, ORD-02/03/04):** The existing Sandbox evidence covers return-triggered dispatch, independent payments/private receipts at one table, another round, staff-assisted phone checkout, an in-flight pause/sell-out and a verified partial refund. Earlier protected Preview passed unattended Sandbox dispatch and replay (P09), paid-but-held Manager recovery (P11), and a same-bill replacement after confirmed unpaid expiry (P03). See the project tracker for exact evidence. Repeat in candidate regression; final refund and reconciliation acceptance (D08/T06) remains open.
 - **Service and device QA (KIT, RUN, QUE, VEN, MEN):** K08 paid Cook modifier and note passed on protected Preview at `5c37b79`; the two-station deal and expediter evidence was captured earlier. See the project tracker. Repeat combined coverage in the full rehearsal. Run a simulated service to prove quantity counts, cancellation races, timely ready updates across devices, transfer and handover, held work and audit, and physical offline recovery. Targeted S18 390px/768px layout, table/draft and unpaid-link checks passed at `d8813d9` (P10). Runner and Manager independently passed unpaid link creation/cancellation and 390px/768px layout checks; changed-cart and service-unavailable recovery passed in hosted desktop. Repeat combined cases on physical devices in full rehearsal, plus printed QR and floor-help cases. The targeted physical-phone Clearing/Other help claim and completion passed on 22 December. Record covered substeps, including existing Preview offline conflict and audit passes, rather than reopening them as development.
-- **Feedback and privacy gate (FB-03/04):** Assignment, notification and guarded closure exist. Restricted guest-contact follow-up, the independent restore/anonymisation drill and privacy approval remain open. Keep live feedback disabled. F09 is blocked until its contact workflow is approved and available.
+- **Feedback and privacy gate (FB-03/04)** — Run synthetic consent, restricted contact, manual follow-up and erasure in protected Preview. The isolated Atlas ledger drill passed on an earlier revision. Operational restore and privacy approval remain open. Keep live intake disabled.
 - **Release decision:** Confirm live payment scope, capacity, separately configured Production, backup/restore and rollback ownership, then run the physical-device rehearsal and obtain the sign-offs in section 11. Do not treat Sandbox evidence as Production approval.
 
 1. Record the exact deployed commit, branch, URL, venue, timezone, devices and tester names. In Vercel open the deployment and match its source commit to the candidate. Reopen the chosen URL after redeployment. If it differs from this baseline, review the intervening changes and add tests before sign-off.
 2. Ask the setup owner to complete section 2. Assign a guest, Cook, Runner, Manager and observer. One person can use several isolated browser profiles for regression. Use simultaneous devices for pilot timing and race tests.
-3. For a short smoke test run A01, A02, V01, V03, M01, G01, G03, P01–P02, P10, K01–K04 and H01. Run F01 only with isolated synthetic feedback enabled. Stop the affected flow if identity, destination, charge or quantity is wrong. Preserve references before refreshing.
-4. For full regression, run **every case** in sections 3–9, including the alternatives within each row. Use a fresh bill or reset the disposable fixture between incompatible outcomes. For example, a served dish cannot then be used for a cancellation test.
+3. For a short smoke test run A01, A02, V01, V07, V03, M01, G01, G03, P01–P02, P08, P10, P12–P14, K01–K04 and H01. Run F01 only with isolated synthetic feedback enabled. Stop the affected flow if identity, destination, charge or quantity is wrong. Preserve references before refreshing.
+4. For full regression, run **every case** in sections 3–9, including X01–X06 and the alternatives within each row. Use a fresh bill or reset the disposable fixture between incompatible outcomes. For example, a served dish cannot then be used for a cancellation test.
 5. Rehearse section 10 end to end on the release candidate. Complete section 11 with evidence, defects and signatures. A missing capability required for release is **Blocked**, even when the current interface correctly disables it.
 
 ### How to read each case
@@ -61,7 +72,7 @@ Use an isolated Preview database and synthetic guests throughout. Record configu
 | Invitation delivery | For protected Preview set `STAFF_INVITATION_EMAIL_ENABLED=true`, `STAFF_INVITATION_EMAIL_FROM` to a verified bare sender address, `STAFF_INVITATION_PREVIEW_RECIPIENT` to the approved test address, and a sending-only `RESEND_API_KEY`. | Only the approved address receives the new invitation. Initial invitation delivery needs no worker. |
 | Guest payment | Set `GUEST_CHECKOUT_TEST_ENABLED=true`, `STRIPE_CHECKOUT_TEST_KEY` to a server-side Stripe test key and the correct `STAFF_APP_URL`. Select Stripe sandbox in the dashboard. | A fresh eligible bill opens test checkout. Stop if any screen indicates live mode. |
 | Kitchen dispatch | On protected develop Preview set `SANDBOX_KITCHEN_DISPATCH_VENUE=shrestha-family-test`. Use exactly that venue ID, with active table, floor, published menu and valid routing. Redeploy **before** creating a bill. | A new verified payment releases one order on return or reopening. Historical bills are excluded. Automatic fulfillment without a guest return needs separate acceptance. |
-| Guest feedback | Enable `FEEDBACK_QR_ENABLED=true` only in test. Configure a monitored synthetic mailbox in Venue settings. | The Super Admin can issue a feedback QR and a synthetic case appears in the inbox. |
+| Guest feedback | Enable `FEEDBACK_QR_ENABLED=true` only in test. On protected Preview set `FEEDBACK_QA_VENUE` to the exact test venue public ID. Keep contact off except during §2D. Configure a monitored synthetic mailbox in Venue settings. | The Super Admin can issue a feedback QR and a synthetic case appears in the inbox. |
 | One-case email test | Set `FEEDBACK_PREVIEW_SEND_ENABLED=true`, `FEEDBACK_PREVIEW_RECIPIENT` equal to the venue mailbox, verified `FEEDBACK_EMAIL_FROM` and sending-only `RESEND_API_KEY`. Keep the automatic worker off during this test. | Super Admin sees **Send test email** for an eligible queued case. Check actual mailbox arrival. |
 | Automatic feedback | On a dedicated test worker use the same database and HTTPS app origin, sender and API key. Set `FEEDBACK_EMAIL_ENABLED=true`. Run `node scripts/feedback-notification-worker.mjs` once or add `--watch`. For scheduler testing use section 9. | New synthetic jobs leave the queue and arrive at the right mailbox. Verify automatic delivery separately from the manual button. |
 
@@ -88,6 +99,32 @@ node scripts/staff-identity.mjs "<verified test subject>" "QA Super Admin"
 - For cases needing historical data, failed jobs or unusual volumes, have the QA owner prepare synthetic fixtures in a disposable environment. Confirm the starting counts before testing. If unavailable, record **Blocked** with the missing fixture and owner.
 
 
+### D. Special tests and safe reset
+
+Run one configuration at a time. Record the flag names, deployment revision, operator, expected outcome and reset check. Use disposable fixtures for limits, clock changes and failures. Never change a shared device clock, exhaust a shared Preview quota or test live payments.
+
+| Cases | Setup and procedure | Reset |
+| --- | --- | --- |
+| P09 | With payment owner approval use the dedicated Sandbox relay in [Setup](../README.md). Keep restaurant Preview protected. Allow only the dedicated relay project to reach Preview through Trusted Sources. Subscribe the relay’s /api/stripe endpoint to checkout.session.completed in Stripe Sandbox. Match STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET between relay and restaurant Preview. Set RESTAURANT_SANDBOX_RELAY_ENABLED=true only on the stable relay deployment. Redeploy both and verify the target before payment. | Disable the temporary destination and relay flag, withdraw temporary access and confirm previous settings. Never alter restaurant Production. |
+| A14–A15 | Run staff indexes on isolated test MongoDB. Verify the staffSessions expiry index. Restrict the provider trial to the approved app and test user. After a successful challenge the provider must issue Boolean true for https://restaurant.sabeenshrestha.info/claims/mfa. Only then set STAFF_MFA_REQUIRED=true on that isolated build. Keep an admin recovery path. | Restore scoped provider rule and original flag, redeploy, retire test sessions. Test account recovery and global revocation separately. |
+| F09–F11 | Configure the independent, verified ledger per F07–F08 first. In protected Preview set FEEDBACK_QR_ENABLED=true, FEEDBACK_QA_VENUE and FEEDBACK_CONTACT_QA_VENUE to the same synthetic venue public ID, and FEEDBACK_CONTACT_QA_ENABLED=true. Keep both mail flags off and workers stopped. Use only example.test or example.invalid addresses with explicit consent. | Close and verify erasure. Disable contact and intake flags and check the test card again. Run F03–F05 in a separate mail configuration. |
+| X01–X02 | Use §2C accounts and a second isolated venue with similar names but distinct objects. Inventory the candidate’s implemented route methods. For each use a row below and its corresponding UI case. Where the UI hides an operation use the approved local contract fixtures. Keep unexercised database and hosted variants open. | Retire temporary memberships after owner checks. Keep method and outcome, never tokens or requests. |
+| X03 | Check enforced Content-Security-Policy, frame denial, Strict-Transport-Security on HTTPS, nosniff, no-referrer and Permissions-Policy against [the candidate check](https://github.com/sabeenshrestha/restauant-solution/blob/b185b90d96052cabe806c38ee3784ddf2c47b954/scripts/check-browser-headers.mjs). Inspect the actual app document, excluding the hosting login page. | Remove test captures containing sensitive values. |
+| X04 | In a test event stream compare four and five permission rejections in one evaluation window. Expect a warning at five. Use a separate stream for the missing heartbeat. Evaluate with the command below, restore the scheduled test heartbeat, and check the alert channel. | End the exercise, confirm normal health and restore the original monitor settings. |
+
+**Engineering preflight** — Use the candidate checkout with installed project dependencies. Inject STAFF_TEST_MONGO_URI only through the approved test runner for a disposable transaction-capable replica set. Tests may create and remove test databases. Without this dependency, record skips. Use local fixtures for clocks, limits and malformed requests. The last command needs an approved synthetic event export.
+
+~~~sh
+npm run test:frontend -- --runTestsByPath qa/jest/frontend/assisted-order.spec.jsx qa/jest/frontend/payment-handoff.spec.jsx qa/jest/frontend/feedback-contact.spec.jsx qa/jest/frontend/service-offline.spec.jsx
+npm run test:backend -- --runTestsByPath qa/jest/backend/staff-session.spec.mjs qa/jest/backend/guest-checkout-security.spec.mjs qa/jest/backend/http-contracts.spec.mjs
+node --test test/staff-session-db.test.mjs test/guest-checkout-security.test.mjs test/directory-body.test.mjs test/feedback-case-workflow.test.mjs test/offline-replay.test.mjs test/security-monitor.test.mjs test/qa-preview.test.mjs
+node scripts/security-evaluate.mjs --require-queue-heartbeat < security-events.jsonl
+~~~
+
+| Method and action | Case / fixture | Role and venue | Expected access | Actual result and unchanged data check | Evidence / retest |
+| --- | --- | --- | --- | --- | --- |
+| | | | | | |
+
 ## 3. Staff access, directory and shared navigation
 
 | ID | Screen and scenario | Steps in order | Expected result and evidence |
@@ -105,6 +142,8 @@ node scripts/staff-identity.mjs "<verified test subject>" "QA Super Admin"
 | A11 | S03 · Old invitations | Cancel a replacement, reactivate the former employee and revisit the stale review. In a disposable legacy clone include a reopened invitation superseded by a newer claim. Run the staff index upgrade twice and review the directory. | Cancelled review cannot recreate access. Superseded rows no longer reserve email or reopen. A legitimate fresh invite succeeds once. Repeat upgrade has no extra effect. Capture row counts and audit references. |
 | A12 | S03 · Shift and staff history | Open My shift. Clock in, repeat from a stale tab, act on a ticket and clock out. M1 corrects the venue display name. Reopen the directory and inspect recent activity at both venues. | One open shift at most. Times, ticket reference and recent venue actions match this person. Venue name correction stays scoped. Global profile and another venue’s activity stay separate. |
 | A13 | Shared permission checks | Copy authorised management paths for settings, QR, directory, audit, refunds and feedback. Open as Cook, Runner and unrelated Manager. Try another venue’s ticket or case. Remove access in a second profile during an edit. | Restricted pages deny access or return a safe missing-page response. Inspect failed responses for sensitive content. No cross-venue records or writes. Manager settings remain read-only. |
+| A14 | Session lifetime • S01–S03 | Run staff indexes from §2B. Open two tabs as M1. Sign out of one and try a protected save in the other. Sign in again, leave a polling board untouched for 30 minutes and focus it. Separately keep a test session active every 15 minutes through eight hours. Record last interaction, issue and expiry times. | Sign-out invalidates both tabs of that session. Polling cannot keep a session alive. Activity extends idle time only. At absolute expiry protected work requires fresh authentication. No stale write. |
+| A15 | Privileged MFA • protected test application | Identity owner scopes an Auth0 challenge to the test app and enrolled test admin with a recovery operator. Configure the Boolean claim in §2D and enable enforcement on the isolated build. Try the existing non-MFA session, cancel a challenge, then complete fresh MFA. Exercise recovery with the owner and restore the original policy. | Old or cancelled access cannot reach protected data. A challenged admin reaches only assigned venues. Record recovery, separate-device revocation and rollout approval independently. |
 
 ## 4. Venue, QR codes and menu administration
 
@@ -116,6 +155,7 @@ node scripts/staff-identity.mjs "<verified test subject>" "QA Super Admin"
 | V04 | S05 · QR replacement | Keep an old test code and open cart. Replace the code on the spare table. Scan both codes, refresh the old page and attempt review. Try an inactive table and an invalid code. Check Audit history. | Only the active current link admits new work. Old links fail safely. No silent change of table. Issuance and replacement are traceable. Never rotate a live card for this test. |
 | V05 | S06 · Pause and resume | Open a cart and a separate paid ticket. Cancel the pause confirmation, then confirm pause as M1. Refresh or refocus the guest page, try checkout and complete the paid ticket. Resume within hours and again outside hours. | Cancel has no effect. Pause blocks new checkout with explanation. Existing paid work remains available. Resume respects hours. Both state changes appear in audit. |
 | V06 | S04 · Concurrent settings | Open two Super Admin edits at the same revision. Save one then the other. In an isolated clone retire the venue during a pending assignment, QR replacement or settings save. Reopen saved URLs. | A stale write cannot overwrite a newer change. Once inactive, access and new writes are denied. Verify the final state and audit order. Restore the fixture through its owner. |
+| V07 | Setup checklist • S04 | Use a new paused test venue. As Manager open Setup checklist. Follow each incomplete item to its destination. As Super Admin complete a missing setup item and return as Manager. Repeat with all listed items complete but ordering paused. | Status reflects saved data after refresh. Checklist offers navigation without privileged edits. Completion cannot silently open ordering or certify payments. |
 | M01 | S07 · Publish | As M1 create the menu from section 2C. Add a description, photo, dietary label, allergen and station. Preview before publishing. Check the guest view before and after Publish. Repeat in Runner Browse menu. | Draft stays private. Published price, routing, labels and imagery agree. Broken photo has a usable fallback. Staff browsing is read-only. A missing station must block an unsafe checkout. |
 | M02 | S07 · Timed service | Set a category window to start and end during the run in venue time. Keep one phone in another timezone. Check both guest and assisted views just before, inside and after. Restore the schedule. | The venue clock controls visibility. Closed service gives appropriate guidance and next opening where known. An old cart cannot buy unavailable items. |
 | M03 | S08 · Choice rules | Add required size, optional extras, price differences and sold-out options. Try invalid prices or inconsistent limits. Publish valid values. Change availability and republish. | Only valid choices publish. Guest sees required selection, correct price increments and disabled sold-out options. Verify the new revision and audit. |
@@ -137,10 +177,14 @@ node scripts/staff-identity.mjs "<verified test subject>" "QA Super Admin"
 | P05 | S06/S12–S14/S18 · Service changes | Test pause, sell-out and price change before opening checkout. Repeat with Checkout already open: pause service and sell out one of two items before completing the Sandbox payment. Compare the saved snapshot, queue, and Manager refund review. Restore price, availability and ordering. Use P11 for the retired-route variant. | New payment is blocked or requires fresh cart acceptance. The verified in-flight payment retains its original charge; fulfil only eligible units and route the unavailable units to cancellation/refund review without automatic refund. |
 | P06 | S13–S14 · Dispatch limits | Run a new two-deal order. Compare station shares and quantities. In separate builds check a disabled gate, a different venue and an older pre-dispatch bill. Reopen each. Try an unrelated guest session. | Eligible deal routes two units to each station once. No retroactive or wrong-venue release. Capture any missing modifiers or preparation notes. A fresh table scan cannot reveal a private bill. |
 | P07 | S15 · Receipts and independent rounds • release gate | Use two isolated guest browsers or physical phones on the same table QR. Pay independently in Sandbox. Check each own receipt, then open each copied URL in the other browser and in a fresh session. In G1 choose **Start Another Round (New Receipt)**, pay for the new basket and reopen the original receipt. | Each buyer sees only their own paid receipt. Other sessions see the generic receipt recovery message and no details. Another round creates a new order, payment and receipt; the old record is unchanged. Paid-order corrections go through staff. |
-| P08 | S18 · Assisted order • release gate | As Runner or Manager open **Browse menu → Start assisted order (Sandbox)**. Select a valid table and add routed items. Confirm **Pay Link** cannot open before submission. In **Diner Review Summary**, choose **Submit Order & Generate Guest Link**; verify QR, copy and full-screen views. On a guest phone open the link, verify total and table, pay once in Sandbox and check the staff status. Repeat on a fresh unpaid link: cancel before opening Stripe, then verify it no longer admits new checkout. | QR/link is specific to one draft and sends no charge on its own. The guest pays without re-entering items. The same reference reaches the kitchen once after confirmed payment. A paid or cancelled link cannot start a new charge; after Checkout opens, use payment status, not a fresh bill. Record missed physical-device or role variants separately. |
+| P08 | S18 · Assisted order • release gate | As Runner or Manager open **Browse menu → Start assisted order (Sandbox)**. Select a valid table and add routed items. Confirm **Pay Link** cannot open before submission. In **Diner Review Summary**, choose **Submit Order & Generate Guest Link**; verify QR, copy and full-screen views. On a guest phone open the link, select **Open bill on this device**, verify total and table, pay once in Sandbox and check the staff status. Repeat on a fresh unpaid link: cancel before opening Stripe, then verify it no longer admits new checkout. | QR/link is specific to one draft and sends no charge on its own. The guest pays without re-entering items. The same reference reaches the kitchen once after confirmed payment. A paid or cancelled link cannot start a new charge; after Checkout opens, use payment status, not a fresh bill. Record missed physical-device or role variants separately. |
 | P09 | PAY-01 · No guest return • release gate | Only run when the payment owner authorizes a signed Sandbox webhook path to the isolated protected Preview. The code-only relay is not evidence of delivery; if no path is configured, record **Blocked**. Complete one Sandbox checkout, close the guest browser before it reaches the app, and do not reopen that bill, receipt or staff control that rechecks payment. Observe the Stripe delivery and kitchen queue independently; ask the owner to retry the same Sandbox event. | Verified signed delivery dispatches the original paid order exactly once without guest return or manual reconciliation. Record delivery result, times and station counts. Replay leaves one charge/order/dispatch. Do not disable deployment protection. |
 | P10 | S18 · Table card, categories and draft counts | On the exact merged Preview, open as Runner and Manager at 390px and iPad Mini 768px, then desktop. Select a table, use **Change**, cancel, then choose a different table. Add a dish twice and one with selected choices; decrement from Diner Review until zero. Filter by each category. Compare open, changed-cart, unavailable and Pay Link states with Stitch using disposable fixtures where needed. | Selected table shows Ready and Change; changing table keeps draft items and updates destination before submit. Category chips wrap; no clipped Add or horizontal page overflow. Teal tint and ×1/×2 reflect this draft, including modifier variants, and disappear at zero. Unavailable lines must be explicitly removed before accepting a fresh total. No invented GST or headcount. |
 | P11 | S18/S28/S31 · Held paid order | In the isolated test venue open Stripe Sandbox for a routed item, then retire only its temporary destination. Complete one payment and return. As Manager find the exact order in **Order & payment lookup**, open the held refund decision and inspect the expediter. Repeat status check without issuing a refund. Restore the test menu/station. | Verified amount, table and reference are preserved. One held order and one actionable decision, no invalid kitchen ticket, no auto-refund and no duplicate on recheck. This does not pass P09. |
+| P12 | One-time handoff • S18/S13 | Create one Pay Link. Open it on G1 and G2 before claiming. Compare the unopened pages. On G1 select **Open bill on this device**. Try the same action on G2. Reload G1, pay once, then check status on the issuing staff screen. Repeat with simultaneous claims on a new link. | Merely viewing does not claim or charge. Exactly one browser gets access. The other sees safe recovery guidance without private data. Issuer sees the verified result. Retrying as owner creates no duplicate. |
+| P13 | Session change • S18 | R1 prepares a draft. Change the staff account or venue in another tab. Return to the stale tab and try submit. Repeat during status refresh and cancellation of a fresh unpaid link. If the app already navigated away, use the scoped request fixtures in §2D to exercise the stale response. | No work under the new identity. A stale response prompts reload and does not silently submit the draft. Recheck the original bill before retry. No duplicate, foreign details or accidental cancellation. |
+| P14 | Guest food progress • S14 | Leave a confirmed dispatched guest order open. C1 starts and finishes a dish. Observe G1 without reloading, then reopen. Compare with K01 and K03. Repeat with an unpaid bill and a paid held order. | Only confirmed progress appears automatically. No misleading kitchen stage on unpaid or held bills. No new payment request or extra ticket. Record actual delay separately from staff timing. |
+| P15 | Payment limits and recovery | Use the disposable quota fixtures in §2D. In one five-minute window test the table boundary at 24 new preparations and the next attempt. At the limit reopen an existing eligible bill. Check a different venue and repeat after the window resets. Include competing assisted claims and the established owner. | Excess new work is limited before bill creation or Stripe contact. Existing bill recovery has a separate allowance. Owner access still works. No private links in logs. Other venue unaffected. |
 
 ## 6. Kitchen, dashboard, deliveries and table help
 
@@ -172,6 +216,7 @@ node scripts/staff-identity.mjs "<verified test subject>" "QA Super Admin"
 | O06 | S25 · Cancellation conflict | Cache one ready unit with assigned R1. Disconnect R1 and record it served locally. M1 cancels the same unit online before reconnect. Reconnect R1. Open Manager → Conflict review → Open. Compare reported delivery with current state. Retain the server result with a reason. | One open conflict after replay. Cancelled unit cannot be served by correction. Resolved view and audit preserve the report and decision. No automatic financial change. |
 | O07 | S25 · Confirm actual delivery | Cache three ready units. Offline R1 reports one delivered. In a second online R1 session serve a different unit on the same ticket to advance its version. Keep the assignment unchanged. Reconnect. M1 reviews available ready balance, verifies delivery, selects correction and a reason. | If eligible, ready decreases by one and served increases by one exactly once. M2’s stale confirmation cannot reapply it. If no conflict is generated record fixture failure and repeat with a prepared stale delivery report. |
 | O08 | S25 · Protected resolution | Use another conflict. Change the table assignment after opening review. Try to confirm the old resolution. Inspect blocked dependent actions and both Open and Resolved filters. Try as Runner. | A changed review requires refresh. No forced delivery at a different assignment, no financial edits, no double resolution and no Runner access. Keep unresolved reports visible until reviewed. |
+| O09 | Shared tablet retention • S24 | On an isolated tablet cache visible ticket details and queue a delivery. Switch account, sign out and revoke access in separate runs. Inspect the screen and stored snapshot after each. With clock-controlled fixtures compare just under two hours, two hours and a pending action older than seven days. Reopen twice. | Expired or changed access removes snapshot and identifying labels. Unresolved actions survive with redacted details. A report older than seven days cannot replay automatically. Reconcile it with the Manager before cleanup. |
 
 ## 8. Lookup, transfer, cancellation, refunds and audit
 
@@ -199,8 +244,21 @@ node scripts/staff-identity.mjs "<verified test subject>" "QA Super Admin"
 | F05 | S33 · Scheduler and health | Follow the monitoring drill below. Verify unauthorised requests, disabled mail, normal run, stalled queue, missing scheduler secret, rate limit and recovery. | Health and alert transitions agree with the configuration. Record invocation, job age, receipt and recovery times. No private case data in health responses. |
 | F06 | S34 · Assignment | Open a New case, assign to an eligible person and inspect Assigned. Change or remove assignment. Repeat from a stale tab. Try direct case access as Runner, Cook and unrelated Manager. | Correct current owner and state. Unassignment returns to New. Stale change cannot overwrite the owner. Restricted roles cannot retrieve sensitive details. |
 | F07 | S34 · Guarded closure | With ledger verification off, try closure. In a verified drill submit a too-short summary, a synthetic email, a phone number and an identifying reference. Then confirm a reviewed summary such as “Service delay reviewed with the floor team.” | Unverified closure stays blocked. Summary requires confirmation and 15–1,500 characters without identifying details. Success leaves redacted Resolved history. Check original free text, optional table, order and contact removal. |
-| F08 | FB-04 · Restore drill | Follow the independent ledger drill below. Include a synthetic contact-bearing legacy case and an anonymous case with identifiers in free text. Interrupt one closure and retry. Inspect restored data before any release. | No erased information reappears. Marker and final resolution survive retries. Collect privacy owner evidence. Guest contact entry and personal follow-up require separate acceptance when available. |
-| F09 | FB-03/04 · Restricted guest follow-up • release gate | Do not enable live intake. When the approved workflow is available, use a synthetic contact-bearing open case. Assign it to an eligible Manager, use the permitted follow-up workflow, and check a Runner, Cook and other venue Manager cannot access contact data. Confirm authorised closure and run F08. If no approved workflow is available, record **Blocked**. | Only the authorised venue roles can access contact details while open. Notifications, exports and audit do not expose them; closure/restore does not reintroduce them. Record privacy-owner approval separately. |
+| F08 | FB-04 · Restore drill | Follow the independent ledger drill below. Include a synthetic contact-bearing legacy case and an anonymous case with identifiers in free text. Interrupt one closure and retry. Inspect restored data before any release. | No erased information reappears. Marker and final resolution survive retries. Collect privacy owner evidence. Use F10–F11 for synthetic contact and manual follow-up. |
+| F09 | FB-03/04 · Follow-up acceptance | Run F10 then F11 in protected Preview. Use F07 and F08 for closure and restore. Have the privacy owner review consent, role access, retention, evidence and operational recovery. | Separate the synthetic result from written privacy approval. Keep live intake blocked until approval and a separate authorised rollout. |
+| F10 | Contact consent • S17 | Use §2D contact mode. Compare disabled, enabled and other-venue forms. Submit anonymously, try consent without address, address without consent and a disallowed domain. Then consent with guest@example.test and save the case reference. | Anonymous still works. Incomplete or non-test contact is rejected. Only the matching Preview venue accepts the complete synthetic pair. No mail goes out. |
+| F11 | Private contact • S33/S34 | Assign F10 to M1. Check list, detail, explicit reveal, tab blur and role change during reveal. Try Cook, Runner and unrelated Manager. On separate open cases record attempted, contacted and not needed. Repeat a stale update, close via F07 and check F08. | Contact stays hidden until authorised reveal, is not cached and hides on blur. No stale reveal, leaked address in history, notification, export or audit, or duplicate outcome. Closure removes sensitive data. No actual guest outreach. |
+
+### Cross-feature safeguards
+
+| ID | Scenario | Steps in order | Expected result and evidence |
+| --- | --- | --- | --- |
+| X01 | Access by role and venue | Use the §2D worksheet and §2C role list. For each protected action run the permitted control, then repeat signed out, with wrong role, other venue and inactive membership. Use scoped synthetic data for directory, assignments, help, assisted orders, refunds, feedback, audit and export. Recheck owner counts. | Only the allowed identity sees or changes the intended record. Rejected actions expose no foreign data or side effects. Report missing route coverage per method. |
+| X02 | Input and stale updates | Run the local directory fixtures for a short multilingual name, invalid JSON, invalid encoding, missing body and over 8,192 bytes. Repeat a stale directory save and a scope change on the supported staff actions. Compare history and original versions. | Valid control succeeds. Invalid body returns 400, oversized directory body 413. Stale scope or version cannot overwrite newer work. No raw error, secrets or partial mutation. |
+| X03 | Browser safeguards | On protected HTTPS Preview inspect document responses for staff, guest, missing page and payment return in browser Network. Check §2D headers. Complete Auth0, display QR, open menu and finish Sandbox return. Check console for blocked required resources. | Policies apply to tested HTML including errors. No required resource is blocked and no sensitive referrer leaves the app. Record header names and functional outcome only. |
+| X04 | Monitoring and recovery | Use synthetic event fixtures per §2D. Compare below threshold, at threshold, a missing queue heartbeat and recovery. Through the approved test alert channel verify on-call receipt, acknowledgement, incident owner and closure. | Expected severity, no guest or session details. Capture timestamps for detection and recovery. Local output alone cannot pass delivery or incident response. |
+| X05 | Build and security evidence | Release owner opens checks on the exact SHA. Review project checks, dependency audit, secret scan, CodeQL and commit-specific software inventory. Match each applicable ASVS Level 2 row to private evidence and independent assessment. Retest fixes. | No missing, skipped or stale required reports counted as passed. Each exception has an owner, reason and expiry. Record only the restricted evidence reference here. |
+| X06 | Recovery and rollback | In a quarantined rehearsal with outbound delivery disabled record backup time and expected counts. Restore to an isolated target, run F08 before access, reconcile T06, revert a test deployment to the approved prior compatible build, then run A01, G01 and K01. Reconcile interrupted work before reopening. | Record actual recovery time and lost-data window against agreed limits. No duplicate payments, sends or lost tickets. Confirm rollback owner, compatibility and explicit decision before resuming. |
 
 ### Special drills for the setup owner
 
@@ -232,11 +290,11 @@ Run these six scenarios in sequence with venue staff. Start with fresh data for 
 
 | Run | Exercise | Evidence required |
 | --- | --- | --- |
-| T01 • Table 12 | G1 and G2 independently order at Table 12. Staff submit another round by link. Interrupt confirmation, recover the original bill and replay provider success. | Three independent references; verify private receipts for the two guest rounds and any supported assisted receipt separately. Match each charge and routed quantity once. Include P04, P07–P11. |
+| T01 • Table 12 | G1 and G2 independently order at Table 12. Staff submit another round by link. Interrupt confirmation, recover the original bill and replay provider success. | Three independent references; verify private receipts for the two guest rounds and any supported assisted receipt separately. Match each charge and routed quantity once. Include P04, P07–P15. |
 | T02 • Split delivery | Dispatch drinks and mains. Serve drink first. Move one order to Table 13. Hand over that table and deliver the rest. | Original/current destination, actor and correct order at both stations. Second order stays put. Include K01–K03, R02 and D02. |
 | T03 • Busy service | Change price and sell out a modifier while another guest is paying. Pause. Finish the in-flight payment, cancel an unfulfillable component and follow its refund. | Before/after cart, snapshot, outstanding totals, provider outcome and receipt. Include V05, G04, P05, D04–D08. |
-| T04 • Outage and race | Miss the two-minute acknowledgement. Disconnect a Runner, restart, reconnect twice, and race delivery with cancellation. Review one retained and one corrected report. | Timed alert, pending queue, single replay, final quantities, resolution actor and financial reconciliation. Include K05 and O01–O08. |
-| T05 • Help and feedback | Have someone other than the assigned Runner deliver water. Submit anonymous feedback during mail failure. Retry, assign and close. Repeat using synthetic identifying content and verify the restore control. | One claimant, retained case, actual email, safe closure and independent erasure evidence. Include H01–H02 and F01–F08. |
+| T04 • Outage and race | Miss the two-minute acknowledgement. Disconnect a Runner, restart, reconnect twice, and race delivery with cancellation. Review one retained and one corrected report. | Timed alert, pending queue, single replay, final quantities, resolution actor and financial reconciliation. Include K05 and O01–O09. |
+| T05 • Help and feedback | Have someone other than the assigned Runner deliver water. Submit anonymous feedback during mail failure. Retry, assign and close. Repeat using synthetic identifying content and verify the restore control. | One claimant, retained case, actual email, safe closure and independent erasure evidence. Include H01–H02 and F01–F11. |
 | T06 • Close service | Compare Cook-ready timestamps with Runner and Manager visibility at normal and agreed peak load. Reconcile every order, payment, cancelled unit, refund and outstanding case. | Report maximum and individual delays, mismatches, named owners and the venue manager’s decision. Include K03–K07, D09–D10. |
 
 ### Device and design pass
@@ -286,8 +344,8 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 
 | Requirement | Feature | Cases |
 | --- | --- | --- |
-| VEN-01 | Configure venue | V01–V02, V06 |
-| VEN-02 | Individual staff access | A01–A13 |
+| VEN-01 | Configure venue | V01–V02, V06–V07 |
+| VEN-02 | Individual staff access | A01–A15, X01–X03 |
 | VEN-03 | Table ordering QR | V03–V04 |
 | VEN-04 | Transfer an order | D02–D03 |
 | VEN-05 | Audit sensitive actions | D09–D10, A12 |
@@ -297,17 +355,17 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | MEN-03 | Change availability and price | M03, G04 |
 | ORD-01 | Guest cart and submission | G01–G04, P01 |
 | ORD-02 | Independent diners and rounds | P07, T01 |
-| ORD-03 | Staff-assisted submission | P08, P10, T01 |
+| ORD-03 | Staff-assisted submission | P08, P10, P12–P13, T01 |
 | ORD-04 | Checkout during a service change | V05, G04, P05, P11 |
 | PAY-01 | Confirm payment before dispatch | P01–P06, P09, P11 |
-| PAY-02 | Recover an interrupted payment | P03–P04 |
-| PAY-03 | Receipt and lookup | P07, D01 |
+| PAY-02 | Recover an interrupted payment | P03–P04, P15 |
+| PAY-03 | Receipt and lookup | P07, P14, D01 |
 | PAY-04 | Cancel unserved quantities | D04–D05 |
 | PAY-05 | Full or partial refund | D06–D08 |
 | KIT-01 | Route paid items | P02, P06, P11, K01, K08 |
 | KIT-02 | Progress by dish quantity | K01, K03 |
 | KIT-03 | Expedite a whole order | K02 |
-| KIT-04 | Record offline work | O01–O05 |
+| KIT-04 | Record offline work | O01–O05, O09 |
 | KIT-05 | Reconnect and reconcile | O02–O08 |
 | RUN-01 | Assign or hand over a table | R01–R03 |
 | RUN-02 | Deliver partial quantities | K03, R01 |
@@ -319,8 +377,9 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | QUE-04 | Detect stalled tickets | K05, T04 |
 | FB-01 | Separate feedback QR | F01–F02 |
 | FB-02 | Save case and notify | F03–F05 |
-| FB-03 | Assign and resolve | F06–F07, F09 |
-| FB-04 | Close and anonymise | F07–F09 |
+| FB-03 | Assign and resolve | F06–F07, F09–F11 |
+| FB-04 | Close and anonymise | F07–F11 |
+| Cross-feature | Operational and security acceptance | X01–X06 |
 
 ### Execution log
 
@@ -339,12 +398,15 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | A11 | Not run | | | |
 | A12 | Not run | | | |
 | A13 | Not run | | | |
+| A14 | Not run | | | |
+| A15 | Not run | | | |
 | V01 | Not run | | | |
 | V02 | Not run | | | |
 | V03 | Not run | | | |
 | V04 | Not run | | | |
 | V05 | Not run | | | |
 | V06 | Not run | | | |
+| V07 | Not run | | | |
 | M01 | Not run | | | |
 | M02 | Not run | | | |
 | M03 | Not run | | | |
@@ -360,32 +422,37 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | P04 | Not run | | | |
 | P05 | Not run | | | |
 | P06 | Not run | | | |
-| P07 | Not run | Independent phone/Mac receipts mutually denied; own receipts and second round verified. Full case remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| P07 | Not run | | | |
 | P08 | Not run | | | |
 | P09 | Not run | | | |
-| P10 | Not run | Targeted Manager/Runner desktop and 390px/768px layout, table/draft/link, changed-cart and unavailable recovery passed; full integrated physical-device rehearsal remains open | [Hosted S18 evidence](../PROJECT_PROGRESS.md#s18-responsive-preview-qa--22-december-2026) | Super Admin, Runner, Manager / Chrome and emulation / 22 Dec 2026 |
+| P10 | Not run | | | |
 | P11 | Not run | | | |
+| P12 | Not run | | | |
+| P13 | Not run | | | |
+| P14 | Not run | | | |
+| P15 | Not run | | | |
 | K01 | Not run | | | |
 | K02 | Not run | | | |
-| K03 | Not run | Tester reported 25 seconds for Runner and Manager; 5 of 7 new dishes served, 2 cancelled, none outstanding. Exact timing/fixture sequence remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
-| K04 | Not run | Four paid order records reconciled at zero outstanding; exact mixed-stage fixture and paging remain open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| K03 | Not run | | | |
+| K04 | Not run | | | |
 | K05 | Not run | | | |
 | K06 | Not run | | | |
 | K07 | Not run | | | |
-| K08 | Not run | Combined candidate rehearsal remains open; Cook modifier, extra and note passed on `ORD-AA8F8A15` at `5c37b79` | [Targeted hosted evidence](../PROJECT_PROGRESS.md#k08-paid-cook-ticket-qa--22-december-2026); earlier split `ORD-739072BE` separately verified | Sabeen / Chrome Preview / 22 Dec 2026 |
+| K08 | Not run | | | |
 | R01 | Not run | | | |
 | R02 | Not run | | | |
 | R03 | Not run | | | |
-| H01 | Not run | Full candidate rehearsal open; physical-phone Clearing and Other help independent completion passed | [Targeted preview evidence](../PROJECT_PROGRESS.md#run-04-physical-phone-floor-help-qa--22-december-2026); prior water pass separate | Sabeen / Android and Chrome Preview / 22 Dec 2026 |
+| H01 | Not run | | | |
 | H02 | Not run | | | |
 | O01 | Not run | | | |
 | O02 | Not run | | | |
 | O03 | Not run | | | |
 | O04 | Not run | | | |
 | O05 | Not run | | | |
-| O06 | Not run | **Targeted conflict and retry PASS:** Physical Runner served offline, Super Admin cancelled online, reconnect yielded one conflict; retained 1 cancelled and 0 served; retry did not create another conflict. Exact Manager-role rerun remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| O06 | Not run | | | |
 | O07 | Not run | | | |
 | O08 | Not run | | | |
+| O09 | Not run | | | |
 | D01 | Not run | | | |
 | D02 | Not run | | | |
 | D03 | Not run | | | |
@@ -393,7 +460,7 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | D05 | Not run | | | |
 | D06 | Not run | | | |
 | D07 | Not run | | | |
-| D08 | Not run | **Targeted refund/receipt reconciliation PASS:** A$14 full and A$7.50 partial Sandbox refunds completed; Stripe and staff records agree; phone partial receipt confirmed. Full receipt and remaining negative/retry acceptance open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| D08 | Not run | | | |
 | D09 | Not run | | | |
 | D10 | Not run | | | |
 | F01 | Not run | | | |
@@ -405,15 +472,40 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | F07 | Not run | | | |
 | F08 | Not run | | | |
 | F09 | Not run | | | |
-| T01 | Not run | Independent phone/Mac receipts and second round passed; integrated staff link and lost-return checks not repeated. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
-| T02 | Not run | Kitchen/Bar split, single-order transfer and delivery reconciled; second active Runner handover not run. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| F10 | Not run | | | |
+| F11 | Not run | | | |
+| X01 | Not run | | | |
+| X02 | Not run | | | |
+| X03 | Not run | | | |
+| X04 | Not run | | | |
+| X05 | Not run | | | |
+| X06 | Not run | | | |
+| T01 | Not run | | | |
+| T02 | Not run | | | |
 | T03 | Not run | | | |
-| T04 | Not run | One physical Runner delivery replay applied and offline cancellation conflict retained; restart, corrected conflict and stalled-station alert in combined run remain open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| T04 | Not run | | | |
 | T05 | Not run | | | |
-| T06 | Not run | **Four-order reconciliation PASS:** Four new orders: A$78.50 paid, A$21.50 refunded, A$57 net; 7 dishes, 5 served, 2 cancelled, zero outstanding. User-reported 25s both views; peak timing and Manager decision open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| T06 | Not run | | | |
 | U01 | Not run | | | |
 | U02 | Not run | | | |
 | U03 | Not run | | | |
+
+### Previous candidate observations • excluded from current totals
+
+| Case | Prior whole case | Earlier observation | Evidence | Tester |
+| --- | --- | --- | --- | --- |
+| P07 | Not run | Independent phone/Mac receipts mutually denied; own receipts and second round verified. Full case remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| P10 | Not run | Targeted Manager/Runner desktop and 390px/768px layout, table/draft/link, changed-cart and unavailable recovery passed; full integrated physical-device rehearsal remains open | [Hosted S18 evidence](../PROJECT_PROGRESS.md#s18-responsive-preview-qa--22-december-2026) | Super Admin, Runner, Manager / Chrome and emulation / 22 Dec 2026 |
+| K03 | Not run | Tester reported 25 seconds for Runner and Manager; 5 of 7 new dishes served, 2 cancelled, none outstanding. Exact timing/fixture sequence remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| K04 | Not run | Four paid order records reconciled at zero outstanding; exact mixed-stage fixture and paging remain open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| K08 | Not run | Combined candidate rehearsal remains open; Cook modifier, extra and note passed on `ORD-AA8F8A15` at `5c37b79` | [Targeted hosted evidence](../PROJECT_PROGRESS.md#k08-paid-cook-ticket-qa--22-december-2026); earlier split `ORD-739072BE` separately verified | Sabeen / Chrome Preview / 22 Dec 2026 |
+| H01 | Not run | Full candidate rehearsal open; physical-phone Clearing and Other help independent completion passed | [Targeted preview evidence](../PROJECT_PROGRESS.md#run-04-physical-phone-floor-help-qa--22-december-2026); prior water pass separate | Sabeen / Android and Chrome Preview / 22 Dec 2026 |
+| O06 | Not run | **Targeted conflict and retry PASS:** Physical Runner served offline, Super Admin cancelled online, reconnect yielded one conflict; retained 1 cancelled and 0 served; retry did not create another conflict. Exact Manager-role rerun remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| D08 | Not run | **Targeted refund/receipt reconciliation PASS:** A$14 full and A$7.50 partial Sandbox refunds completed; Stripe and staff records agree; phone partial receipt confirmed. Full receipt and remaining negative/retry acceptance open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| T01 | Not run | Independent phone/Mac receipts and second round passed; integrated staff link and lost-return checks not repeated. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| T02 | Not run | Kitchen/Bar split, single-order transfer and delivery reconciled; second active Runner handover not run. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| T04 | Not run | One physical Runner delivery replay applied and offline cancellation conflict retained; restart, corrected conflict and stalled-station alert in combined run remain open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| T06 | Not run | **Four-order reconciliation PASS:** Four new orders: A$78.50 paid, A$21.50 refunded, A$57 net; 7 dishes, 5 served, 2 cancelled, zero outstanding. User-reported 25s both views; peak timing and Manager decision open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
 
 ### Defects and retests
 
@@ -432,6 +524,7 @@ The following are proposed decision rules. Record the venue’s approved criteri
 | Money and fulfillment | Independent rounds, assisted link, private receipts, automatic fulfillment, expiry recovery, full/partial refunds and reconciliation with zero unexplained differences | Payments owner | Open |
 | Offline and continuity | Restart, replay, race and Manager resolution on real devices. Record manual fallback, staff lead, recovery time and acceptable data loss | Operations | Open |
 | Feedback and privacy | Approved intake and contact workflow, restricted access, real test delivery, monitoring and independent erasure restore evidence | Privacy / operations | Open |
+| Security and recovery | X01–X06, MFA recovery, revocation, independent assessment, alert delivery and tested rollback | Security / operations | Open |
 | Final deployment | Separate Preview and Production configuration, approved sender, scheduler capacity, alert owner, data location, backup/restore, rollback plan and release approval | Release owner | Open |
 
 **Baseline limitations** — S15 private receipts, S18 assisted submission and provider-backed S31 refunds exist in Sandbox; prior tests do not sign off live payment or Production. The remaining build and acceptance work is listed in section 1. An empty conflict queue does not demonstrate resolution. Recheck the exact candidate before changing any gate.
