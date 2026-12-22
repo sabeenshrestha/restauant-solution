@@ -1,8 +1,8 @@
 # Restaurant Solution • Phase One manual test and sign-off guide
 
-**Baseline** [develop at 6f5b1cf](https://github.com/sabeenshrestha/restauant-solution/commit/6f5b1cfb319432a19de3720f538fcf9924b252a2) · 21 December 2026 · Australia/Sydney · AUD
+**Candidate tested** [develop at efcc0a6](https://github.com/sabeenshrestha/restauant-solution/commit/efcc0a6cd28ebb35393fb5b0a46587a133d62982) · 22 December 2026 · Australia/Sydney · AUD
 
-**Run status — Not run.** This is a reusable test plan for QA, venue staff and release owners. Copy the record tables at the end for each build. A completed feature, green CI run or screenshot alone cannot close a pilot check.
+**Run status — Partial candidate rehearsal recorded (22 December 2026).** This is a reusable test plan for QA, venue staff and release owners. Copy the record tables at the end for each build. A completed feature, green CI run or screenshot alone cannot close a pilot check.
 
 **Coverage** — 79 functional and release checks, six service rehearsals and three device/design checks. Use Find with a screen number such as S25 or a case ID such as O06.
 
@@ -10,7 +10,7 @@
 
 ### Phase One finish list
 
-The [PRD](PRD.md) is the source of truth for build status. The [project tracker](../PROJECT_PROGRESS.md) records prior evidence. This guide is an execution checklist, not release approval. Keep tests below marked **Not run** until they are performed on the named candidate. Prior Preview passes can inform the run; they do not close the pilot gates.
+The [PRD](PRD.md) is the source of truth for build status. The [project tracker](../PROJECT_PROGRESS.md) records prior evidence. This guide is an execution checklist, not release approval. Keep tests below marked **Not run** until the complete case is performed on the named candidate; partial evidence does not mark the case Pass. Prior Preview passes can inform the run; they do not close the pilot gates.
 
 - **Payment gate (PAY-01/02/05, ORD-02/03/04):** The existing Sandbox evidence covers return-triggered dispatch, independent payments/private receipts at one table, another round, staff-assisted phone checkout, an in-flight pause/sell-out and a verified partial refund. Earlier protected Preview passed unattended Sandbox dispatch and replay (P09), paid-but-held Manager recovery (P11), and a same-bill replacement after confirmed unpaid expiry (P03). See the project tracker for exact evidence. Repeat in candidate regression; final refund and reconciliation acceptance (D08/T06) remains open.
 - **Service and device QA (KIT, RUN, QUE, VEN, MEN):** K08 paid Cook modifier and note passed on protected Preview at `5c37b79`; the two-station deal and expediter evidence was captured earlier. See the project tracker. Repeat combined coverage in the full rehearsal. Run a simulated service to prove quantity counts, cancellation races, timely ready updates across devices, transfer and handover, held work and audit, and physical offline recovery. Targeted S18 390px/768px layout, table/draft and unpaid-link checks passed at `d8813d9` (P10). Runner and Manager independently passed unpaid link creation/cancellation and 390px/768px layout checks; changed-cart and service-unavailable recovery passed in hosted desktop. Repeat combined cases on physical devices in full rehearsal, plus printed QR and floor-help cases. The targeted physical-phone Clearing/Other help claim and completion passed on 22 December. Record covered substeps, including existing Preview offline conflict and audit passes, rather than reopening them as development.
@@ -358,15 +358,15 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | P04 | Not run | | | |
 | P05 | Not run | | | |
 | P06 | Not run | | | |
-| P07 | Not run | | | |
+| P07 | Not run | Independent phone/Mac receipts mutually denied; own receipts and second round verified. Full case remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
 | P08 | Not run | | | |
 | P09 | Not run | | | |
 | P10 | Not run | Targeted Manager/Runner desktop and 390px/768px layout, table/draft/link, changed-cart and unavailable recovery passed; full integrated physical-device rehearsal remains open | [Hosted S18 evidence](../PROJECT_PROGRESS.md#s18-responsive-preview-qa--22-december-2026) | Super Admin, Runner, Manager / Chrome and emulation / 22 Dec 2026 |
 | P11 | Not run | | | |
 | K01 | Not run | | | |
 | K02 | Not run | | | |
-| K03 | Not run | | | |
-| K04 | Not run | | | |
+| K03 | Not run | Tester reported 25 seconds for Runner and Manager; 5 of 7 new dishes served, 2 cancelled, none outstanding. Exact timing/fixture sequence remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| K04 | Not run | Four paid order records reconciled at zero outstanding; exact mixed-stage fixture and paging remain open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
 | K05 | Not run | | | |
 | K06 | Not run | | | |
 | K07 | Not run | | | |
@@ -381,7 +381,7 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | O03 | Not run | | | |
 | O04 | Not run | | | |
 | O05 | Not run | | | |
-| O06 | Not run | | | |
+| O06 | Not run | **Targeted conflict and retry PASS:** Physical Runner served offline, Super Admin cancelled online, reconnect yielded one conflict; retained 1 cancelled and 0 served; retry did not create another conflict. Exact Manager-role rerun remains open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
 | O07 | Not run | | | |
 | O08 | Not run | | | |
 | D01 | Not run | | | |
@@ -391,7 +391,7 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | D05 | Not run | | | |
 | D06 | Not run | | | |
 | D07 | Not run | | | |
-| D08 | Not run | | | |
+| D08 | Not run | **Targeted refund/receipt reconciliation PASS:** A$14 full and A$7.50 partial Sandbox refunds completed; Stripe and staff records agree; phone partial receipt confirmed. Full receipt and remaining negative/retry acceptance open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
 | D09 | Not run | | | |
 | D10 | Not run | | | |
 | F01 | Not run | | | |
@@ -403,12 +403,12 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | F07 | Not run | | | |
 | F08 | Not run | | | |
 | F09 | Not run | | | |
-| T01 | Not run | | | |
-| T02 | Not run | | | |
+| T01 | Not run | Independent phone/Mac receipts and second round passed; integrated staff link and lost-return checks not repeated. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
+| T02 | Not run | Kitchen/Bar split, single-order transfer and delivery reconciled; second active Runner handover not run. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
 | T03 | Not run | | | |
-| T04 | Not run | | | |
+| T04 | Not run | One physical Runner delivery replay applied and offline cancellation conflict retained; restart, corrected conflict and stalled-station alert in combined run remain open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
 | T05 | Not run | | | |
-| T06 | Not run | | | |
+| T06 | Not run | **Four-order reconciliation PASS:** Four new orders: A$78.50 paid, A$21.50 refunded, A$57 net; 7 dishes, 5 served, 2 cancelled, zero outstanding. User-reported 25s both views; peak timing and Manager decision open. | [22 December physical-device rehearsal](../PROJECT_PROGRESS.md#physical-device-service-rehearsal--22-december-2026) · candidate `efcc0a6` | Sabeen / physical Android + Mac Chrome / 22 Dec 2026 |
 | U01 | Not run | | | |
 | U02 | Not run | | | |
 | U03 | Not run | | | |
