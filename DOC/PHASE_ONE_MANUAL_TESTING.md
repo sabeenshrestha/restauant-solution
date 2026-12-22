@@ -370,7 +370,7 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 | K05 | Not run | | | |
 | K06 | Not run | | | |
 | K07 | Not run | | | |
-| K08 | Partial evidence (prior Preview) | 22 Dec 2026 / `5c37b79` | Cook modifier, extra and note passed on `ORD-AA8F8A15`; prior split `ORD-739072BE` separately verified | Full candidate rehearsal remains open |
+| K08 | Not run | Combined candidate rehearsal remains open; Cook modifier, extra and note passed on `ORD-AA8F8A15` at `5c37b79` | [Targeted hosted evidence](../PROJECT_PROGRESS.md#k08-paid-cook-ticket-qa--22-december-2026); earlier split `ORD-739072BE` separately verified | Sabeen / Chrome Preview / 22 Dec 2026 |
 | R01 | Not run | | | |
 | R02 | Not run | | | |
 | R03 | Not run | | | |
