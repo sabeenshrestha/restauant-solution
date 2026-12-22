@@ -44,7 +44,7 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
     tableLabel: 'Upstairs T12', orderReference: 'TEST-123' };
   const env = { VERCEL_ENV: 'preview', FEEDBACK_CONTACT_QA_ENABLED: 'true', FEEDBACK_CONTACT_QA_VENUE: 'pilot.v2',
     FEEDBACK_ERASURE_LEDGER_VERIFIED: 'true', FEEDBACK_ERASURE_LEDGER_URI: 'mongodb://ledger.example.invalid' };
-  const submit = (token, key, input, at) => submitFeedback(db, token, key, input, { now: at, env });
+  const submit = (token, key, input, at) => submitFeedback(db, token, key, input, at, env);
   async function staff(subject, role, venueId) {
     const { insertedId: staffId } = await db.collection('staffIdentities').insertOne({ identityIssuer: 'test', identitySubject: subject });
     await db.collection('memberships').insertOne({ venueId, staffId, role, active: true });
