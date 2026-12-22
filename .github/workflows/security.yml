@@ -60,18 +60,31 @@ jobs:
         run: |
           set -euo pipefail
           scan_dir="$(mktemp -d)"
-          trap 'rm -rf "$scan_dir"' EXIT
+          report="$(mktemp)"
+          trap 'rm -rf "$scan_dir"; rm -f "$report"' EXIT
           git archive HEAD | tar -x -C "$scan_dir"
-          "$RUNNER_TEMP/gitleaks" dir "$scan_dir" --redact=100 --no-banner
+          status=0
+          "$RUNNER_TEMP/gitleaks" dir "$scan_dir" --redact=100 --no-banner --report-format=json --report-path="$report" || status=$?
+          if [ "$status" -ne 0 ] && [ -s "$report" ]; then
+            jq -r '.[] | [ .RuleID, .File, .StartLine, .Fingerprint ] | @tsv' "$report"
+          fi
+          exit "$status"
       - name: Scan PR commit range (redact findings)
-        if: github.event_name == 'pull_request'
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ && "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
-          "$RUNNER_TEMP/gitleaks" git . --log-opts="$BASE_SHA..$HEAD_SHA" --redact=100 --no-banner
+          report="$(mktemp)"
+          trap 'rm -f "$report"' EXIT
+          status=0
+          "$RUNNER_TEMP/gitleaks" git . --log-opts="$BASE_SHA..$HEAD_SHA" --redact=100 --no-banner --report-format=json --report-path="$report" || status=$?
+          if [ "$status" -ne 0 ] && [ -s "$report" ]; then
+            jq -r '.[] | [ .RuleID, .File, .StartLine, .Fingerprint ] | @tsv' "$report"
+          fi
+          exit "$status"
 
   sast:
     name: codeql-security
