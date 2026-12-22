@@ -37,27 +37,60 @@ jobs:
         working-directory: deploy/stripe-sandbox-relay
         run: npm audit --audit-level=high --ignore-scripts
 
-      - name: Generate versioned dependency inventories
+      - name: Download and verify pinned Syft
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
+          archive="$RUNNER_TEMP/syft.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            --proto '=https' --proto-redir '=https' \
+            https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz \
+            --output "$archive"
+          echo "8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" syft
+
+      - name: Generate versioned dependency inventories
+        if: ${{ !cancelled() }}
+        env:
+          SYFT_CHECK_FOR_APP_UPDATE: 'false'
+          SYFT_JAVASCRIPT_SEARCH_REMOTE_LICENSES: 'false'
+        run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/security-sbom"
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm sbom --sbom-format=cyclonedx --sbom-type=application --include=dev > "$RUNNER_TEMP/security-sbom/app-all.cdx.json"
-          npm sbom --sbom-format=cyclonedx --sbom-type=application --omit=dev > "$RUNNER_TEMP/security-sbom/app-runtime.cdx.json"
+          inputs="$(mktemp -d)"
+          trap 'rm -rf "$inputs"' EXIT
+          mkdir -p "$inputs/app" "$inputs/relay"
+          # npm validates exact pinned installation (including overrides) independently
+          # of the inventory. npm sbom rejects these valid overrides; do not ignore
+          # errors or change the dependency tree merely to produce a report.
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
           (
             cd deploy/stripe-sandbox-relay
-            npm ci --ignore-scripts --no-audit --no-fund
-            npm sbom --sbom-format=cyclonedx --sbom-type=application --include=dev > "$RUNNER_TEMP/security-sbom/relay-all.cdx.json"
-            npm sbom --sbom-format=cyclonedx --sbom-type=application --omit=dev > "$RUNNER_TEMP/security-sbom/relay-runtime.cdx.json"
+            npm ci --include=dev --ignore-scripts --no-audit --no-fund
           )
-          for inventory in "$RUNNER_TEMP"/security-sbom/*.cdx.json; do
-            jq -e '.bomFormat == "CycloneDX" and (.components | type == "array") and (.components | length > 0)' "$inventory" >/dev/null
+          # A lock-based catalog includes platform-specific optional dependencies
+          # and keeps app/relay boundaries separate. No build, .env or installed tree
+          # is scanned; only the exact checked-out manifest and package lock.
+          cp package.json package-lock.json "$inputs/app/"
+          cp deploy/stripe-sandbox-relay/package.json deploy/stripe-sandbox-relay/package-lock.json "$inputs/relay/"
+          for project in app relay; do
+            for scope in all runtime; do
+              include_dev=false
+              if [ "$scope" = all ]; then include_dev=true; fi
+              SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES="$include_dev" \
+                "$RUNNER_TEMP/syft" scan "dir:$inputs/$project" \
+                --override-default-catalogers javascript-lock-cataloger \
+                -o "cyclonedx-json=$RUNNER_TEMP/security-sbom/$project-$scope.cdx.json"
+            done
+            node scripts/verify-security-sbom.mjs "$inputs/$project/package.json" \
+              "$RUNNER_TEMP/security-sbom/$project-all.cdx.json" \
+              "$RUNNER_TEMP/security-sbom/$project-runtime.cdx.json"
           done
           git rev-parse HEAD > "$RUNNER_TEMP/security-sbom/reviewed-commit.txt"
+          "$RUNNER_TEMP/syft" version > "$RUNNER_TEMP/security-sbom/generator-version.txt"
           (
             cd "$RUNNER_TEMP/security-sbom"
-            sha256sum *.cdx.json reviewed-commit.txt > SHA256SUMS
+            sha256sum *.cdx.json reviewed-commit.txt generator-version.txt > SHA256SUMS
           )
       - name: Retain software bill of materials
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
