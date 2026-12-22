@@ -73,13 +73,16 @@ jobs:
           # is scanned; only the exact checked-out manifest and package lock.
           cp package.json package-lock.json "$inputs/app/"
           cp deploy/stripe-sandbox-relay/package.json deploy/stripe-sandbox-relay/package-lock.json "$inputs/relay/"
+          reviewed_commit="$(git rev-parse HEAD)"
           for project in app relay; do
+            project_name="$(jq -er '.name' "$inputs/$project/package.json")"
             for scope in all runtime; do
               include_dev=false
               if [ "$scope" = all ]; then include_dev=true; fi
               SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES="$include_dev" \
                 "$RUNNER_TEMP/syft" scan "dir:$inputs/$project" \
-                --override-default-catalogers javascript-lock-cataloger \
+                --override-default-catalogers javascript-lock-cataloger --select-catalogers=-file \
+                --source-name "$project_name" --source-version "$reviewed_commit" \
                 -o "cyclonedx-json=$RUNNER_TEMP/security-sbom/$project-$scope.cdx.json"
             done
             node scripts/verify-security-sbom.mjs "$inputs/$project/package.json" \

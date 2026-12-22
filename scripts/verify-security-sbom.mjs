@@ -14,7 +14,7 @@ function inventoryPackages(bom, rootName, scope) {
     const purl = item?.purl;
     const match = typeof purl === 'string' && /^pkg:npm\/(.+)@([^?#]+)(?:[?#].*)?$/.exec(purl);
     if (!match || typeof item.version !== 'string' || !item.version)
-      throw new Error(`Non-versioned npm component: ${scope}`);
+      throw new Error(`Non-versioned npm component: ${scope} (type=${item?.type ?? 'unknown'}, name=${typeof item?.name === 'string' && /^[a-zA-Z0-9@._/-]{1,200}$/.test(item.name) ? item.name : 'unknown'})`);
     const name = decodeURIComponent(match[1]);
     const version = decodeURIComponent(match[2]);
     if (!name || version !== item.version) throw new Error(`Invalid npm identity: ${scope}`);
