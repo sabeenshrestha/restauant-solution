@@ -1,6 +1,7 @@
 import { ObjectId } from 'mongodb';
 import { FeedbackInboxError, feedbackGrant, feedbackReference } from './feedback-inbox.mjs';
 import { activeVenue } from './staff-access.mjs';
+import { feedbackContactQaEnabled, feedbackFollowUpOutcome, syntheticFeedbackContact } from './feedback-contact-qa.mjs';
 
 const run = (db, action) => db.client.withSession(session =>
   session.withTransaction(() => action(session), { readConcern: { level: 'snapshot' } }));
@@ -15,6 +16,8 @@ function parseUpdate(body) {
     if (body.kind === 'assign' && length === 3 && (body.assigneeId === null && body.assigneeVersion === null ||
       typeof body.assigneeId === 'string' && memberId.test(body.assigneeId) && version(body.assigneeVersion)))
       return { kind: 'assign', id: body.assigneeId, revision: body.assigneeVersion };
+    if (body.kind === 'follow_up' && length === 2 && feedbackFollowUpOutcome(body.outcome))
+      return { kind: 'follow_up', outcome: body.outcome };
     if (body.kind === 'resume' && length === 1) return { kind: 'resume' };
     if (body.kind === 'close' && length === 3 && body.confirmed === true && typeof body.summary === 'string') {
       const summary = body.summary.trim();
@@ -26,7 +29,7 @@ function parseUpdate(body) {
       throw new FeedbackInboxError(400, 'Write a reviewed summary of 15–1,500 characters without contact information, links or identifying references.');
     }
   }
-  throw new FeedbackInboxError(400, 'Send a valid case assignment or confirmed anonymised summary.');
+  throw new FeedbackInboxError(400, 'Send a valid case assignment, follow-up outcome or confirmed anonymised summary.');
 }
 
 async function lockActor(db, venue, grant, member, session) {
@@ -38,17 +41,51 @@ async function lockActor(db, venue, grant, member, session) {
   if (!current.matchedCount || !locked.matchedCount) throw new FeedbackInboxError(403, 'Your feedback access changed.');
 }
 
-export async function updateFeedbackCase(db, identity, venuePublicId, reference, expectedVersion, input, recordErasure, now = new Date()) {
+const contactUnavailable = () => new FeedbackInboxError(404, 'Guest contact is unavailable for this case.');
+
+function consentedContact(row) {
+  const email = row?.sensitive?.contactEmail;
+  return row?.sensitive?.contactConsent === true && typeof email === 'string' &&
+    email.length <= 254 && syntheticFeedbackContact.test(email) ? email : undefined;
+}
+
+export async function revealFeedbackContact(db, identity, venuePublicId, reference, expectedVersion, now = new Date(), env = process.env) {
+  const ref = feedbackReference(reference);
+  if (!ref || !version(expectedVersion)) throw new FeedbackInboxError(400, 'Send a case reference and current case revision.');
+  if (!feedbackContactQaEnabled(venuePublicId, env)) throw contactUnavailable();
+  return run(db, async session => {
+    const { venue, grant, member } = await feedbackGrant(db, identity, venuePublicId, session);
+    const venueId = venue._id;
+    const cases = db.collection('feedbackCases');
+    const row = await cases.findOne({ venueId, reference: ref, state: { $in: ['new', 'assigned'] } },
+      { session, projection: { state: 1, caseVersion: 1, 'sensitive.contactEmail': 1, 'sensitive.contactConsent': 1 } });
+    const email = consentedContact(row);
+    if (!email) throw contactUnavailable();
+    if ((row.caseVersion ?? 0) !== expectedVersion) throw changed();
+    await lockActor(db, venue, grant, member, session);
+    // Serialize with closure even when another actor starts the change concurrently.
+    const scope = { _id: row._id, venueId, state: row.state, caseVersion: row.caseVersion ?? { $exists: false } };
+    if (!(await cases.updateOne(scope, { $inc: { 'sensitive.contactRevealCount': 1 } }, { session })).matchedCount) throw changed();
+    await db.collection('auditEvents').insertOne({ venueId, actorId: grant.staffId, roleAtAction: grant.role,
+      resourceType: 'feedback', resourceId: row._id, action: 'feedback-contact-revealed', at: now,
+      safeChange: { version: expectedVersion } }, { session });
+    return { email };
+  });
+}
+
+export async function updateFeedbackCase(db, identity, venuePublicId, reference, expectedVersion, input, recordErasure, now = new Date(), env = process.env) {
   const ref = feedbackReference(reference);
   if (!ref || !version(expectedVersion)) throw new FeedbackInboxError(400, 'Send a case reference and current case revision.');
   const body = parseUpdate(input);
-  if (body.kind !== 'assign' && typeof recordErasure !== 'function') throw unavailable();
+  if ((body.kind === 'close' || body.kind === 'resume') && typeof recordErasure !== 'function') throw unavailable();
+  if (body.kind === 'follow_up' && !feedbackContactQaEnabled(venuePublicId, env)) throw contactUnavailable();
   const reservation = await run(db, async session => {
     const { venue, grant, member } = await feedbackGrant(db, identity, venuePublicId, session);
     const venueId = venue._id;
     const cases = db.collection('feedbackCases');
     const row = await cases.findOne({ venueId, reference: ref }, {
-      session, projection: { state: 1, caseVersion: 1, pendingClosure: 1, assigneeId: 1 },
+      session, projection: { state: 1, caseVersion: 1, pendingClosure: 1, assigneeId: 1,
+        ...(body.kind === 'follow_up' && { 'sensitive.contactConsent': 1, 'sensitive.contactEmail': 1 }) },
     });
     if (!row) throw new FeedbackInboxError(404, 'Feedback case not found.');
     if ((row.caseVersion ?? 0) !== expectedVersion || row.state === 'resolved') throw changed();
@@ -79,6 +116,18 @@ export async function updateFeedbackCase(db, identity, venuePublicId, reference,
         resourceType: 'feedback', resourceId: row._id, action: 'feedback-case-assigned', at: now,
         safeChange: { previousVersion: expectedVersion, version: next, assigned: state === 'assigned' } }, { session });
       return { state, caseVersion: next };
+    }
+
+    if (body.kind === 'follow_up') {
+      if (!['new', 'assigned'].includes(row.state) || !consentedContact(row)) throw contactUnavailable();
+      const next = expectedVersion + 1;
+      const latestFollowUp = { outcome: body.outcome, at: now };
+      if (!(await cases.updateOne(scope, { $set: { caseVersion: next, 'sensitive.latestFollowUp': latestFollowUp } }, { session })).matchedCount)
+        throw changed();
+      await db.collection('auditEvents').insertOne({ venueId, actorId: grant.staffId, roleAtAction: grant.role,
+        resourceType: 'feedback', resourceId: row._id, action: 'feedback-follow-up-recorded', at: now,
+        safeChange: { previousVersion: expectedVersion, version: next, outcome: body.outcome } }, { session });
+      return { state: row.state, caseVersion: next };
     }
 
     if (row.state === 'closing' && body.kind === 'resume' && row.pendingClosure?.at instanceof Date)

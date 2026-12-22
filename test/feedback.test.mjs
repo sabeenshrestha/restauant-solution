@@ -7,7 +7,9 @@ import { issueFeedbackQr, readFeedbackQr, resolveFeedbackQr, submitFeedback, val
 
 const anonymous = { category: 'suggestion', message: 'Please add another vegetarian option.' };
 const contactable = { category: 'food_complaint', message: 'Synthetic food complaint.',
-  contactEmail: 'tester@example.test', tableLabel: 'Table 12', orderReference: 'TEST-42' };
+  contactEmail: 'tester@example.test', contactConsent: true, tableLabel: 'Table 12', orderReference: 'TEST-42' };
+const qaEnv = { VERCEL_ENV: 'preview', FEEDBACK_CONTACT_QA_ENABLED: 'true', FEEDBACK_CONTACT_QA_VENUE: 'venue-two',
+  FEEDBACK_ERASURE_LEDGER_VERIFIED: 'true', FEEDBACK_ERASURE_LEDGER_URI: 'mongodb://ledger.example.invalid' };
 const tokenFrom = url => new URL(url).pathname.split('/').at(-1);
 
 test('feedback validates categories, basic email and lengths; unknown fields are not stored', async () => {
@@ -16,6 +18,11 @@ test('feedback validates categories, basic email and lengths; unknown fields are
   for (const input of [null, [], {}, { ...anonymous, category: 'other' }, { ...anonymous, message: ' ' },
     { ...anonymous, message: 'x'.repeat(2001) }, { ...anonymous, contactEmail: 'not-an-email' },
     { ...anonymous, tableLabel: {} }]) assert.throws(() => validateFeedback(input), { status: 400 });
+  assert.throws(() => validateFeedback(contactable), { status: 400 });
+  assert.throws(() => validateFeedback({ ...contactable, contactConsent: false }, true), { status: 400 });
+  assert.throws(() => validateFeedback({ ...contactable, contactEmail: 'test@external.example' }, true), { status: 400 });
+  assert.throws(() => validateFeedback({ ...anonymous, contactConsent: true }, true), { status: 400 });
+  assert.equal(validateFeedback(contactable, true).sensitive.contactConsent, true);
   assert.equal(await resolveFeedbackQr(null, 'bad-code'), null);
   await assert.rejects(submitFeedback(null, 'bad-code', randomUUID(), anonymous), { status: 404 });
 });
@@ -80,11 +87,26 @@ test('feedback QR and private intake stay separate and venue-scoped, including r
     assert.equal(await db.collection('feedbackCases').countDocuments({ venueId: first }), 1);
     const intakeSequence = async venueId => (await db.collection('venues').findOne({ _id: venueId })).feedbackIntakeSequence;
     assert.equal(await intakeSequence(first), 1, 'only the new case writes the active venue');
-    await assert.rejects(submitFeedback(db, token, key, contactable, now), { status: 409 });
-    assert.equal((await submitFeedback(db, otherToken, key, contactable, now)).received, true);
+    await assert.rejects(submitFeedback(db, token, key, { ...anonymous, message: 'Different anonymous feedback.' }, now), { status: 409 });
+    await assert.rejects(submitFeedback(db, token, key, contactable, now, qaEnv), { status: 400 });
+    await assert.rejects(submitFeedback(db, otherToken, key, contactable, now, { ...qaEnv, VERCEL_ENV: 'production' }), { status: 400 });
+    await assert.rejects(submitFeedback(db, otherToken, key, contactable, now), { status: 400 });
+    assert.deepEqual(await resolveFeedbackQr(db, otherToken, qaEnv), { venueName: 'Second Test Venue', contactQa: true });
+    assert.deepEqual(await resolveFeedbackQr(db, token, qaEnv), { venueName: 'First Test Venue' });
+    const saved = await submitFeedback(db, otherToken, key, contactable, now, qaEnv);
+    assert.equal(saved.received, true);
+    assert.deepEqual(Object.keys(saved).sort(), ['received', 'reference']);
     const recorded = await db.collection('feedbackCases').findOne({ venueId: second });
-    assert.deepEqual(recorded.sensitive, validateFeedback(contactable).sensitive);
+    assert.deepEqual(recorded.sensitive, validateFeedback(contactable, true).sensitive);
     assert.equal(recorded.emailState, 'queued');
+    // Operational metadata under sensitive must not alter the original idempotency comparison.
+    await db.collection('feedbackCases').updateOne({ _id: recorded._id }, {
+      $inc: { 'sensitive.contactRevealCount': 1 },
+      $set: { 'sensitive.latestFollowUp': { outcome: 'attempted', at: now } },
+    });
+    assert.deepEqual(await submitFeedback(db, otherToken, key, contactable, now, qaEnv), saved);
+    assert.doesNotMatch(JSON.stringify(await db.collection('jobs').find({ venueId: second }).toArray()),
+      /tester@example\.test|Synthetic food complaint/);
     assert.equal((await db.collection('feedbackIntakeWindows').findOne({ _id: firstMinute })).count, 1);
     await db.collection('feedbackIntakeWindows').updateOne({ _id: firstMinute }, { $set: { count: 60 } });
     await assert.rejects(submitFeedback(db, token, randomUUID(), anonymous, now), { status: 429 });

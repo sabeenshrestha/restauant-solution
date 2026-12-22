@@ -22,7 +22,7 @@ import { staffInvitationEmailConfig } from '../../../src/server/staff-invitation
 import * as qr from '../../../src/server/table-qr.mjs';
 import * as feedback from '../../../src/server/feedback.mjs';
 import * as audit from '../../../src/server/venue-audit.mjs';
-import { updateFeedbackCase } from '../../../src/server/feedback-case-workflow.mjs';
+import { revealFeedbackContact, updateFeedbackCase } from '../../../src/server/feedback-case-workflow.mjs';
 import { PATCH as editFeedbackCase } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/route';
 import * as inbox from '../../../src/server/feedback-inbox.mjs';
 import * as assignments from '../../../src/server/runner-assignments.mjs';
@@ -35,6 +35,7 @@ import { GET as getSettings, PUT as changeSettings } from '../../../src/app/api/
 import { GET as getMenu, PUT as publishMenu } from '../../../src/app/api/v1/venues/[venueId]/menu/route';
 import { GET as getInbox } from '../../../src/app/api/v1/venues/[venueId]/feedback/route';
 import { POST as retryNotification } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/notification-retries/route';
+import { POST as showContact } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/contact/route';
 import { POST as sendPreviewNotification } from '../../../src/app/api/v1/venues/[venueId]/feedback/[reference]/preview-send/route';
 import { GET as getAssignments } from '../../../src/app/api/v1/venues/[venueId]/tables/assignments/route';
 import { PUT as saveAssignment } from '../../../src/app/api/v1/venues/[venueId]/tables/[tableId]/assignment/route';
@@ -96,7 +97,7 @@ jest.mock('../../../src/server/feedback-inbox.mjs', () => ({
   readFeedbackInbox: jest.fn(), retryFeedbackNotification: jest.fn(), sendPreviewFeedbackNotification: jest.fn(),
 }));
 
-jest.mock('../../../src/server/feedback-case-workflow.mjs', () => ({ updateFeedbackCase: jest.fn() }));
+jest.mock('../../../src/server/feedback-case-workflow.mjs', () => ({ updateFeedbackCase: jest.fn(), revealFeedbackContact: jest.fn() }));
 jest.mock('../../../src/server/feedback-erasure-ledger.mjs', () => ({
   feedbackClosureConfigured: () => false, writeFeedbackErasure: jest.fn(),
 }));
@@ -138,7 +139,7 @@ afterEach(() => {
 
 const reads = [listStaff, getReview, getSettings, getMenu, getAudit, getInbox, getAssignments, getTableQr];
 const writers = [[provision, 'POST'], [inviteStaff, 'POST'], [updateStaff, 'PATCH'], [changeSettings, 'PUT'], [publishMenu, 'PUT'],
-  [issueTableQr, 'POST'], [restoreTableQr, 'PATCH'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST'], [sendPreviewNotification, 'POST'], [saveAssignment, 'PUT']];
+  [issueTableQr, 'POST'], [restoreTableQr, 'PATCH'], [issueFeedbackQr, 'POST'], [retryNotification, 'POST'], [sendPreviewNotification, 'POST'], [showContact, 'POST'], [saveAssignment, 'PUT']];
 
 test.each([...reads.map(handler => [handler, 'GET']), ...writers])('%p denies unsigned requests', async (handler, verb) => {
   cookies.mockResolvedValue({ get: () => undefined });
@@ -522,4 +523,22 @@ test('offline replay requires a current staff session and a same-origin bounded 
   expect(reply.status).toBe(200);
   expect(reply.headers.get('cache-control')).toBe('private, no-store');
   expect(replayOfflineActions).toHaveBeenCalledWith(db, identity, 'bistro', input);
+});
+
+test('guest contact reveal requires current explicit scope, same origin and exact case revision, and is never cached', async () => {
+  const noScope = request('POST');
+  noScope.headers.delete('X-Staff-Scope');
+  const missing = await response(showContact, noScope, 409);
+  expect(missing.headers.get('X-Staff-Scope-Changed')).toBe('1');
+  await response(showContact, request('POST', { 'X-Staff-Scope': 'stale-session' }), 409);
+  await response(showContact, request('POST', { origin: 'https://other.example.test' }), 403);
+  await response(showContact, request('POST', { 'If-Match': '2' }), 400);
+  expect(revealFeedbackContact).not.toHaveBeenCalled();
+  revealFeedbackContact.mockResolvedValue({ email: 'synthetic@example.invalid' });
+  const result = await response(showContact, request('POST'), 200);
+  expect(result.headers.get('Referrer-Policy')).toBe('no-referrer');
+  expect(await result.json()).toEqual({ email: 'synthetic@example.invalid' });
+  expect(revealFeedbackContact).toHaveBeenCalledWith(db, identity, 'bistro', 'FB-000000000000000000000001', 2);
+  revealFeedbackContact.mockRejectedValue(new inbox.FeedbackInboxError(403, 'Contact is unavailable.'));
+  expect(await (await response(showContact, request('POST'), 403)).json()).toEqual({ message: 'Contact is unavailable.' });
 });

@@ -3,6 +3,7 @@
 import { type FormEvent, useRef, useState } from 'react';
 import type { FeedbackAssignee, FeedbackCase, FeedbackCaseUpdate } from '../../../../../../state/feedback-types';
 import { staffApi } from '../../../../../../state/staff-api';
+import { FeedbackContact } from './feedback-contact';
 
 export function feedbackError(error: unknown, fallback: string) {
   if (error && typeof error === 'object' && 'data' in error && error.data && typeof error.data === 'object' &&
@@ -38,6 +39,7 @@ export function FeedbackCaseActions({ venue, row, assignees, closureEnabled, ref
       setReview(undefined);
       setChecked(false);
       if (body.kind === 'assign') setNotice({ text: 'Assignment saved.' });
+      else if (body.kind === 'follow_up') setNotice({ text: 'Follow-up recorded. No message was sent.' });
       else {
         setSummary('');
         setNotice({ text: 'Closure verified.' });
@@ -62,6 +64,8 @@ export function FeedbackCaseActions({ venue, row, assignees, closureEnabled, ref
   }
 
   return <aside className="s34-controls">
+    {row.contactAvailable && !waiting && !review && <FeedbackContact key={JSON.stringify([venue, row.reference, version])}
+      venue={venue} row={row} version={version} record={outcome => void submit({ kind: 'follow_up', outcome }, version)} />}
     <section className="s34-card" aria-label="Assignment and ownership">
       <h3>Assignment and ownership</h3>
       <p>Responsible person: {row.assignee ?? 'Unassigned'}</p>

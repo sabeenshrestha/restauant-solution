@@ -40,8 +40,11 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
   const origin = 'https://app.example.test', company = 'venue@example.test', guest = 'guest@example.test';
   const now = new Date();
   const later = minutes => new Date(now.getTime() + minutes * 60000);
-  const payload = { category: 'food_complaint', message: 'Private guest text.', contactEmail: guest,
+  const payload = { category: 'food_complaint', message: 'Private guest text.', contactEmail: guest, contactConsent: true,
     tableLabel: 'Upstairs T12', orderReference: 'TEST-123' };
+  const env = { VERCEL_ENV: 'preview', FEEDBACK_CONTACT_QA_ENABLED: 'true', FEEDBACK_CONTACT_QA_VENUE: 'pilot.v2',
+    FEEDBACK_ERASURE_LEDGER_VERIFIED: 'true', FEEDBACK_ERASURE_LEDGER_URI: 'mongodb://ledger.example.invalid' };
+  const submit = (token, key, input, at) => submitFeedback(db, token, key, input, at, env);
   async function staff(subject, role, venueId) {
     const { insertedId: staffId } = await db.collection('staffIdentities').insertOne({ identityIssuer: 'test', identitySubject: subject });
     await db.collection('memberships').insertOne({ venueId, staffId, role, active: true });
@@ -71,13 +74,13 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
     const blockedId = new ObjectId(createHash('sha256').update(`${first.toHexString()}:${blockedKey}`).digest('hex').slice(0, 24));
     const collision = newFeedbackJob(first, blockedId, now);
     await db.collection('jobs').insertOne({ ...collision, state: 'failed' });
-    await assert.rejects(submitFeedback(db, token, blockedKey, payload, now), { code: 11000 });
+    await assert.rejects(submit(token, blockedKey, payload, now), { code: 11000 });
     assert.equal(await db.collection('feedbackCases').countDocuments({ _id: blockedId }), 0);
     await db.collection('jobs').deleteOne({ _id: collision._id });
 
     const key = randomUUID();
-    const submitted = await submitFeedback(db, token, key, payload, now);
-    assert.deepEqual(await submitFeedback(db, token, key, payload, now), submitted);
+    const submitted = await submit(token, key, payload, now);
+    assert.deepEqual(await submit(token, key, payload, now), submitted);
     assert.match(submitted.reference, /^FB-[A-F0-9]{24}$/);
     assert.equal(await db.collection('jobs').countDocuments({ venueId: first }), 1);
     for (const forbidden of [null, runner, cook, outsider]) {
@@ -121,7 +124,7 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
     assert.equal(calls.length, 2);
 
     outcome = { uncertain: true, code: 'provider_unconfirmed' };
-    const second = await submitFeedback(db, token, randomUUID(), { ...payload, category: 'compliment' }, later(2));
+    const second = await submit(token, randomUUID(), { ...payload, category: 'compliment' }, later(2));
     await processFeedbackNotification(db, sender, later(2));
     await assert.rejects(retryFeedbackNotification(db, manager, 'pilot.v2', second.reference, retry, later(2)), { status: 409 });
     await retryFeedbackNotification(db, manager, 'pilot.v2', second.reference, randomUUID(), later(1440));
@@ -131,13 +134,13 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
     await assert.rejects(retryFeedbackNotification(db, manager, 'pilot.v2', second.reference, randomUUID(), later(1441)), { status: 409 });
 
     // Missing history must not re-queue a notification whose earlier outcome can't be established.
-    const lost = await submitFeedback(db, token, randomUUID(), payload, later(1442));
+    const lost = await submit(token, randomUUID(), payload, later(1442));
     const missing = await db.collection('feedbackCases').findOne({ reference: lost.reference });
     await db.collection('jobs').deleteOne({ resourceId: missing._id });
     await db.collection('feedbackCases').updateOne({ _id: missing._id }, { $set: { emailState: 'failed' } });
     await assert.rejects(retryFeedbackNotification(db, manager, 'pilot.v2', lost.reference, randomUUID(), later(1443)), { status: 409 });
 
-    const legacy = await submitFeedback(db, token, randomUUID(), payload, later(1442));
+    const legacy = await submit(token, randomUUID(), payload, later(1442));
     const row = await db.collection('feedbackCases').findOne({ reference: legacy.reference });
     await db.collection('jobs').deleteOne({ resourceId: row._id });
     await db.collection('feedbackCases').updateOne({ _id: row._id }, { $set: { emailState: 'not_queued' } });

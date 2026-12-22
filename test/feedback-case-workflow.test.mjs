@@ -2,14 +2,26 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { readFeedbackInbox } from '../src/server/feedback-inbox.mjs';
-import { updateFeedbackCase } from '../src/server/feedback-case-workflow.mjs';
+import { revealFeedbackContact, updateFeedbackCase } from '../src/server/feedback-case-workflow.mjs';
+import { feedbackContactQaEnabled } from '../src/server/feedback-contact-qa.mjs';
 import { feedbackClosureConfigured } from '../src/server/feedback-erasure-ledger.mjs';
 
 const ref = 'FB-000000000000000000000001';
 const summary = 'The kitchen reviewed serving temperatures and adjusted its checks.';
+const qaEnv = { VERCEL_ENV: 'preview', FEEDBACK_CONTACT_QA_ENABLED: 'true', FEEDBACK_CONTACT_QA_VENUE: 'bistro',
+  FEEDBACK_ERASURE_LEDGER_VERIFIED: 'true', FEEDBACK_ERASURE_LEDGER_URI: 'mongodb://ledger.example.invalid' };
 const close = { kind: 'close', summary, confirmed: true };
 
 test('privacy closure config defaults off and rejects summaries with common identifiers before reaching storage', async () => {
+  assert.equal(feedbackContactQaEnabled('bistro', {}), false);
+  assert.equal(feedbackContactQaEnabled('bistro', qaEnv), true);
+  assert.equal(feedbackContactQaEnabled('other', qaEnv), false);
+  assert.equal(feedbackContactQaEnabled('bistro', { ...qaEnv, VERCEL_ENV: 'production' }), false);
+  assert.equal(feedbackContactQaEnabled('bistro', { ...qaEnv, FEEDBACK_ERASURE_LEDGER_VERIFIED: 'false' }), false);
+  await assert.rejects(revealFeedbackContact(null, null, 'bistro', ref, 0, new Date(), {}), { status: 404 });
+  await assert.rejects(revealFeedbackContact(null, null, 'bistro', ref, -1), { status: 400 });
+  await assert.rejects(updateFeedbackCase(null, null, 'bistro', ref, 0, { kind: 'follow_up', outcome: 'attempted' }), { status: 404 });
+  await assert.rejects(updateFeedbackCase(null, null, 'bistro', ref, 0, { kind: 'follow_up', outcome: 'attempted', note: 'No free text' }), { status: 400 });
   assert.equal(feedbackClosureConfigured({}), false);
   assert.equal(feedbackClosureConfigured({ FEEDBACK_ERASURE_LEDGER_URI: 'mongodb://separate.example.invalid' }), false);
   assert.equal(feedbackClosureConfigured({ FEEDBACK_ERASURE_LEDGER_URI: 'mongodb://separate.example.invalid', FEEDBACK_ERASURE_LEDGER_VERIFIED: 'true' }), true);
@@ -98,6 +110,91 @@ test('scoped assignment, metadata filtering, interrupted closure recovery and li
     assert.equal(audit.length, 2);
     assert.equal(JSON.stringify(audit).includes('example@fixture.invalid'), false);
     assert.equal(JSON.stringify(audit).includes(summary), false);
+  } finally {
+    try { await db.dropDatabase(); } finally { await client.close(); }
+  }
+});
+
+test('contact and follow-up are role scoped, versioned, redacted on closure and excluded from list/audit', {
+  skip: !process.env.STAFF_TEST_MONGO_URI,
+}, async () => {
+  const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
+  const db = client.db(`case_contact_${new ObjectId().toHexString()}`);
+  const venueId = new ObjectId(), other = new ObjectId(), caseId = new ObjectId(), legacyId = new ObjectId();
+  const at = new Date('2026-12-15T02:00:00Z'), email = 'sensitive-canary@example.invalid';
+  const guestMessage = 'Guest text canary and identifying details.';
+  const legacy = 'FB-000000000000000000000002';
+  const followUp = { kind: 'follow_up', outcome: 'attempted' };
+  async function staff(subject, role, venue = venueId, extra = {}) {
+    const { insertedId: staffId } = await db.collection('staffIdentities')
+      .insertOne({ identityIssuer: 'qa', identitySubject: subject, displayName: subject });
+    const { insertedId: membershipId } = await db.collection('memberships')
+      .insertOne({ venueId: venue, staffId, role, active: true, version: 1, ...extra });
+    return { identity: { issuer: 'qa', subject }, membershipId, staffId };
+  }
+  try {
+    await db.collection('venues').insertMany([
+      { _id: venueId, publicId: 'bistro', name: 'Synthetic Bistro' },
+      { _id: other, publicId: 'elsewhere', name: 'Other test venue' },
+    ]);
+    const manager = await staff('Manager', 'manager');
+    const admin = await staff('Admin', 'super_admin');
+    const denied = [await staff('Cook', 'cook'), await staff('Runner', 'runner'),
+      await staff('Outside manager', 'manager', other), await staff('Pending manager', 'manager', venueId, { pending: true }),
+      await staff('Inactive manager', 'manager', venueId, { active: false })];
+    await db.collection('feedbackCases').insertMany([
+      { _id: caseId, venueId, reference: ref, category: 'suggestion', state: 'new', receivedAt: at,
+        emailState: 'failed', sensitive: { message: guestMessage, contactEmail: email, contactConsent: true } },
+      { _id: legacyId, venueId, reference: legacy, category: 'compliment', state: 'new', receivedAt: at,
+        sensitive: { message: 'Legacy report.', contactEmail: 'legacy@example.invalid' } },
+    ]);
+    const reveal = (actor, revision, reference = ref, env = qaEnv) =>
+      revealFeedbackContact(db, actor, 'bistro', reference, revision, at, env);
+    const edit = (actor, rev, body, ledger) => updateFeedbackCase(db, actor, 'bistro', ref, rev, body, ledger, at, qaEnv);
+    const read = (reference = '', options = {}) => readFeedbackInbox(db, manager.identity, 'bistro', reference, { env: qaEnv, ...options });
+    for (const actor of [...denied.map(row => row.identity), null]) {
+      await assert.rejects(reveal(actor, 0), { status: 403 });
+      await assert.rejects(edit(actor, 0, followUp), { status: 403 });
+    }
+    await assert.rejects(reveal(manager.identity, 0, legacy), { status: 404 });
+    for (const result of [await read(), await read('', { view: 'attention' })]) {
+      const serialized = JSON.stringify(result);
+      assert.doesNotMatch(serialized, /canary|contactAvailable|contactEmail|contactConsent|legacy@example/);
+    }
+    assert.equal((await read(legacy)).cases[0].contactAvailable, undefined);
+    const open = (await read(ref)).cases[0];
+    assert.equal(open.contactAvailable, true);
+    assert.equal(open.contactEmail, undefined);
+    assert.equal((await read(ref, { env: {} })).cases[0].contactAvailable, undefined);
+    await assert.rejects(reveal(manager.identity, 0, ref, { ...qaEnv, VERCEL_ENV: 'production' }), { status: 404 });
+    assert.deepEqual(await reveal(manager.identity, 0), { email });
+    assert.deepEqual(await reveal(admin.identity, 0), { email });
+    assert.deepEqual(await edit(manager.identity, 0, followUp), { state: 'new', caseVersion: 1 });
+    assert.deepEqual((await read(ref)).cases[0].latestFollowUp, { outcome: 'attempted', at: at.toISOString() });
+    await assert.rejects(reveal(admin.identity, 0), { status: 409 });
+    await assert.rejects(edit(admin.identity, 0, followUp), { status: 409 });
+
+    await edit(manager.identity, 1, { kind: 'assign', assigneeId: manager.membershipId.toHexString(), assigneeVersion: 1 });
+    await assert.rejects(edit(manager.identity, 2, close, () => { throw Error('test interruption'); }), { status: 503 });
+    await assert.rejects(reveal(admin.identity, 3), { status: 404 });
+    await assert.rejects(edit(admin.identity, 3, followUp), { status: 404 });
+    const closing = (await read(ref)).cases[0];
+    assert.equal(closing.state, 'closing');
+    for (const field of ['message', 'contactAvailable', 'latestFollowUp']) assert.equal(field in closing, false);
+    assert.deepEqual(await edit(manager.identity, 3, { kind: 'resume' }, () => {}), { state: 'resolved', caseVersion: 4 });
+    await assert.rejects(reveal(manager.identity, 4), { status: 404 });
+    assert.equal((await db.collection('feedbackCases').findOne({ _id: caseId })).sensitive, undefined);
+    const closed = (await read(ref)).cases[0];
+    assert.equal(closed.message, summary);
+    assert.equal(closed.contactAvailable, undefined);
+    assert.equal(closed.latestFollowUp, undefined);
+    const audit = await db.collection('auditEvents').find({ resourceId: caseId }).toArray();
+    assert.equal(audit.filter(row => row.action === 'feedback-contact-revealed').length, 2);
+    assert.deepEqual(audit.find(row => row.action === 'feedback-follow-up-recorded')?.safeChange,
+      { previousVersion: 0, version: 1, outcome: 'attempted' });
+    assert.doesNotMatch(JSON.stringify(audit), /sensitive-canary|Guest text canary|example\\.invalid|contactEmail|contactConsent/);
+    await db.collection('venues').updateOne({ _id: venueId }, { $set: { active: false } });
+    await assert.rejects(reveal(manager.identity, 4), { status: 403 });
   } finally {
     try { await db.dropDatabase(); } finally { await client.close(); }
   }
