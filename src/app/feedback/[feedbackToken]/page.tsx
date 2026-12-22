@@ -29,6 +29,6 @@ export default async function FeedbackPage({ params }: { params: Promise<{ feedb
       <p className="rs-eyebrow">{venue.venueName}</p>
       <h1>Share your feedback</h1>
     </header>
-    <FeedbackForm token={feedbackToken} />
+    <FeedbackForm token={feedbackToken} contactQa={venue.contactQa === true} />
   </main>;
 }

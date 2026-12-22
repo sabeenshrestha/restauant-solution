@@ -8,7 +8,7 @@ const categories = [
   { value: 'suggestion', label: 'Suggestion', icon: 'M9 17h6m-5 4h4M8 14a6 6 0 1 1 8 0l-1 3H9l-1-3Z' },
   { value: 'compliment', label: 'Compliment', icon: 'M12 20 4 12a4.6 4.6 0 0 1 6.5-6.5L12 7l1.5-1.5A4.6 4.6 0 0 1 20 12l-8 8Z' },
 ] as const;
-type Validation = { category?: string; message?: string };
+type Validation = { category?: string; message?: string; contact?: string };
 type Receipt = { reference: string; category: string; includesDetails: boolean };
 
 function TableHelp() {
@@ -18,7 +18,7 @@ function TableHelp() {
   </details>;
 }
 
-export function FeedbackForm({ token }: { token: string }) {
+export function FeedbackForm({ token, contactQa = false }: { token: string; contactQa?: boolean }) {
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const inFlight = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -48,17 +48,23 @@ export function FeedbackForm({ token }: { token: string }) {
     const form = new FormData(event.currentTarget);
     const category = categories.find(row => row.value === form.get('category'));
     const message = String(form.get('message') ?? '').trim();
+    const contactEmail = contactQa ? String(form.get('contactEmail') ?? '').trim() : '';
+    const contactConsent = contactQa && form.get('contactConsent') === 'on';
+    const invalidContact = (contactEmail || contactConsent) &&
+      (!contactConsent || !/^[^\s@]+@example\.(?:test|invalid)$/i.test(contactEmail));
     setError('');
-    if (!category || !message) {
+    if (!category || !message || invalidContact) {
       setErrors({ ...(!category && { category: 'Select a feedback category.' }),
-        ...(!message && { message: 'Enter your feedback.' }) });
+        ...(!message && { message: 'Enter your feedback.' }),
+        ...(invalidContact && { contact: 'Enter a synthetic email at example.test or example.invalid and consent, or leave both blank.' }) });
       return;
     }
     setErrors(undefined);
     const tableLabel = String(form.get('tableLabel') ?? '').trim();
     const orderReference = String(form.get('orderReference') ?? '').trim();
     const body = JSON.stringify({ category: category.value, message,
-      ...(tableLabel && { tableLabel }), ...(orderReference && { orderReference }) });
+      ...(tableLabel && { tableLabel }), ...(orderReference && { orderReference }),
+      ...(contactEmail && contactConsent && { contactEmail, contactConsent: true }) });
     inFlight.current = true;
     setSending(true);
     try {
@@ -146,6 +152,15 @@ export function FeedbackForm({ token }: { token: string }) {
         <label>Table (optional) <input name="tableLabel" maxLength={80} /></label>
         <label>Order reference (optional) <input name="orderReference" maxLength={80} /></label>
       </details>
+      {contactQa && <details open={errors?.contact ? true : undefined}>
+        <summary>Optional follow-up email (testing only)</summary>
+        <p className="feedback-hint" id="feedback-contact-hint">Use a synthetic email only. Authorised venue managers can view it for follow-up on this case until closure. No email is sent by this form.</p>
+        <label>Test email (optional) <input name="contactEmail" type="email" autoComplete="off" maxLength={254}
+          aria-invalid={errors?.contact ? true : undefined}
+          aria-describedby={errors?.contact ? 'feedback-contact-hint feedback-contact-error' : 'feedback-contact-hint'} /></label>
+        <label><input name="contactConsent" type="checkbox" /> I agree to be contacted about this feedback.</label>
+        {errors?.contact && <p className="feedback-field-error" id="feedback-contact-error">{errors.contact}</p>}
+      </details>}
       <TableHelp />
       <button type="submit" disabled={!ready || sending}>{sending ? 'Sending…' : 'Send feedback'}</button>
       <noscript>Enable JavaScript to send feedback, or speak to a staff member.</noscript>

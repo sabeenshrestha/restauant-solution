@@ -169,7 +169,7 @@ export function FeedbackInboxPanel({ venue, initialReference, initialAttention =
             {open(detail) && <>
               {detail.tableLabel && <p>Table: {detail.tableLabel}</p>}
               {detail.orderReference && <p>Order reference: {detail.orderReference}</p>}
-              <p className="s33-note">Guest contact details aren’t shown in this workspace.</p>
+              {!detail.contactAvailable && <p className="s33-note">Guest contact details aren’t shown in this workspace.</p>}
             </>}
             {detail.state === 'resolved' && <dl className="s34-meta">
               {detail.resolvedAt && <div><dt>Resolution time</dt><dd><time dateTime={detail.resolvedAt}>{date(detail.resolvedAt)}</time></dd></div>}
