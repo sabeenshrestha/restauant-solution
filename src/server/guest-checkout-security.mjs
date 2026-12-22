@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
+import { recordSecurityEvent } from './security-monitor.mjs';
 import { hasReceiptDevice, isReceiptDevice, receiptDeviceHash, sandboxBillId } from './guest-sandbox-receipt.mjs';
 
 const windowMs = 5 * 60_000;
@@ -59,8 +60,12 @@ export async function admitCheckout(db, table, source, action, bill = undefined,
   ];
   // Denied requests do not reach Stripe or create a new bill. A partial
   // reservation can conservatively consume capacity, never exceed a cap.
-  for (const [dimension, scope, maximum] of scopes)
-    if (!await consume(db, `${action}:${dimension}`, scope, maximum, now)) return false;
+  for (const [dimension, scope, maximum] of scopes) {
+    if (!await consume(db, `${action}:${dimension}`, scope, maximum, now)) {
+      recordSecurityEvent('request_rate_limited', 'guest_checkout');
+      return false;
+    }
+  }
   return true;
 }
 
