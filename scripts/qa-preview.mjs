@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { appEnvironment, includePreviewPath, loopbackOrigin, parsePreviewArgs } from './qa/config.mjs';
 import { seedPreview } from './qa/fixtures.mjs';
@@ -196,14 +197,21 @@ async function preview(config) {
     if (publicOrigin) startNext(guestAppPort, publicOrigin, 'production', 'guest-next.log');
     await Promise.all([ready(appPort), ...(publicOrigin ? [ready(guestAppPort)] : [])]);
     const secret = randomBytes(18).toString('hex');
-    const sessions = Object.fromEntries(await Promise.all(Object.keys(fixture.roles).map(async subject => [subject,
-      await new EncryptJWT({ provider: issuer, subject }).setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
-        .setIssuer(localOrigin).setAudience('restaurant-staff').setIssuedAt()
-        .setExpirationTime(Math.floor(Date.now() / 1000) + config.minutes * 60 + 60).encrypt(sessionKey)])));
+    const { issueStaffSession } = await import(pathToFileURL(join(app, 'src/server/staff-session.mjs')).href);
+    const issueSession = async subject => {
+      const sessionClient = new MongoClient(uri);
+      try {
+        if (issueStaffSession) return await issueStaffSession({ origin: localOrigin, issuer, key: sessionKey },
+          { provider: issuer, subject }, config.minutes * 60 + 60, sessionClient.db(database));
+        return await new EncryptJWT({ provider: issuer, subject }).setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+          .setIssuer(localOrigin).setAudience('restaurant-staff').setIssuedAt()
+          .setExpirationTime(Math.floor(Date.now() / 1000) + config.minutes * 60 + 60).encrypt(sessionKey);
+      } finally { await sessionClient.close(); }
+    };
     const destinations = { super_admin: '/staff/venues/qa-bistro/management',
       manager: '/staff/venues/qa-bistro/management', cook: '/staff/venues/qa-bistro/kitchen',
       runner: '/staff/venues/qa-bistro/runner', outside: '/staff/venues/qa-other/management' };
-    const staff = staffServer({ port: appPort, localOrigin, secret, sessions, destinations, maxAge: config.minutes * 60 });
+    const staff = staffServer({ port: appPort, localOrigin, secret, issueSession, destinations, maxAge: config.minutes * 60 });
     servers.push(staff);
     await bind(staff, staffPort);
     if (publicOrigin) {

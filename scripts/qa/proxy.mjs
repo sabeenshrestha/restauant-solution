@@ -29,7 +29,7 @@ const revisions = (value, maxAge) => previewVenuePaths.map(path =>
   `restaurant_staff_revision=${value}; SameSite=Strict; Max-Age=${maxAge}; Path=${path}`);
 
 const guestHeaders = ['accept', 'accept-language', 'content-type', 'content-length', 'origin', 'user-agent', 'idempotency-key'];
-const staffHeaders = [...guestHeaders, 'if-match', 'x-staff-scope', 'next-router-state-tree', 'rsc', 'next-url'];
+const staffHeaders = [...guestHeaders, 'if-match', 'x-staff-scope', 'x-staff-revision', 'next-router-state-tree', 'rsc', 'next-url'];
 
 function send(req, res, port, origin, { cookies, cookieName, endSession, guest = false } = {}) {
   const target = new URL(origin);
@@ -68,29 +68,33 @@ export function guestServer({ port, publicOrigin, paths }) {
   });
 }
 
-export function staffServer({ port, localOrigin, secret, sessions, destinations, maxAge = 1800 }) {
+export function staffServer({ port, localOrigin, secret, sessions, issueSession, destinations, maxAge = 1800 }) {
   // Each launch uses an independent cookie namespace and opaque browser grants.
   // Keep the bootstrap link and role entirely server-side, and store only grant digests.
   const cookieName = `restaurant_qa_${randomBytes(6).toString('hex')}`;
   const grants = new Map();
   const digest = (value) => createHash('sha256').update(value).digest('hex');
-  const issueGrant = (role) => {
+  const issueGrant = async (role) => {
     const now = Date.now();
     for (const [id, grant] of grants) if (grant.expiresAt <= now) grants.delete(id);
     // Bound local QA state; reject excessive new grants instead of evicting live staff.
     if (grants.size >= 128) return null;
     const value = randomBytes(24).toString('base64url');
-    grants.set(digest(value), { role, expiresAt: now + maxAge * 1000 });
+    const id = digest(value);
+    const grant = { role, expiresAt: now + maxAge * 1000 };
+    grants.set(id, grant);
+    try { grant.session = issueSession ? await issueSession(role) : sessions[role]; }
+    catch { grants.delete(id); return null; }
     return value;
   };
-  return createServer((req, res) => {
+  return createServer(async (req, res) => {
     const path = qaPath(req.url);
     if (!path) { res.writeHead(404).end(); return; }
     const prefix = `/qa/${secret}/`;
     if (path.startsWith(prefix)) {
       const role = path.slice(prefix.length);
-      if (req.method !== 'GET' || !rolePaths.has(role) || !sessions[role]) { res.writeHead(404).end(); return; }
-      const grant = issueGrant(role);
+      if (req.method !== 'GET' || !rolePaths.has(role) || (!issueSession && !sessions[role])) { res.writeHead(404).end(); return; }
+      const grant = await issueGrant(role);
       if (!grant) { res.writeHead(429, { 'Cache-Control': 'no-store' }).end(); return; }
       // Scope the browser-readable revision to fixture venue paths, not the real app’s /staff cookie.
       res.writeHead(303, { 'Set-Cookie': [`${cookieName}=${grant}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}; Path=/`, ...revisions(role, maxAge)],
@@ -105,7 +109,7 @@ export function staffServer({ port, localOrigin, secret, sessions, destinations,
     if (grant && grant.expiresAt <= Date.now()) grants.delete(id);
     const role = grant && grant.expiresAt > Date.now() ? grant.role : '';
     const session = rolePaths.has(role) && (path === '/staff' || path.startsWith('/staff/') || path.startsWith('/api/v1/venues/') || path === '/api/v1/staff/profile' || path === '/api/v1/staff/profile/photo')
-      ? sessions[role] : undefined;
+      ? grant.session : undefined;
     send(req, res, port, localOrigin, { cookies: session ? `restaurant_staff=${session}; restaurant_staff_revision=${role}` : undefined, cookieName,
       endSession: id ? () => grants.delete(id) : undefined });
   });

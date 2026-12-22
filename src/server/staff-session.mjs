@@ -1,12 +1,77 @@
 import { staffRevisionCookie } from '../state/staff-session-revision.ts';
 import { feedbackReturn } from './staff-return.ts';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import { staffDatabase } from './staff-db.mjs';
 import { EncryptJWT, jwtDecrypt, jwtVerify, createRemoteJWKSet } from 'jose';
 
 const sessionAudience = 'restaurant-staff';
 const transactionAudience = 'restaurant-sign-in';
 export const sessionCookie = 'restaurant_staff';
 export const flowCookie = 'restaurant_login';
+export const staffSessionIdleMs = 30 * 60 * 1000;
+export const staffSessionMaxSeconds = 8 * 3600;
+const sessionCollection = 'staffSessions';
+export const staffMfaClaim = 'https://restaurant.sabeenshrestha.info/claims/mfa';
+const sessionDigest = id => createHash('sha256').update(id).digest('hex');
+
+export async function issueStaffSession(config, payload, seconds, db = undefined) {
+  const lifetime = Math.min(staffSessionMaxSeconds, seconds);
+  if (!Number.isSafeInteger(lifetime) || lifetime < 1) throw new Error('Expired identity');
+  const now = new Date();
+  const id = randomBytes(32).toString('base64url');
+  const cookie = await seal(config, sessionAudience, { ...payload, sessionId: id }, lifetime);
+  await (db ?? await staffDatabase()).collection(sessionCollection).insertOne({
+    _id: sessionDigest(id), issuer: payload.provider, subject: payload.subject,
+    createdAt: now, lastActivityAt: now,
+    expiresAt: new Date(now.getTime() + lifetime * 1000),
+  });
+  return cookie;
+}
+
+async function sessionClaims(config, cookie, enforceMfa = true) {
+  if (!cookie) return null;
+  try {
+    const payload = await open(config, sessionAudience, cookie);
+    if (payload.provider !== config.issuer || typeof payload.subject !== 'string' || !payload.subject ||
+        typeof payload.sessionId !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(payload.sessionId) ||
+        (enforceMfa && config.requireMfa && payload.mfa !== true)) return null;
+    return payload;
+  } catch { return null; }
+}
+
+function sessionKey(payload) {
+  return { _id: sessionDigest(payload.sessionId), issuer: payload.provider, subject: payload.subject };
+}
+
+function usableSession(payload, now) {
+  return { ...sessionKey(payload), expiresAt: { $gt: now },
+    lastActivityAt: { $gt: new Date(now.getTime() - staffSessionIdleMs) } };
+}
+
+// Ordinary reads do not extend idle time: background board polling is not staff activity.
+export async function staffSessionStatus(config, cookie, { activity = false, db } = {}) {
+  const payload = await sessionClaims(config, cookie);
+  if (!payload) return null;
+  const now = new Date();
+  const collection = (db ?? await staffDatabase()).collection(sessionCollection);
+  const filter = usableSession(payload, now);
+  const row = activity
+    ? await collection.findOneAndUpdate(filter, { $max: { lastActivityAt: now } }, { returnDocument: 'after' })
+    : await collection.findOne(filter);
+  if (!row) return null;
+  return {
+    identity: { issuer: payload.provider, subject: payload.subject,
+      ...(payload.verifiedEmail ? { verifiedEmail: payload.verifiedEmail } : {}) },
+    expiresAt: Math.min(row.expiresAt.getTime(), row.lastActivityAt.getTime() + staffSessionIdleMs),
+  };
+}
+
+export async function revokeStaffSession(config, cookie, db = undefined) {
+  const payload = await sessionClaims(config, cookie, false);
+  if (!payload) return;
+  // Delete, never upsert; a simultaneous activity ping cannot recreate a session.
+  await (db ?? await staffDatabase()).collection(sessionCollection).deleteOne(sessionKey(payload));
+}
 
 function httpsUrl(value) {
   const url = new URL(value);
@@ -22,9 +87,12 @@ export function settings(env = process.env) {
     STAFF_CLIENT_SECRET: clientSecret,
     STAFF_APP_URL: appUrl,
     STAFF_SESSION_KEY: encoded,
+    STAFF_MFA_REQUIRED: requireMfa,
   } = env;
   if (!issuer || !clientId || !clientSecret || !appUrl || !encoded)
     throw new Error('Staff access is not configured');
+  if (requireMfa !== undefined && !['true', 'false'].includes(requireMfa))
+    throw new Error('Invalid staff MFA policy');
   httpsUrl(issuer);
   const app = new URL(appUrl);
   if (
@@ -43,6 +111,7 @@ export function settings(env = process.env) {
     clientId,
     clientSecret,
     key,
+    requireMfa: requireMfa === 'true',
     origin: app.origin,
     secure: app.protocol === 'https:',
     callback: new URL('/staff/auth/callback', app.origin).href,
@@ -118,7 +187,7 @@ export function rotateStaffRevision(jar, secure, maxAge) {
   jar.set(staffRevisionCookie, randomUUID(), { path: '/staff', sameSite: 'lax', secure, maxAge });
 }
 
-export async function finishLogin(config, query, jar) {
+export async function finishLogin(config, query, jar, db = undefined) {
   const transaction = jar.get(flowCookie)?.value;
   if (!transaction) throw new Error('No pending sign-in');
   const flow = await open(config, transactionAudience, transaction);
@@ -168,20 +237,25 @@ export async function finishLogin(config, query, jar) {
       payload.azp !== config.clientId)
   )
     throw new Error('Invalid ID token');
+  const mfa = payload[staffMfaClaim] === true;
+  if (config.requireMfa && !mfa) throw new Error('MFA required');
   const seconds = Math.min(
-    8 * 3600,
+    staffSessionMaxSeconds,
     payload.exp - Math.floor(Date.now() / 1000),
   );
   if (seconds < 1) throw new Error('Expired identity');
-  const session = await seal(
+  // A successful replacement login invalidates the browser's previous session.
+  await revokeStaffSession(config, jar.get(sessionCookie)?.value, db);
+  const session = await issueStaffSession(
     config,
-    sessionAudience,
     {
       subject: payload.sub,
       provider: config.issuer,
+      ...(mfa && { mfa: true }),
       ...(payload.email_verified === true && typeof payload.email === 'string' ? { verifiedEmail: payload.email.trim().toLowerCase() } : {}),
     },
     seconds,
+    db,
   );
   jar.set(sessionCookie, session, {
     httpOnly: true,
@@ -194,16 +268,6 @@ export async function finishLogin(config, query, jar) {
   return feedbackReturn(flow.returnTo)?.path ?? '';
 }
 
-export async function readIdentity(config, cookie) {
-  if (!cookie) return null;
-  try {
-    const p = await open(config, sessionAudience, cookie);
-    return p.provider === config.issuer &&
-      typeof p.subject === 'string' &&
-      p.subject
-      ? { issuer: p.provider, subject: p.subject, ...(p.verifiedEmail ? { verifiedEmail: p.verifiedEmail } : {}) }
-      : null;
-  } catch {
-    return null;
-  }
+export async function readIdentity(config, cookie, db = undefined) {
+  return (await staffSessionStatus(config, cookie, { db }))?.identity ?? null;
 }
