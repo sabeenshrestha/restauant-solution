@@ -1,7 +1,7 @@
 /** @type {import('jest').Config} */
 module.exports = {
   displayName: 'frontend',
-  testEnvironment: 'jsdom',
+  testEnvironment: '<rootDir>/qa/jest/jsdom-environment.cjs',
   testMatch: ['<rootDir>/qa/jest/frontend/**/*.spec.[jt]s?(x)'],
   setupFilesAfterEnv: ['@testing-library/jest-dom'],
   moduleNameMapper: { '\\.(?:css|scss|sass)$': '<rootDir>/qa/jest/style-stub.cjs' },
