@@ -1,5 +1,9 @@
 # Pull request fix history
 
+### S18 responsive staff-assisted workspace (22 December 2026)
+
+[PR #129](https://github.com/sabeenshrestha/restauant-solution/pull/129), merged `d8813d9`: the shared login-card wrapper caused horizontal phone overflow and a narrow tablet column. Scope a full-width wrapper to S18, preserving shared account controls. GitHub and Vercel checks passed; [protected Preview 390px/768px retest](../PROJECT_PROGRESS.md#s18-responsive-preview-qa--22-december-2026) passed without overflow, verified draft quantities and unpaid link cancellation. Full physical role/device rehearsal remains open.
+
 ### K08 paid preparation note (22 December 2026)
 
 [PR #126](https://github.com/sabeenshrestha/restauant-solution/pull/126), merged `5c37b79`: guest checkout omitted the preparation note from the purchased snapshot. Keep the note with paid kitchen work without passing it to Stripe, the guest receipt or Runner; preserve the original bill on conflicting edits. Pre-merge Project checks and Vercel passed. Protected Sandbox confirmed the paid Cook ticket with the selected modifier, extra and note; see [K08 QA](../PROJECT_PROGRESS.md#k08-paid-cook-ticket-qa--22-december-2026). Hosted receipt omitted the note; Runner redaction is covered by automated regression, not a new hosted check. No live payment or Production changes.
