@@ -161,6 +161,34 @@ export async function cancelAssistedSandboxBill(db, identity, venueId, key, now 
   });
 }
 
+// Staff reconciliation is a different trust boundary from the guest link.
+// Only the current, active issuer at this venue can check their assisted bill.
+// Never claim a guest device, expose a payment URL, or open/retry a payment here.
+export async function checkAssistedSandboxBill(db, identity, venueId, key, config, send = fetch, now = new Date()) {
+  if (!validCheckoutKey(key) || config.dispatchVenue !== venueId) return { kind: 'forbidden' };
+  const access = await runSnapshot(db, async session => {
+    const authorized = await assistedGrant(db, identity, venueId, session);
+    if (!authorized) return null;
+    const { venue, grant } = authorized;
+    const row = await db.collection(collection).findOne({
+      _id: checkoutId(assistedCheckoutChannel, key), assistedVenue: venue._id, assistedBy: grant.staffId,
+    }, { session });
+    return row ? { row, staffId: grant.staffId } : null;
+  });
+  if (!access) return { kind: 'forbidden' };
+  const { row, staffId } = access;
+  if (!row.paidConfirmedAt && !await admitCheckout(db, row.table, String(staffId), 'provider', row._id, now))
+    return { kind: 'rate_limited' };
+  const path = `/t/${assistedCheckoutChannel}/pay?attempt=${key}`;
+  const result = await recoverGuestCheckout(db, assistedCheckoutChannel, key, config, path, send, now);
+  const status = { kind: result.kind, ...('dispatch' in result && { dispatch: result.dispatch }) };
+  if (result.kind !== 'paid' && result.kind !== 'open') return status;
+  const latest = await db.collection(collection).findOne({
+    _id: row._id, assistedVenue: row.assistedVenue, assistedBy: staffId,
+  }, { projection: { totalCents: 1 } });
+  return latest ? { ...status, bill: { totalCents: latest.totalCents } } : { kind: 'forbidden' };
+}
+
 /** @param {string} [device] */
 export async function prepareGuestCheckout(db, token, key, cart, now = new Date(), device = undefined) {
   const prepared = row => ({ kind: 'prepared', ...(hasReceiptDevice(row, device) && { receiptGranted: true }) });

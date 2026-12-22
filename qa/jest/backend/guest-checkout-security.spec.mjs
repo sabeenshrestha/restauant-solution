@@ -1,7 +1,9 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { POST } from '../../../src/app/api/v1/tables/[tableToken]/checkout/route';
+import { POST as staffPost } from '../../../src/app/api/v1/venues/[venueId]/assisted-order/route';
+import { readIdentity } from '../../../src/server/staff-session.mjs';
 import { admitCheckout, authorizedCheckout, claimAssistedCheckout } from '../../../src/server/guest-checkout-security.mjs';
-import { guestCheckoutSummary, prepareGuestCheckout, recoverGuestCheckout, startGuestCheckout, retryGuestCheckout } from '../../../src/server/guest-checkout.mjs';
+import { checkAssistedSandboxBill, guestCheckoutSummary, prepareGuestCheckout, recoverGuestCheckout, startGuestCheckout, retryGuestCheckout } from '../../../src/server/guest-checkout.mjs';
 import { readSandboxFoodProgress } from '../../../src/server/guest-food-progress.mjs';
 import { resolveTableQr } from '../../../src/server/table-qr.mjs';
 import { receiptCookieName } from '../../../src/server/guest-sandbox-receipt.mjs';
@@ -14,11 +16,14 @@ jest.mock('../../../src/server/guest-checkout.mjs', () => ({
   previewCheckoutConfig: () => ({ origin: 'https://preview.example', dispatchVenue: 'test' }),
   prepareGuestCheckout: jest.fn(), guestCheckoutSummary: jest.fn(), startGuestCheckout: jest.fn(),
   retryGuestCheckout: jest.fn(), recoverGuestCheckout: jest.fn(), stripeTestCheckout: jest.fn(), linkStripeSession: jest.fn(),
+  checkAssistedSandboxBill: jest.fn(), cancelAssistedSandboxBill: jest.fn(), renderAssistedPayQr: jest.fn(), submitAssistedSandboxBill: jest.fn(),
 }));
 jest.mock('../../../src/server/guest-food-progress.mjs', () => ({ readSandboxFoodProgress: jest.fn() }));
 jest.mock('../../../src/server/table-qr.mjs', () => ({ resolveTableQr: jest.fn() }));
 jest.mock('../../../src/server/staff-db.mjs', () => ({ staffDatabase: async () => ({ collection: () => ({ findOne: async () => null }) }) }));
-jest.mock('../../../src/server/cart-review.mjs', () => ({ parseGuestCheckoutCart: value => value }));
+jest.mock('../../../src/server/cart-review.mjs', () => ({ parseGuestCheckoutCart: value => value, parseCartReview: value => value }));
+jest.mock('next/headers', () => ({ cookies: async () => ({ get: () => ({ value: 'test-session' }) }) }));
+jest.mock('../../../src/server/staff-session.mjs', () => ({ readIdentity: jest.fn(), sessionCookie: 'staff-test', settings: () => ({}) }));
 
 const key = 'a'.repeat(64), token = 'T'.repeat(43), device = 'b'.repeat(64);
 const table = { venueId: 'test', tableId: 't1' };
@@ -75,4 +80,30 @@ test('costly actions fail closed, paid status and progress remain available with
   expect((await post('status', { cookie: true })).status).toBe(200);
   expect((await post('progress', { cookie: true })).status).toBe(200);
   expect(admitCheckout).toHaveBeenCalledTimes(2);
+});
+
+
+test('staff status uses its authenticated venue route, not the guest grant or claim', async () => {
+  const request = (origin = 'https://preview.example', venueId = 'test') => staffPost(new Request(origin, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ key, action: 'status' }),
+  }), { params: Promise.resolve({ venueId }) });
+  readIdentity.mockResolvedValue(null);
+  expect((await request()).status).toBe(401);
+  expect(checkAssistedSandboxBill).not.toHaveBeenCalled();
+  readIdentity.mockResolvedValue({ issuer: 'test', subject: 'runner' });
+  expect((await request('https://untrusted.example')).status).toBe(403);
+  expect((await request('https://preview.example', 'other')).status).toBe(404);
+  checkAssistedSandboxBill.mockResolvedValueOnce({ kind: 'forbidden' })
+    .mockResolvedValueOnce({ kind: 'rate_limited' })
+    .mockResolvedValueOnce({ kind: 'paid', dispatch: 'sent', bill: { totalCents: 800 } });
+  expect((await request()).status).toBe(403);
+  const limited = await request();
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get('retry-after')).toBe('300');
+  const paid = await request();
+  expect(paid.status).toBe(200);
+  expect(await paid.json()).toEqual({ kind: 'paid', dispatch: 'sent', bill: { totalCents: 800 } });
+  expect(claimAssistedCheckout).not.toHaveBeenCalled();
+  expect(authorizedCheckout).not.toHaveBeenCalled();
 });
