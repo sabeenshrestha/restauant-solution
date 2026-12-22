@@ -4,6 +4,7 @@ import { parseCartReview } from '../../../../../../server/cart-review.mjs';
 import { assistedCheckoutChannel, cancelAssistedSandboxBill, checkAssistedSandboxBill, previewCheckoutConfig, renderAssistedPayQr, submitAssistedSandboxBill, validCheckoutKey } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
+import { staffScope } from '../../../../../../server/staff-scope.mjs';
 import { readIdentity, sessionCookie, settings } from '../../../../../../server/staff-session.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' };
@@ -23,6 +24,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ venueId
     const cookie = (await cookies()).get(sessionCookie)?.value;
     const identity = cookie ? await readIdentity(settings(), cookie) : null;
     if (!identity) return reply({ kind: 'signed_out' }, 401);
+    if (req.headers.get('X-Staff-Scope') !== staffScope(identity, venueId))
+      return Response.json({ kind: 'scope_changed' }, { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     const { value, tooLarge } = await boundedGuestJson(req);
     if (tooLarge) return reply({ kind: 'invalid_request' }, 413);
     const input = value as { key?: unknown; table?: unknown; action?: unknown; cart?: unknown } | null;
