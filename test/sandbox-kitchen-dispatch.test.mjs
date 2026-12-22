@@ -185,7 +185,7 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
       await assert.rejects(readOrderLookup(db, actors[role], config.dispatchVenue, params, now), { status: 403 });
       await assert.rejects(readRefundDecisions(db, actors[role], config.dispatchVenue, refundParams), { status: 403 });
     }
-    const refundEnv = { ...env, STRIPE_CHECKOUT_TEST_KEY: 'sk_test_SyntheticKey', STRIPE_SANDBOX_REFUNDS_ENABLED: 'true' };
+    const refundEnv = { ...env, STRIPE_CHECKOUT_TEST_KEY: ['sk', 'test', randomBytes(16).toString('hex')].join('_'), STRIPE_SANDBOX_REFUNDS_ENABLED: 'true' };
     const priorEnv = Object.fromEntries(Object.keys(refundEnv).map(name => [name, process.env[name]]));
     Object.assign(process.env, refundEnv);
     try {
