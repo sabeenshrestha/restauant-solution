@@ -12,10 +12,19 @@ import { readFeedbackInbox } from '../src/server/feedback-inbox.mjs';
 import { processFeedbackNotification } from '../src/server/feedback-notifications.mjs';
 import { submitFeedback } from '../src/server/feedback.mjs';
 
+import { atlasDrillArgs, atlasDrillCredentials, atlasDrillFailure } from './feedback-restore-atlas.mjs';
+
 const mongod = process.argv[2];
-if (!mongod?.startsWith('/') || process.argv.length !== 3) {
-  console.error('Usage: node scripts/feedback-restore-drill.mjs /absolute/path/to/mongod');
+const hosted = process.argv[3] === '--atlas';
+if (!mongod?.startsWith('/') || (hosted ? process.argv.length !== 7 : process.argv.length !== 3)) {
+  console.error('Usage: node scripts/feedback-restore-drill.mjs /absolute/path/to/mongod [--atlas ATLAS_HOST WRITER_USER READER_USER]');
   process.exit(1);
+}
+
+let atlas;
+if (hosted) {
+  try { atlas = await atlasDrillCredentials(atlasDrillArgs(process.argv.slice(4))); }
+  catch { console.error('FAIL: Atlas preparation (check approved SRV host, separate accounts and interactive terminal).'); process.exit(1); }
 }
 
 const root = await mkdtemp('/tmp/fb04-');
@@ -97,7 +106,34 @@ async function copyReadback(from, to) {
 
 let stage = 'start independent source, ledger, and private restore';
 try {
-  const source = await start('source', true), ledger = await start('ledger', true), isolated = await start('isolated');
+  const source = await start('source', true), isolated = await start('isolated');
+  let ledger;
+  if (atlas) {
+    stage = 'authenticate Atlas reader';
+    const client = new MongoClient(atlas.readerUri, { serverSelectionTimeoutMS: 6000 });
+    clients.push(client);
+    await client.connect();
+    stage = 'verify Atlas reader replica-set identity';
+    const status = await client.db('admin').command({ hello: 1 });
+    if (!status.isWritablePrimary || !status.setName || status.setName === source.set) throw Error('Expected independent Atlas primary.');
+    stage = 'read the empty Atlas marker collection as reader';
+    const markers = client.db('restaurant_feedback_erasure').collection('caseErasures');
+    if (await markers.findOne({}, { projection: { _id: 1 }, readConcern: { level: 'majority' } })) throw Error('Atlas ledger must begin empty.');
+    stage = 'authenticate Atlas writer';
+    const writerClient = new MongoClient(atlas.writerUri, { serverSelectionTimeoutMS: 6000 });
+    clients.push(writerClient);
+    await writerClient.connect();
+    stage = 'verify Atlas writer replica-set identity';
+    const writerStatus = await writerClient.db('admin').command({ hello: 1 });
+    if (!writerStatus.isWritablePrimary || writerStatus.setName !== status.setName) throw Error('Writer does not connect to reader primary.');
+    stage = 'read the empty Atlas marker collection as writer';
+    if (await writerClient.db('restaurant_feedback_erasure').collection('caseErasures')
+      .findOne({}, { projection: { _id: 1 }, readConcern: { level: 'majority' } })) throw Error('Atlas ledger must begin empty.');
+    await writerClient.close();
+    ledger = { client, uri: atlas.readerUri, set: status.setName };
+  } else {
+    ledger = await start('ledger', true);
+  }
   assert.notEqual(source.set, ledger.set);
   assert.notEqual(source.number, ledger.number);
   const tcpProbe = new MongoClient('mongodb://127.0.0.1:' + isolated.number + '/?directConnection=true', { serverSelectionTimeoutMS: 500 });
@@ -105,7 +141,7 @@ try {
   await assert.rejects(tcpProbe.db('admin').command({ ping: 1 }));
 
   // Only generated local test values go into the runtime ledger writer.
-  process.env.FEEDBACK_ERASURE_LEDGER_URI = ledger.uri;
+  process.env.FEEDBACK_ERASURE_LEDGER_URI = atlas?.writerUri ?? ledger.uri;
   process.env.FEEDBACK_ERASURE_LEDGER_VERIFIED = 'true';
   const db = source.client.db('feedback_drill_source');
   const publicId = 'feedback-drill';
@@ -159,6 +195,7 @@ try {
   await snapshot(db, interrupted);
   const ledgerRows = await ledger.client.db('restaurant_feedback_erasure').collection('caseErasures').find({}).toArray();
   assert.equal(ledgerRows.length, 2);
+  if (atlas && ledgerRows.some(marker => !marker.venueId?.equals?.(venueId))) throw Error('Unexpected Atlas fixtures.');
   for (const marker of ledgerRows) assert.deepEqual(Object.keys(marker).sort(), ['_id', 'caseId', 'resolvedAt', 'venueId']);
   assert(!await db.listCollections({ name: 'caseErasures' }).hasNext());
   assert(filtered(ledgerRows));
@@ -238,12 +275,13 @@ try {
   stage = 'reconcile interrupted closure backup without replacing safe reviewed summary';
   await restoreCase('interrupted', interrupted, 1, true);
   assert.equal(await ledger.client.db('restaurant_feedback_erasure').collection('caseErasures').countDocuments(), 2);
-  console.log('PASS: independent synthetic ledger, two backup versions, guarded replay, closed role projection, notification/audit minimisation and idempotency.');
+  console.log('PASS: ' + (atlas ? 'hosted Atlas' : 'local') + ' independent synthetic ledger, two backup versions, guarded replay, closed role projection, notification/audit minimisation and idempotency.');
 } catch (error) {
-  console.error('FAIL: ' + stage + ' (' + (error.code ?? error.status ?? error.name ?? 'unknown') + ')' +
-    (error.code === 'ERR_ASSERTION' ? ': ' + error.message : ''));
+  console.error('FAIL: ' + stage + ' (' + (atlas ? atlasDrillFailure(error) : (error.code ?? error.status ?? error.name ?? 'unknown')) + ')' +
+    (!atlas && error.code === 'ERR_ASSERTION' ? ': ' + error.message : ''));
   process.exitCode = 1;
 } finally {
+  if (atlas) delete process.env.FEEDBACK_ERASURE_LEDGER_URI;
   await Promise.allSettled(clients.map(client => client.close()));
   for (const proc of children) if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGTERM');
   for (const proc of children) {
