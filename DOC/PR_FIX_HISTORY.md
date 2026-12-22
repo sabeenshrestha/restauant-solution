@@ -1,5 +1,9 @@
 # Pull request fix history
 
+### FB-04 hosted erasure ledger rehearsal (22 December 2026)
+
+[Draft PR #146](https://github.com/sabeenshrestha/restauant-solution/pull/146), tested harness `0edd728`: optional dedicated Atlas ledger with separate restricted writer and reader, hidden credential entry and safe diagnostics. The hosted marker ledger and local disposable restore replay passed; see [redacted evidence](../PROJECT_PROGRESS.md#fb-04-hosted-ledger-restore-rehearsal--22-december-2026). No managed backup, live feedback or release sign-off.
+
 ### S18 responsive staff-assisted workspace (22 December 2026)
 
 [PR #129](https://github.com/sabeenshrestha/restauant-solution/pull/129), merged `d8813d9`: the shared login-card wrapper caused horizontal phone overflow and a narrow tablet column. Scope a full-width wrapper to S18, preserving shared account controls. GitHub and Vercel checks passed; [protected Preview 390px/768px retest](../PROJECT_PROGRESS.md#s18-responsive-preview-qa--22-december-2026) passed without overflow, verified draft quantities and unpaid link cancellation. Full physical role/device rehearsal remains open.

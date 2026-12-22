@@ -219,6 +219,8 @@ node scripts/staff-identity.mjs "<verified test subject>" "QA Super Admin"
 
 **F07–F08 • Erasure and restore**
 
+**Evidence (22 December 2026):** The [hosted-ledger rehearsal](../PROJECT_PROGRESS.md#fb-04-hosted-ledger-restore-rehearsal--22-december-2026) passed at `0edd728` using disposable local synthetic backups and a separate Atlas marker store. The managed backup and application-hosted steps below remain open.
+
 1. The database owner provisions `FEEDBACK_ERASURE_LEDGER_URI` on a different MongoDB replica set outside the application backup and restore boundary. Verify separate set names, restricted credentials, majority writes and independent recovery. Keep `FEEDBACK_ERASURE_LEDGER_VERIFIED` off until the boundary has been verified. Then set it to `true` in the isolated drill and redeploy.
 2. Take a test backup with synthetic identifiers before closure. Close one case normally. In a fault-injection clone interrupt a second closure after its marker is durable and before cleanup. Restore access, retry and verify one marker per case in `restaurant_feedback_erasure.caseErasures`. Inspect redacted history and the absence of the original sensitive subdocument.
 3. Restore the earlier application backup into a quarantined database with user access and sending disabled. Keep the independent ledger current. Have the recovery owner reconcile every marker by venue and case against restored data and apply the approved erasure procedure before reopening. If the procedure is unavailable, stop and mark **Blocked**.
