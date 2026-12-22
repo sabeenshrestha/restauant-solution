@@ -84,6 +84,13 @@ API-specific verification also includes object and property authorization, funct
 
 The existing Project checks, application-level controls and Sandbox/Preview QA are useful evidence, but the dedicated security gates and complete ASVS verification must be established and evidenced before commercial sign-off. Track detailed unresolved vulnerability evidence privately until remediation; keep this public design document focused on requirements and verification status.
 
+
+### Initial security assessment — 22 December 2026
+
+Baseline reviewed: develop commit [04ac350](https://github.com/sabeenshrestha/restauant-solution/commit/04ac3509da473926a5e2bae0f825daf9b96a05b3). Reviewed the API, server, browser/state and configuration sources and corresponding regression evidence. The exact baseline [Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/50958675936/job/157315532984) passed, including 132 native regression tests, 200 frontend and 79 backend Jest tests. The production dependency audit reported zero vulnerabilities; the complete audit flagged four high-severity development dependency findings. Both results are point-in-time evidence and must be repeated on the release candidate (including the separate relay). Security controls are partially evidenced in all ten risk categories; no category has complete ASVS or hosted control verification. The review does not establish commercial readiness or an independent penetration-test result.
+
+Prioritise remediation and verification of the secure build/release gate, browser hardening, staff identity/session lifecycle, tenant and guest access boundaries, public request limits, retention/privacy and security monitoring. Track exact unresolved findings privately; perform focused regression and authorised isolated staging tests before closure. Retest on the eventual integrated release candidate because feedback changes are pending at the review baseline.
+
 ## Records and ownership
 
 | Collection or record | Fields and invariants |
