@@ -197,3 +197,18 @@ test('an unpaid or held bill never starts a guest kitchen poll', () => {
   render(<PaymentHandoff {...props} summary={{ ...summary, state: 'paid', dispatch: 'held' }} />);
   expect(global.fetch).not.toHaveBeenCalled();
 });
+
+test('assisted link shows no bill before explicit claim and handles a lost or used link safely', async () => {
+  const { ClaimAssistedBill } = await import('../../../src/app/t/[tableToken]/pay/claim-assisted-bill');
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce({ status: 428, ok: false, json: async () => ({ kind: 'device_required' }) })
+    .mockResolvedValueOnce({ status: 404, ok: false, json: async () => ({ kind: 'unavailable' }) });
+  render(<ClaimAssistedBill endpoint="/checkout" attempt={props.attempt} />);
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(screen.queryByText('ORD-4821')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Open bill on this device' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Do not start a new payment.');
+  expect(global.fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+    { action: 'claim', key: props.attempt }, { action: 'claim', key: props.attempt },
+  ]);
+});

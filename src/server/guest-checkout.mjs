@@ -5,6 +5,7 @@ import { checkoutLines, reviewGuestCart } from './cart-review.mjs';
 import { publicView, readGuestMenuInSnapshot } from './menu.mjs';
 import { isTableQrToken, runSnapshot } from './table-qr.mjs';
 import { hasReceiptDevice, isReceiptDevice, receiptDeviceHash, sandboxBillId } from './guest-sandbox-receipt.mjs';
+import { admitCheckout } from './guest-checkout-security.mjs';
 import { confirmSandboxPayment, snapshotSandboxDispatch } from './sandbox-kitchen-dispatch.mjs';
 
 import { staffVenueAccess } from './staff-access.mjs';
@@ -103,7 +104,7 @@ export async function assistedOrderingWorkspace(db, identity, venueId, now = new
   });
 }
 
-export async function submitAssistedSandboxBill(db, identity, venueId, tableId, key, cart, now = new Date()) {
+export async function submitAssistedSandboxBill(db, identity, venueId, tableId, key, cart, now = new Date(), rateLimit = false) {
   const _id = checkoutId(assistedCheckoutChannel, key);
   const cartHash = digest(JSON.stringify({ tableId, cart }));
   const operation = () => runSnapshot(db, async session => {
@@ -124,6 +125,7 @@ export async function submitAssistedSandboxBill(db, identity, venueId, tableId, 
     if (failure) return failure;
     if (!await snapshotSandboxDispatch(db, snapshot, { _id: table._id }, cart, lines, session))
       return { kind: 'routing_unavailable' };
+    if (rateLimit && !await admitCheckout(db, snapshot.table, String(grant.staffId), 'prepare')) return { kind: 'rate_limited' };
     const membership = await db.collection('memberships').updateOne({
       venueId: venue._id, staffId: grant.staffId, role: grant.role, active: true,
     }, { $inc: { administrationSequence: 1 } }, { session });

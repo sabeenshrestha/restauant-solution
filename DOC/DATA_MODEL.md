@@ -206,3 +206,9 @@ Capacity, hosting budget, technical alert recipient, data location, retention pe
 ### Venue creation
 
 Provisioning checks and locks the active source venue and Super Admin membership. One transaction creates the venue, tables, creator membership, creation audit event and retry record. Staff, QR tokens, menu and invitations are scoped to their original venue. Ordering starts paused.
+
+### Checkout security state (Preview Sandbox)
+
+The existing `guestCheckoutTests.receiptDeviceHash` is the browser grant for the entire private bill, not just the guest receipt. The same grant is claimed in a single conditional update for the unopened, non-cancelled assisted bill within its existing 15-minute lifetime; legacy started assisted bills cannot be claimed retroactively. The claim excludes provider identifiers and never changes the payment state.
+
+`guestCheckoutRateLimits` stores only an opaque SHA-256 bucket ID (dimension, scope, fixed five-minute window), integer count and expiresAt. The unique primary key prevents competing workers from creating independent counters. Each increment is conditional on remaining capacity; a duplicate-key race is retried without an upsert. The application creates the idempotent TTL index `{expiresAt:1}` with expireAfterSeconds=0 before enforcing quotas; ensure the Preview database role can create that index. Windows expire independently of eventual TTL deletion. Expiry is set to the end of the following window, never extended by blocked attempts. Raw request IPs, bill keys, cookie values and Stripe payloads are not stored in this collection. Bucket hashes are pseudonymous, not anonymous. A partial quota reservation can conservatively consume capacity but cannot exceed a cap. No production migration or credential changes are performed by this PR.

@@ -31,12 +31,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ venueId
     const cart = parseCartReview(input.cart);
     if (input.action !== 'submit' || !cart || typeof input.table !== 'string' || !input.table || input.table.length > 128)
       return reply({ kind: 'invalid_request' }, 400);
-    const result = await submitAssistedSandboxBill(db, identity, venueId, input.table, input.key, cart);
+    const result = await submitAssistedSandboxBill(db, identity, venueId, input.table, input.key, cart, new Date(), true);
     if (result.kind === 'prepared') {
       const url = new URL(`/t/${assistedCheckoutChannel}/pay?attempt=${input.key}`, config.origin).href;
       const qr = await renderAssistedPayQr(url);
       return reply({ ...result, url, qr }, 200);
     }
+    if (result.kind === 'rate_limited') return Response.json(result, { status: 429, headers: { ...headers, 'Retry-After': '300' } });
     return reply(result, result.kind === 'forbidden' ? 403 : 409);
   } catch { return reply({ kind: 'checking' }, 503); }
 }

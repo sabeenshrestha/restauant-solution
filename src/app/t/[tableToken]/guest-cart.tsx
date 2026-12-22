@@ -244,9 +244,17 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
         localStorage.setItem(storage, fresh);
         return fresh;
       });
-      const response = await fetch(checkoutUrl, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
+      const prepare = () => fetch(checkoutUrl, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'prepare', key, cart: checkoutCart }) });
-      const payload = await response.json();
+      const { response, payload } = await navigator.locks.request(storage, async () => {
+        let response = await prepare();
+        let payload = await response.json();
+        if (response.status === 428 && payload.kind === 'device_required') {
+          response = await prepare();
+          payload = await response.json();
+        }
+        return { response, payload };
+      });
       const originalPath = `${window.location.pathname}/pay?attempt=${key}`;
       if ((response.ok && payload.kind === 'prepared' && payload.path === originalPath) ||
         (response.status === 409 && payload.kind === 'mismatch')) {
@@ -261,6 +269,8 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
       } else if (response.status === 409 && ['changed', 'blocked'].includes(payload.kind)) {
         if (payload.kind === 'blocked') setServiceBlock(payload.reason);
         setReview({ key: reviewKey, response: payload });
+      } else if (response.status === 429) {
+        setDraftNotice('Checkout is busy. Your cart is unchanged. Please wait five minutes and try again.');
       } else {
         setDraftNotice('Couldn’t prepare checkout. Your cart is unchanged. Try again from this device.');
       }

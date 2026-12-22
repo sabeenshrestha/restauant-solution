@@ -98,6 +98,8 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
     setRefreshing(true);
     try {
       const { response, result } = await post('status');
+      if (response.status === 429) setNotice('Checkout is busy. Keep this bill and check again in five minutes.');
+      else setNotice('');
       applyStatus(response.ok && ['paid', 'open', 'expired', 'retryable'].includes(result.kind) ? result : { kind: 'checking' });
     } catch {
       setStage(current => current === 'paid' ? current : 'checking');
@@ -167,6 +169,8 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
         if (result.kind === 'retry_blocked') setNotice(result.reason === 'ordering_unavailable'
           ? 'New orders are paused or outside service hours. Keep this bill and check again when service resumes.'
           : 'This bill can’t be paid at the moment. Keep its reference and ask staff for help.');
+      } else if (response.status === 429) {
+        setNotice('Checkout is busy. Keep this bill and try again in five minutes.');
       } else if (response.status === 409) {
         setBlocked(true);
         setNotice(result.kind === 'routing_unavailable'

@@ -5,6 +5,8 @@ import { notFound } from 'next/navigation';
 import { assistedCheckoutChannel, isCheckoutChannel, guestCheckoutSummary, previewCheckoutConfig, validCheckoutKey } from '../../../../server/guest-checkout.mjs';
 import { staffDatabase } from '../../../../server/staff-db.mjs';
 import { isWebhookOnlySandboxReturn } from '../../../../server/sandbox-webhook-qa.mjs';
+import { authorizedCheckout } from '../../../../server/guest-checkout-security.mjs';
+import { ClaimAssistedBill } from './claim-assisted-bill';
 import { PaymentHandoff } from './payment-handoff';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +23,13 @@ export default async function PayPage({ params, searchParams }: {
   if (!config || !isCheckoutChannel(tableToken) || (tableToken === assistedCheckoutChannel && !config.dispatchVenue) || typeof attempt !== 'string' || !validCheckoutKey(attempt)) notFound();
   const cookieName = receiptCookieName(tableToken, attempt, config.origin.startsWith('https://'));
   const device = (await cookies()).get(cookieName)?.value;
-  const summary = await guestCheckoutSummary(await staffDatabase(), tableToken, attempt, new Date(), device);
+  const db = await staffDatabase();
+  if (!await authorizedCheckout(db, tableToken, attempt, device)) {
+    if (tableToken === assistedCheckoutChannel && !stripe)
+      return <ClaimAssistedBill endpoint={`/api/v1/tables/${tableToken}/checkout`} attempt={attempt} />;
+    notFound();
+  }
+  const summary = await guestCheckoutSummary(db, tableToken, attempt, new Date(), device);
   if (!summary) notFound();
   // Do not mount PaymentHandoff: it can settle the payment on the guest's return.
   if (isWebhookOnlySandboxReturn(config, tableToken, stripe, summary)) {
@@ -32,6 +40,6 @@ export default async function PayPage({ params, searchParams }: {
   }
   const roundQuery = typeof round === 'string' && /^[a-f0-9]{32}$/.test(round) ? `?round=${round}` : '';
   return <PaymentHandoff summary={summary} endpoint={`/api/v1/tables/${tableToken}/checkout`}
-    receiptHref={summary.receiptAvailable ? `/t/${tableToken}/receipt?attempt=${attempt}` : undefined}
+    receiptHref={tableToken !== assistedCheckoutChannel && summary.receiptAvailable ? `/t/${tableToken}/receipt?attempt=${attempt}` : undefined}
     attempt={attempt} returned={stripe === 'returned'} cancelled={stripe === 'cancelled'} cartHref={tableToken === assistedCheckoutChannel ? undefined : `/t/${tableToken}${roundQuery}#order`} />;
 }
