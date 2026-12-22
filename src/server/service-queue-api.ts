@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { staffShift } from './staff-shift.mjs';
 import { cookies } from 'next/headers';
 import { staffScope } from './staff-scope.mjs';
@@ -113,6 +114,7 @@ export async function serviceQueueRequest(req: Request, venue: string, write: bo
     return Response.json(await applyServiceAction(await staffDatabase(), identity, venue, body), { headers });
   } catch (error) {
     const known = error instanceof ServiceQueueError;
+    recordStaffRejection(known ? error.status : 503, 'service_queue');
     return Response.json({ message: known ? error.message : 'The service queue is temporarily unavailable.' },
       { headers, status: known ? error.status : 503 });
   }

@@ -1,7 +1,7 @@
 import { expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { OfflineServiceBoard } from '../../../src/app/staff/venues/[venue]/offline-service-board';
-import { appendOfflineEdit, cacheRows, currentOfflineRows } from '../../../src/state/service-offline-model';
+import { appendOfflineEdit, cacheRows, currentOfflineRows, retainOfflineWork, maxOfflineAge, maxReplayAge } from '../../../src/state/service-offline-model';
 
 const fixed = Date.now();
 const ticket = { ticketId: 'ticket', version: 1, orderId: 'A', reference: 'ORD-1',
@@ -72,4 +72,39 @@ test('a missing floor falls back to all cached floors and a future cache is read
   expect(screen.getByText(/cache is read-only/)).toBeVisible();
   fireEvent.change(floor, { target: { value: 'Upstairs' } });
   expect(setFloor).toHaveBeenCalledWith('Upstairs');
+});
+
+test('session change removes cached rows and labels but preserves unresolved reports across restart', () => {
+  const active = { ...first, cacheRevision: 'first-session' };
+  const second = appendOfflineEdit(active, 'kitchen', 'ticket', 2, 'ready', 1, 'next', fixed);
+  const applied = { ...second.edits[0], status: 'applied', body: { ...second.edits[0].body, actionId: 'done' } };
+  const stored = { ...second, edits: [...second.edits, applied] };
+  expect(retainOfflineWork(stored, 'first-session', fixed)).toBe(stored);
+  const signedOut = retainOfflineWork(stored, null, fixed);
+  expect(signedOut.snapshot).toBeNull();
+  expect(signedOut.limited).toBe(false);
+  expect(JSON.stringify(signedOut)).not.toMatch(/Momo|Upstairs|Table 12|ORD-1|Grill/);
+  expect(signedOut.edits.map(({ body }) => body)).toEqual(second.edits.map(({ body }) => body));
+  expect(signedOut.edits[1].dependsOn).toBe('a');
+  const afterRestart = JSON.parse(JSON.stringify(signedOut));
+  const anotherAccount = retainOfflineWork(afterRestart, 'another-session', fixed);
+  expect(anotherAccount.key).toBe(stored.key);
+  expect(anotherAccount.deviceId).toBe(stored.deviceId);
+  expect(anotherAccount.edits[0].status).toBe('pending');
+  const originalAccount = retainOfflineWork(anotherAccount, 'new-sign-in', fixed);
+  expect(originalAccount.edits[1].body).toEqual(second.edits[1].body);
+});
+
+test('expired or reassigned cache is purged while old reports are blocked rather than lost', () => {
+  const active = { ...first, cacheRevision: 'revision' };
+  const expired = retainOfflineWork(active, 'revision', fixed + maxOfflineAge);
+  expect(expired.snapshot).toBeNull();
+  expect(expired.edits[0].body).toEqual(first.edits[0].body);
+  expect(expired.edits[0].status).toBe('pending');
+  const denied = retainOfflineWork(active, 'revision', fixed, true);
+  expect(denied.snapshot).toBeNull();
+  expect(denied.edits[0].body).toEqual(first.edits[0].body);
+  const older = retainOfflineWork(expired, 'revision', fixed + maxReplayAge + 1000);
+  expect(older.edits[0].status).toBe('blocked');
+  expect(older.edits[0].body).toEqual(first.edits[0].body);
 });

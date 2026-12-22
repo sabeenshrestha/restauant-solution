@@ -59,3 +59,28 @@ test('webhook fails closed outside enabled Sandbox Preview and ignores unrelated
   });
   assert.equal(failed.status, 503);
 });
+
+test('webhook rejection and retry emit redacted security records without touching payment state', async t => {
+  const lines = [];
+  t.mock.method(console, 'warn', line => lines.push(line));
+  const raw = JSON.stringify(event);
+  const request = signature => new Request('https://preview.example/api/v1/webhooks/stripe', {
+    method: 'POST', body: raw, headers: { 'stripe-signature': signature },
+  });
+  const rejected = await handleStripeSandboxWebhook(request('invalid'), {
+    database: async () => assert.fail('invalid event must not access DB'), env, now,
+  });
+  assert.equal(rejected.status, 400);
+  const unavailable = await handleStripeSandboxWebhook(request(signed(raw)), {
+    database: async () => { throw new Error('private diagnostic'); }, env, now,
+  });
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(lines.map(line => JSON.parse(line).kind),
+    ['payment_webhook_rejected', 'payment_dispatch_uncertain']);
+  for (const line of lines) {
+    assert.equal(line.includes(raw), false);
+    assert.equal(line.includes(secret), false);
+    assert.equal(line.includes('private diagnostic'), false);
+    assert.equal(line.includes(event.data.object.id), false);
+  }
+});
