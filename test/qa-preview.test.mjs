@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { appEnvironment, includePreviewPath, parsePreviewArgs } from '../scripts/qa/config.mjs';
 import { guestPolicy, guestServer, qaPath, staffServer } from '../scripts/qa/proxy.mjs';
@@ -89,7 +90,7 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
       url:req.url, rsc:req.headers.rsc ?? null, idempotencyKey:req.headers['idempotency-key'] ?? null}));
   });
   const port = await listen(upstream);
-  const secret = '0123456789abcd';
+  const secret = randomBytes(7).toString('hex');
   const staff = staffServer({port,localOrigin:'http://127.0.0.1:34910',secret,sessions:{manager:'synthetic'},
     destinations:{manager:'/staff/venues/qa-bistro/management'}});
   const guest = guestServer({port,publicOrigin,paths});
@@ -112,7 +113,7 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     assert.equal(privateReply.cookie,'restaurant_staff=synthetic; restaurant_staff_revision=manager');
     assert.equal(privateReply.authorization,null);
     assert.deepEqual(privateResponse.headers.getSetCookie(),[
-      'restaurant_qa_0123456789ab=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/',
+      `restaurant_qa_${secret.slice(0, 12)}=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/`,
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-bistro',
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-other',
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/profile',
