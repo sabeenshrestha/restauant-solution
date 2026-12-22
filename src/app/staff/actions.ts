@@ -8,12 +8,15 @@ import {
   flowCookie,
   sessionCookie,
   rotateStaffRevision,
+  revokeStaffSession,
   settings,
 } from '../../server/staff-session.mjs';
 
 export async function signIn(form?: FormData) {
   const returnTo = feedbackReturn(form?.get('returnTo'))?.path ?? '';
   const jar = await cookies();
+  const cookie = jar.get(sessionCookie)?.value;
+  if (cookie) await revokeStaffSession(settings(), cookie);
   jar.delete(sessionCookie);
   rotateStaffRevision(jar, process.env.NODE_ENV === 'production', 8 * 3600);
   jar.set(flowCookie, '', { path: '/staff/auth/callback', maxAge: 0 });
@@ -37,6 +40,8 @@ export async function signIn(form?: FormData) {
 
 export async function signOut() {
   const jar = await cookies();
+  const cookie = jar.get(sessionCookie)?.value;
+  if (cookie) await revokeStaffSession(settings(), cookie);
   jar.delete(sessionCookie);
   rotateStaffRevision(jar, process.env.NODE_ENV === 'production', 8 * 3600);
   jar.set(flowCookie, '', { path: '/staff/auth/callback', maxAge: 0 });

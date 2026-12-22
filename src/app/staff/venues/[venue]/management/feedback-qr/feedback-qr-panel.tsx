@@ -47,7 +47,7 @@ export function FeedbackQrPanel({ venue, venueName, initialVersion }: { venue: s
     {image && !isLoading && !needsReload && <div className="rs-qr-card rs-guest-card" role="status">
       <p className="rs-eyebrow">{venueName}</p><h2>Share feedback</h2>
       {/* biome-ignore lint/performance/noImgElement: This freshly generated QR is a data URL, not a remotely optimized image. */}
-      <img src={image} alt="Guest feedback QR code" width={240} height={240} style={{ maxWidth: '100%', height: 'auto', display: 'block' }} />
+      <img src={image} alt="Guest feedback QR code" width={240} height={240} className="rs-feedback-qr-image" />
       <button type="button" onClick={() => window.print()}>Print feedback card</button>
       <a href={image} download="venue-feedback-qr.png">Download feedback QR PNG</a>
     </div>}
