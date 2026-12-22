@@ -113,7 +113,7 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     assert.equal(privateReply.cookie,'restaurant_staff=synthetic; restaurant_staff_revision=manager');
     assert.equal(privateReply.authorization,null);
     assert.deepEqual(privateResponse.headers.getSetCookie(),[
-      'restaurant_qa_0123456789ab=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/',
+      `restaurant_qa_${secret.slice(0, 12)}=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/`,
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-bistro',
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-other',
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/profile',
