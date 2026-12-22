@@ -37,7 +37,7 @@ function updatedLines(lines: Line[], menu: Menu) {
   });
 }
 
-export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; venueId: string }) {
+export function AssistedOrder({ workspace, venueId, scope }: { workspace: Workspace; venueId: string; scope: string }) {
   const router = useRouter();
   const [menu, setMenu] = useState(workspace.menu);
   const [tableId, setTableId] = useState('');
@@ -58,6 +58,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   const [attempt, setAttempt] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [scopeChanged, setScopeChanged] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [payment, setPayment] = useState('Awaiting Guest Payment');
   const [linkExpired, setLinkExpired] = useState(false);
@@ -87,7 +88,7 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   }
 
   async function submit(rows: Line[], revision: number) {
-    if (inFlight.current || !table || !rows.length || unavailable) return;
+    if (scopeChanged || inFlight.current || !table || !rows.length || unavailable) return;
     const key = attempt ?? newKey();
     setAttempt(key);
     setNotice('');
@@ -95,12 +96,16 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
     inFlight.current = true;
     try {
       const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Staff-Scope': scope },
         body: JSON.stringify({ action: 'submit', key, table: table.tableId, cart: { revision,
           totalCents: total(rows), lines: rows.map(line => ({ id: line.item.id, quantity: line.quantity,
             unitPriceCents: line.unitPriceCents, ...(line.options.length && { optionIds: line.options }),
             ...(line.item.dealKey && { dealKey: line.item.dealKey }) })) } }) });
       const result = await response.json();
+      if (response.status === 401 || result.kind === 'scope_changed') {
+        setScopeChanged(true);
+        return;
+      }
       if (response.ok && result.kind === 'prepared') { setLinkExpired(false); setPaid(false); setExistingCheckout(false); setVerifiedTotal(undefined); setHandoff(result); setPayment('Awaiting Guest Payment'); return; }
       if (result.kind === 'changed') { setAttempt(undefined); setRemovedForProposal([]); setProposal(result.menu); return; }
       if (result.kind === 'blocked') {
@@ -121,13 +126,17 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   }
 
   async function cancel() {
-    if (!attempt || inFlight.current) return;
+    if (scopeChanged || !attempt || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setNotice('');
     try {
       const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'cancel', key: attempt }) });
+        headers: { 'Content-Type': 'application/json', 'X-Staff-Scope': scope }, body: JSON.stringify({ action: 'cancel', key: attempt }) });
+      if (response.status === 401 || response.status === 409 && (await response.json()).kind === 'scope_changed') {
+        setScopeChanged(true);
+        return;
+      }
       if (response.ok) { setHandoff(undefined); setAttempt(undefined); setLines([]); setNotice('Unpaid link cancelled.'); }
       else setNotice('The link could not be cancelled. If checkout opened, verify the payment state before taking another payment.');
     } catch { setNotice('Cancellation could not be confirmed. Do not assume the link is inactive.'); }
@@ -135,14 +144,18 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
   }
 
   async function checkPayment() {
-    if (!attempt || inFlight.current) return;
+    if (scopeChanged || !attempt || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     try {
       const response = await fetch(endpoint, { method: 'POST', cache: 'no-store',
-        referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' },
+        referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json', 'X-Staff-Scope': scope },
         body: JSON.stringify({ action: 'status', key: attempt }) });
       const result = await response.json();
+      if (response.status === 401 || result.kind === 'scope_changed') {
+        setScopeChanged(true);
+        return;
+      }
       if (response.ok && result.kind === 'expired') setLinkExpired(true);
       if (response.ok && result.kind === 'paid') setPaid(true);
       if (response.ok && ['open', 'retryable', 'checking'].includes(result.kind)) setExistingCheckout(true);
@@ -158,6 +171,15 @@ export function AssistedOrder({ workspace, venueId }: { workspace: Workspace; ve
     } catch { setExistingCheckout(true); setPayment('Payment status unavailable'); }
     finally { inFlight.current = false; setBusy(false); }
   }
+
+  if (scopeChanged) return <div className="s18-page">
+    <section className="s18-card" role="status">
+      <h1>Staff session changed</h1>
+      <p>Your staff session changed. Reload before continuing this order.</p>
+      <p>Check the original order with the original staff account before preparing another bill. This action did not cancel or recreate a payment link.</p>
+      <button type="button" onClick={() => window.location.reload()}>Reload workspace</button>
+    </section>
+  </div>;
 
   const proposed = proposal ? updatedLines(lines, proposal) : [];
   const quantitiesByItem = new Map<string, number>();
