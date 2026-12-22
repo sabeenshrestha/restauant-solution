@@ -1,7 +1,7 @@
 import { ObjectId } from 'mongodb';
 import { FeedbackInboxError, feedbackGrant, feedbackReference } from './feedback-inbox.mjs';
 import { activeVenue } from './staff-access.mjs';
-import { feedbackContactQaEnabled, feedbackFollowUpOutcome, syntheticFeedbackContact } from './feedback-contact-qa.mjs';
+import { feedbackContactQaEnabled, feedbackFollowUpOutcome, consentedContact } from './feedback-contact-qa.mjs';
 
 const run = (db, action) => db.client.withSession(session =>
   session.withTransaction(() => action(session), { readConcern: { level: 'snapshot' } }));
@@ -42,12 +42,6 @@ async function lockActor(db, venue, grant, member, session) {
 }
 
 const contactUnavailable = () => new FeedbackInboxError(404, 'Guest contact is unavailable for this case.');
-
-function consentedContact(row) {
-  const email = row?.sensitive?.contactEmail;
-  return row?.sensitive?.contactConsent === true && typeof email === 'string' &&
-    email.length <= 254 && syntheticFeedbackContact.test(email) ? email : undefined;
-}
 
 export async function revealFeedbackContact(db, identity, venuePublicId, reference, expectedVersion, now = new Date(), env = process.env) {
   const ref = feedbackReference(reference);

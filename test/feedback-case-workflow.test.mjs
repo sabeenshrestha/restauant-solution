@@ -18,6 +18,18 @@ test('privacy closure config defaults off and rejects summaries with common iden
   assert.equal(feedbackContactQaEnabled('other', qaEnv), false);
   assert.equal(feedbackContactQaEnabled('bistro', { ...qaEnv, VERCEL_ENV: 'production' }), false);
   assert.equal(feedbackContactQaEnabled('bistro', { ...qaEnv, FEEDBACK_ERASURE_LEDGER_VERIFIED: 'false' }), false);
+  for (const env of [
+    { ...qaEnv, FEEDBACK_CONTACT_QA_ENABLED: 'false' },
+    { ...qaEnv, FEEDBACK_CONTACT_QA_VENUE: '' },
+    { ...qaEnv, FEEDBACK_ERASURE_LEDGER_URI: '' },
+    { ...qaEnv, FEEDBACK_ERASURE_LEDGER_URI: 'https://ledger.example.invalid' },
+    { ...qaEnv, VERCEL_ENV: 'development' },
+  ]) {
+    assert.equal(feedbackContactQaEnabled('bistro', env), false);
+    await assert.rejects(revealFeedbackContact(null, null, 'bistro', ref, 0, new Date(), env), { status: 404 });
+    await assert.rejects(updateFeedbackCase(null, null, 'bistro', ref, 0,
+      { kind: 'follow_up', outcome: 'attempted' }, undefined, new Date(), env), { status: 404 });
+  }
   await assert.rejects(revealFeedbackContact(null, null, 'bistro', ref, 0, new Date(), {}), { status: 404 });
   await assert.rejects(revealFeedbackContact(null, null, 'bistro', ref, -1), { status: 400 });
   await assert.rejects(updateFeedbackCase(null, null, 'bistro', ref, 0, { kind: 'follow_up', outcome: 'attempted' }), { status: 404 });
@@ -162,9 +174,32 @@ test('contact and follow-up are role scoped, versioned, redacted on closure and 
       assert.doesNotMatch(serialized, /canary|contactAvailable|contactEmail|contactConsent|legacy@example/);
     }
     assert.equal((await read(legacy)).cases[0].contactAvailable, undefined);
+    // Legacy/imported records may contain malformed, non-synthetic or missing addresses even with consent.
+    for (const [index, sensitive] of [
+      { contactConsent: true },
+      { contactConsent: true, contactEmail: 123 },
+      { contactConsent: true, contactEmail: 'not-an-email' },
+      { contactConsent: true, contactEmail: 'guest@example.org' },
+      { contactConsent: true, contactEmail: `${'a'.repeat(255)}@example.invalid` },
+      { contactConsent: false, contactEmail: email },
+      { contactConsent: 'true', contactEmail: email },
+    ].entries()) {
+      const invalidRef = `FB-${(10 + index).toString(16).padStart(24, '0').toUpperCase()}`;
+      await db.collection('feedbackCases').insertOne({
+        venueId, reference: invalidRef, state: 'new', receivedAt: at, category: 'suggestion',
+        sensitive: { ...sensitive, latestFollowUp: { outcome: 'attempted', at } },
+      });
+      const detail = (await read(invalidRef)).cases[0];
+      for (const field of ['contactAvailable', 'latestFollowUp', 'contactEmail', 'contactConsent'])
+        assert.equal(field in detail, false);
+      await assert.rejects(reveal(manager.identity, 0, invalidRef), { status: 404 });
+      await assert.rejects(updateFeedbackCase(db, manager.identity, 'bistro', invalidRef, 0,
+        followUp, undefined, at, qaEnv), { status: 404 });
+    }
     const open = (await read(ref)).cases[0];
     assert.equal(open.contactAvailable, true);
     assert.equal(open.contactEmail, undefined);
+    assert.doesNotMatch(JSON.stringify(open), /sensitive-canary@example\.invalid|contactEmail|contactConsent/);
     assert.equal((await read(ref, { env: {} })).cases[0].contactAvailable, undefined);
     await assert.rejects(reveal(manager.identity, 0, ref, { ...qaEnv, VERCEL_ENV: 'production' }), { status: 404 });
     assert.deepEqual(await reveal(manager.identity, 0), { email });
