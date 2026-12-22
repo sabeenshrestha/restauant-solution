@@ -1,3 +1,4 @@
+import { recordStaffRejection } from '../../../../../../server/security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { parseCartReview } from '../../../../../../server/cart-review.mjs';
 import { assistedCheckoutChannel, cancelAssistedSandboxBill, checkAssistedSandboxBill, previewCheckoutConfig, renderAssistedPayQr, submitAssistedSandboxBill, validCheckoutKey } from '../../../../../../server/guest-checkout.mjs';
@@ -6,7 +7,10 @@ import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from '../../../../../../server/staff-session.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' };
-const reply = (payload: object, status: number) => Response.json(payload, { headers, status });
+const reply = (payload: object, status: number) => {
+  recordStaffRejection(status, 'staff_assisted_order');
+  return Response.json(payload, { headers, status });
+};
 
 export async function POST(req: Request, { params }: { params: Promise<{ venueId: string }> }) {
   const config = previewCheckoutConfig();

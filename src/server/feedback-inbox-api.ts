@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
@@ -89,6 +90,7 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
       req.headers.get('Idempotency-Key')), { status: 202, headers });
   } catch (error) {
     const known = error instanceof FeedbackInboxError;
+    recordStaffRejection(known ? error.status : 503, 'staff_feedback');
     return Response.json({ message: known ? error.message : 'The feedback inbox is temporarily unavailable.' },
       { status: known ? error.status : 503, headers });
   }
