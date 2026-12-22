@@ -42,12 +42,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/security-sbom"
-          npm sbom --package-lock-only --sbom-format=cyclonedx --sbom-type=application --include=dev > "$RUNNER_TEMP/security-sbom/app-all.cdx.json"
-          npm sbom --package-lock-only --sbom-format=cyclonedx --sbom-type=application --omit=dev > "$RUNNER_TEMP/security-sbom/app-runtime.cdx.json"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm sbom --sbom-format=cyclonedx --sbom-type=application --include=dev > "$RUNNER_TEMP/security-sbom/app-all.cdx.json"
+          npm sbom --sbom-format=cyclonedx --sbom-type=application --omit=dev > "$RUNNER_TEMP/security-sbom/app-runtime.cdx.json"
           (
             cd deploy/stripe-sandbox-relay
-            npm sbom --package-lock-only --sbom-format=cyclonedx --sbom-type=application --include=dev > "$RUNNER_TEMP/security-sbom/relay-all.cdx.json"
-            npm sbom --package-lock-only --sbom-format=cyclonedx --sbom-type=application --omit=dev > "$RUNNER_TEMP/security-sbom/relay-runtime.cdx.json"
+            npm ci --ignore-scripts --no-audit --no-fund
+            npm sbom --sbom-format=cyclonedx --sbom-type=application --include=dev > "$RUNNER_TEMP/security-sbom/relay-all.cdx.json"
+            npm sbom --sbom-format=cyclonedx --sbom-type=application --omit=dev > "$RUNNER_TEMP/security-sbom/relay-runtime.cdx.json"
           )
           for inventory in "$RUNNER_TEMP"/security-sbom/*.cdx.json; do
             jq -e '.bomFormat == "CycloneDX" and (.components | type == "array") and (.components | length > 0)' "$inventory" >/dev/null
@@ -58,7 +60,6 @@ jobs:
             sha256sum *.cdx.json reviewed-commit.txt > SHA256SUMS
           )
       - name: Retain software bill of materials
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: security-sbom-${{ github.sha }}
