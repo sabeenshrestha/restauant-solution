@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { resolveSrv } from 'node:dns/promises';
 
 const hostPattern = /^privacy-ledger-preview\.[a-z0-9]{1,20}\.mongodb\.net$/;
@@ -53,8 +52,9 @@ export async function atlasDrillCredentials({host, writer, reader}) {
   await assertAtlasDns(host);
   const writerPassword = await hidden('Temporary Atlas writer password (hidden): ');
   const readerPassword = await hidden('Temporary Atlas reader password (hidden): ');
-  const hash = value => createHash('sha256').update(value).digest();
-  if (timingSafeEqual(hash(writerPassword), hash(readerPassword))) throw Error('Use different passwords.');
+  // This is a local input sanity check, not authentication or a password-storage operation.
+  // Compare the two newly typed values without generating any password-derived data.
+  if (writerPassword === readerPassword) throw Error('Use different passwords.');
   const uri = (name, password) => 'mongodb+srv://' + encodeURIComponent(name) + ':' +
     encodeURIComponent(password) + '@' + host + '/?tls=true&authSource=admin';
   return { writerUri: uri(writer, writerPassword), readerUri: uri(reader, readerPassword) };
