@@ -85,6 +85,10 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#43, #46 and #74–#76 
 
 See [hosted evidence and remaining release gates](../PROJECT_PROGRESS.md#security-hardening-hosted-qa--22-december-2026). Production untouched; no commercial sign-off.
 
+### Security event and assisted link quota (23 December 2026)
+
+[#149](https://github.com/sabeenshrestha/restauant-solution/pull/149), merged `198263e`, reviewed head `047d61727fa8f3070ff825dde62db3d746cbeb33`: bounded assisted-link admission and redacted security events. Protected Preview confirmed synthetic claim rate-limit warnings and a successful staff sign-in event; post-merge project verification, CodeQL, secret scan, dependency audit and Vercel passed. Full hosted denial matrix and durable alerts remain open. [Verification evidence](../PROJECT_PROGRESS.md#security-verification-round--23-december-2026).
+
 ## Keep the ledger current
 
 For every merged PR, add the PR, merge SHA, and what changed. Describe each bug by its symptom, fix and verification; flag any untested scenario. Link an issue or review discussion when one exists. Record direct fixes separately with their commit. Identify documentation-only and refactor PRs as such. Keep feature acceptance and pilot release status in [the progress tracker](../PROJECT_PROGRESS.md).
