@@ -3,14 +3,27 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import { ensureFeedbackIndexes } from '../scripts/feedback-index.mjs';
-import { issueFeedbackQr, readFeedbackQr, resolveFeedbackQr, submitFeedback, validateFeedback } from '../src/server/feedback.mjs';
+import { feedbackEnabled, issueFeedbackQr, readFeedbackQr, resolveFeedbackQr, submitFeedback, validateFeedback } from '../src/server/feedback.mjs';
 
 const anonymous = { category: 'suggestion', message: 'Please add another vegetarian option.' };
 const contactable = { category: 'food_complaint', message: 'Synthetic food complaint.',
   contactEmail: 'tester@example.test', contactConsent: true, tableLabel: 'Table 12', orderReference: 'TEST-42' };
-const qaEnv = { VERCEL_ENV: 'preview', FEEDBACK_CONTACT_QA_ENABLED: 'true', FEEDBACK_CONTACT_QA_VENUE: 'venue-two',
+const qaEnv = { VERCEL_ENV: 'preview', FEEDBACK_QA_VENUE: 'venue-two', FEEDBACK_CONTACT_QA_ENABLED: 'true', FEEDBACK_CONTACT_QA_VENUE: 'venue-two',
   FEEDBACK_ERASURE_LEDGER_VERIFIED: 'true', FEEDBACK_ERASURE_LEDGER_URI: 'mongodb://ledger.example.invalid' };
 const tokenFrom = url => new URL(url).pathname.split('/').at(-1);
+
+test('live feedback intake stays off even with QR and ledger flags enabled', async () => {
+  const production = { ...qaEnv, VERCEL_ENV: 'production', FEEDBACK_QR_ENABLED: 'true' };
+  assert.equal(feedbackEnabled(production), false);
+  assert.equal(feedbackEnabled({ NODE_ENV: 'production', FEEDBACK_QR_ENABLED: 'true' }), false);
+  const preview = { ...qaEnv, FEEDBACK_QR_ENABLED: 'true' };
+  assert.equal(feedbackEnabled(preview), true);
+  assert.equal(feedbackEnabled({ ...preview, FEEDBACK_QA_VENUE: ' ' }), false);
+  assert.equal(feedbackEnabled({ NODE_ENV: 'development', FEEDBACK_QR_ENABLED: 'true' }), true);
+  const token = 'a'.repeat(43);
+  assert.equal(await resolveFeedbackQr(null, token, production), null);
+  await assert.rejects(submitFeedback(null, token, randomUUID(), anonymous, new Date(), production), { status: 404 });
+});
 
 test('feedback validates categories, basic email and lengths; unknown fields are not stored', async () => {
   assert.deepEqual(validateFeedback({ ...anonymous, contactEmail: '', tableLabel: ' ', unrelatedData: 'discard' }),
@@ -88,11 +101,11 @@ test('feedback QR and private intake stay separate and venue-scoped, including r
     const intakeSequence = async venueId => (await db.collection('venues').findOne({ _id: venueId })).feedbackIntakeSequence;
     assert.equal(await intakeSequence(first), 1, 'only the new case writes the active venue');
     await assert.rejects(submitFeedback(db, token, key, { ...anonymous, message: 'Different anonymous feedback.' }, now), { status: 409 });
-    await assert.rejects(submitFeedback(db, token, key, contactable, now, qaEnv), { status: 400 });
-    await assert.rejects(submitFeedback(db, otherToken, key, contactable, now, { ...qaEnv, VERCEL_ENV: 'production' }), { status: 400 });
+    await assert.rejects(submitFeedback(db, token, key, anonymous, now, qaEnv), { status: 404 });
+    await assert.rejects(submitFeedback(db, otherToken, key, contactable, now, { ...qaEnv, VERCEL_ENV: 'production' }), { status: 404 });
     await assert.rejects(submitFeedback(db, otherToken, key, contactable, now), { status: 400 });
     assert.deepEqual(await resolveFeedbackQr(db, otherToken, qaEnv), { venueName: 'Second Test Venue', contactQa: true });
-    assert.deepEqual(await resolveFeedbackQr(db, token, qaEnv), { venueName: 'First Test Venue' });
+    assert.deepEqual(await resolveFeedbackQr(db, token, qaEnv), null);
     const saved = await submitFeedback(db, otherToken, key, contactable, now, qaEnv);
     assert.equal(saved.received, true);
     assert.deepEqual(Object.keys(saved).sort(), ['received', 'reference']);

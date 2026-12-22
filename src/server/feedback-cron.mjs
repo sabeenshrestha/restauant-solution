@@ -1,3 +1,4 @@
+import { recordSecurityEvent } from './security-monitor.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { timingSafeEqual } from 'node:crypto';
 import { staffDatabase } from './staff-db.mjs';
@@ -29,7 +30,10 @@ export async function runFeedbackCron(request, {
   env = process.env, database = staffDatabase, sender = resendFeedback, clock = () => performance.now(), pause = sleep,
 } = {}) {
   const rejected = rejectRequest(request, env.CRON_SECRET);
-  if (rejected) return rejected;
+  if (rejected) {
+    recordSecurityEvent('feedback_scheduler_denied', 'feedback_scheduler');
+    return rejected;
+  }
 
   try {
     const config = notificationConfig(env);
@@ -55,6 +59,7 @@ export async function runFeedbackCron(request, {
     return Response.json({ processed }, { headers });
   } catch {
     // No credentials, message bodies, destinations or provider errors in the response.
+    recordSecurityEvent('feedback_scheduler_failure', 'feedback_scheduler');
     return new Response(null, { status: 503, headers });
   }
 }
@@ -65,10 +70,19 @@ export async function readFeedbackQueueHealth(request, {
   env = process.env, database = staffDatabase, now = () => new Date(),
 } = {}) {
   const rejected = rejectRequest(request, env.FEEDBACK_QUEUE_HEALTH_SECRET);
-  if (rejected) return rejected;
-  if (env.FEEDBACK_EMAIL_ENABLED !== 'true') return new Response(null, { status: 204, headers });
+  if (rejected) {
+    recordSecurityEvent('feedback_scheduler_denied', 'feedback_health');
+    return rejected;
+  }
+  if (env.FEEDBACK_EMAIL_ENABLED !== 'true') {
+    recordSecurityEvent('feedback_queue_disabled', 'feedback_health');
+    return new Response(null, { status: 204, headers });
+  }
   try {
-    if (!validSecret(env.CRON_SECRET)) return Response.json({ status: 'unavailable' }, { status: 503, headers });
+    if (!validSecret(env.CRON_SECRET)) {
+      recordSecurityEvent('feedback_scheduler_failure', 'feedback_health');
+      return Response.json({ status: 'unavailable' }, { status: 503, headers });
+    }
     notificationConfig(env);
     const at = now();
     const stale = new Date(at.getTime() - alertAgeMs);
@@ -78,9 +92,14 @@ export async function readFeedbackQueueHealth(request, {
       jobs.findOne({ kind: notificationKind, state: 'queued', dueAt: { $lte: stale } }, options),
       jobs.findOne({ kind: notificationKind, state: 'leased', leaseUntil: { $lte: stale } }, options),
     ]);
-    if (queued || abandoned) return Response.json({ status: 'backlog' }, { status: 503, headers });
+    if (queued || abandoned) {
+      recordSecurityEvent('feedback_queue_backlog', 'feedback_health');
+      return Response.json({ status: 'backlog' }, { status: 503, headers });
+    }
+    recordSecurityEvent('feedback_queue_healthy', 'feedback_health');
     return Response.json({ status: 'ok' }, { headers });
   } catch {
+    recordSecurityEvent('feedback_scheduler_failure', 'feedback_health');
     return Response.json({ status: 'unavailable' }, { status: 503, headers });
   }
 }

@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { randomUUID } from 'node:crypto';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
@@ -64,6 +65,7 @@ export async function venueSettingsRequest(req: Request, venue: string) {
   } catch (error) {
     const known = error instanceof VenueSettingsError;
     const status = known ? error.status : 503;
+    recordStaffRejection(status, 'venue_settings');
     return Response.json({
       code: `venue_settings_${status}`,
       message: known ? error.message : 'Venue settings are temporarily unavailable.',

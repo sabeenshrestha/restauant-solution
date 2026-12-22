@@ -9,6 +9,7 @@ import { staffRevisionCookie } from '../../state/staff-session-revision';
 import { signOut } from './actions';
 import { StaffHeader } from './staff-header';
 import { StaffSessionWatch } from './venues/session-watch';
+import { OfflineRetentionWatch } from './offline-retention-watch';
 import './staff.css';
 import './staff-header.css';
 
@@ -24,10 +25,10 @@ export default async function StaffLayout({ children }: { children: ReactNode })
         const venues = await availableVenues(db, identity);
         const profile = venues.length ? await readStaffProfile(db, identity) : undefined;
         if (profile && 'name' in profile) return <StaffHeader profile={profile} venues={venues} signOutAction={signOut}>
-          <StaffSessionWatch revision={jar.get(staffRevisionCookie)?.value ?? null} />{workspace}
+          <StaffSessionWatch revision={jar.get(staffRevisionCookie)?.value ?? null} /><OfflineRetentionWatch />{workspace}
         </StaffHeader>;
       }
     } catch { /* Preserve sign-in and existing workspace error handling. */ }
   }
-  return <main className="staff-shell"><div className="staff-card"><RestaurantBrand context="Staff workspace" />{children}</div></main>;
+  return <main className="staff-shell"><OfflineRetentionWatch /><div className="staff-card"><RestaurantBrand context="Staff workspace" />{children}</div></main>;
 }

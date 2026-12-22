@@ -42,7 +42,7 @@ test('case and outbox are atomic; staff see retained failures and retry safely w
   const later = minutes => new Date(now.getTime() + minutes * 60000);
   const payload = { category: 'food_complaint', message: 'Private guest text.', contactEmail: guest, contactConsent: true,
     tableLabel: 'Upstairs T12', orderReference: 'TEST-123' };
-  const env = { VERCEL_ENV: 'preview', FEEDBACK_CONTACT_QA_ENABLED: 'true', FEEDBACK_CONTACT_QA_VENUE: 'pilot.v2',
+  const env = { VERCEL_ENV: 'preview', FEEDBACK_QA_VENUE: 'pilot.v2', FEEDBACK_CONTACT_QA_ENABLED: 'true', FEEDBACK_CONTACT_QA_VENUE: 'pilot.v2',
     FEEDBACK_ERASURE_LEDGER_VERIFIED: 'true', FEEDBACK_ERASURE_LEDGER_URI: 'mongodb://ledger.example.invalid' };
   const submit = (token, key, input, at) => submitFeedback(db, token, key, input, at, env);
   async function staff(subject, role, venueId) {
