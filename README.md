@@ -102,6 +102,14 @@ A minute schedule can process up to 20 jobs per invocation under healthy conditi
 
 ### Isolated backup restore and erasure drill (FB-04)
 
+For an isolated **hosted-ledger** rehearsal, use a local Node 24+ install, project dependencies, and a supported local MongoDB executable. Work from the repository root in an interactive Terminal. After the owner has verified an empty dedicated Atlas cluster named `privacy-ledger-preview`, temporarily allowed only the rehearsal computer, and issued separate scoped writer and reader accounts, run:
+
+```sh
+node scripts/feedback-restore-drill.mjs /absolute/path/to/mongod --atlas <approved-Atlas-SRV-hostname> <writer-username> <reader-username>
+```
+
+Use the bare Atlas hostname (no URI scheme, username, or password), and replace the placeholders before running. Enter the two passwords at the hidden prompts, not on the command line. The source, snapshots and restore are local synthetic fixtures; only two minimal synthetic erasure markers are written to Atlas. The replay uses the reader account, and the temporary roles need no deletion access. This is intentionally one-shot: it refuses a non-empty ledger. After evidence is recorded, the owner should revoke both rehearsal accounts and the temporary network entry and decide how to retire the isolated drill cluster. The result proves a live independent ledger can drive synthetic restore replay; it does not prove Atlas managed-backup recovery or grant release approval. Production and live feedback remain unchanged.
+
 Use this runbook before connecting any restored database to the app, worker, email provider or staff. It is a technical check, not privacy or release sign-off. Leave live feedback disabled. Use synthetic records for the Preview drill; do not restore real guest data into Preview.
 
 #### Prerequisites and owner checks
