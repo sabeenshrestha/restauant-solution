@@ -1,5 +1,9 @@
 # Pull request fix history
 
+### K08 paid preparation note (22 December 2026)
+
+[PR #126](https://github.com/sabeenshrestha/restauant-solution/pull/126), merged `5c37b79`: guest checkout omitted the preparation note from the purchased snapshot. Keep the note with paid kitchen work without passing it to Stripe, the guest receipt or Runner; preserve the original bill on conflicting edits. Pre-merge Project checks and Vercel passed. Protected Sandbox confirmed the paid Cook ticket with the selected modifier, extra and note; see [K08 QA](../PROJECT_PROGRESS.md#k08-paid-cook-ticket-qa--22-december-2026). Hosted receipt omitted the note; Runner redaction is covered by automated regression, not a new hosted check. No live payment or Production changes.
+
 ### S13 Stripe sandbox checkout compatibility (17 December 2026)
 
 Protected Preview created a A$15.00 test bill but Stripe Workbench showed HTTP 400 because Checkout Sessions no longer accepts `payment_method_types` in the Endive API. Specify a card-only `allowed_payment_method_types` list and pin the tested Endive API version. Regression coverage checks the exact outgoing request and preserves one idempotency key per bill. No Stripe dashboard configuration or Production settings changed. Hosted verification requires the fixed develop Preview with the existing sandbox credentials. The checkout header shows only the venue name; the labelled order reference card retains the floor and table.
