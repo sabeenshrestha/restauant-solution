@@ -51,7 +51,7 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('next/link', () => ({ __esModule: true, default: ({href,children,'aria-label':label,'aria-current':current}) => <a href={href} aria-label={label} aria-current={current}>{children}</a> }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
-  readIdentity: jest.fn(), beginLogin: jest.fn(), finishLogin: jest.fn(), rotateStaffRevision: jest.fn(),
+  readIdentity: jest.fn(), beginLogin: jest.fn(), finishLogin: jest.fn(), rotateStaffRevision: jest.fn(), revokeStaffSession: jest.fn(),
   settings: () => ({ secure: true }), sessionCookie: 'test-session', flowCookie: 'test-flow',
 }));
 jest.mock('../../../src/server/staff-profile.mjs', () => ({ readStaffProfile: jest.fn() }));
