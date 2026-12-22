@@ -162,6 +162,33 @@ test('a stale staff workspace preserves the draft and tells staff to reload', as
   fireEvent.click(button('Submit Order & Generate Guest Link'));
   expect(await screen.findByText('Your staff session changed. Reload before continuing this order.')).toBeVisible();
   expect(globalThis.fetch.mock.calls[0][1].headers['X-Staff-Scope']).toBe('original-workspace');
-  expect(button('Add')).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry same order' })).not.toBeInTheDocument();
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each(['status', 'cancel'])('a changed workspace hides the original handoff on %s', async action => {
+  globalThis.fetch = jest.fn().mockResolvedValueOnce(response('prepared', prepared))
+    .mockResolvedValueOnce(response('scope_changed', {}, 409));
+  render(<AssistedOrder scope="original-workspace" venueId={venueId} workspace={workspace} />);
+  seed();
+  fireEvent.click(button('Submit Order & Generate Guest Link'));
+  await screen.findByText('#ORD-TEST');
+  if (action === 'status') fireEvent.click(button('Check Payment Status'));
+  else {
+    const dialog = document.querySelector('dialog[aria-label="Cancel unpaid order"]');
+    // jsdom does not implement modal dialog methods. Mirror the DOM open state.
+    dialog.showModal = () => dialog.setAttribute('open', '');
+    dialog.close = () => dialog.removeAttribute('open');
+    fireEvent.click(button('Cancel Unpaid Order'));
+    fireEvent.click(button('Yes, Cancel'));
+  }
+  await screen.findByRole('heading', { name: 'Staff session changed' });
+  expect(screen.queryByText('#ORD-TEST')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copy Payment Link' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show Fullscreen QR' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Open payment link' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Start New Assisted Order' })).not.toBeInTheDocument();
+  expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(globalThis.fetch.mock.calls[1][1].body).action).toBe(action);
 });
