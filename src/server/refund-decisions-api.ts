@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { staffDatabase } from './staff-db.mjs';
 import { staffScope } from './staff-scope.mjs';
@@ -28,6 +29,7 @@ export async function refundDecisionsRequest(req: Request, venue: string, decisi
       req.headers.get('Idempotency-Key'), input, config.origin), { headers });
   } catch (error) {
     const known = error instanceof RefundDecisionError || error instanceof ServiceQueueError;
+    recordStaffRejection(known ? error.status : 503, 'refund_decisions');
     return Response.json({ message: known ? error.message : 'Couldn’t reach the refund decision ledger.' },
       { status: known ? error.status : 503, headers });
   }
