@@ -260,7 +260,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       {notice && <p className="s13-message" role="alert">{notice}</p>}
       {checkoutAction}
       <aside className="s13-security" aria-label="Payment security information"><Icon name="info" /><p>
-        Stripe hosts card entry securely. Opening this same link on a second phone uses the same payment attempt.
+        Stripe hosts card entry securely. Return to this bill in the same browser to check or resume payment.
       </p></aside>
       <p className="s13-test">Stripe test mode only. No real charge.</p>
     </main> : <main className="s13-main s14-main">

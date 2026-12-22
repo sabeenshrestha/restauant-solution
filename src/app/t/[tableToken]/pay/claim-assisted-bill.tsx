@@ -29,10 +29,10 @@ export function ClaimAssistedBill({ endpoint, attempt }: { endpoint: string; att
     } catch { setNotice('Couldn’t open this bill. Check your connection and try again on this device.'); }
     finally { setBusy(false); }
   }
-  return <main className="s13-page">
+  return <main className="s13-page"><div className="s13-main">
     <h1>Open your bill</h1>
     <p>Open this link on the diner’s device. It can only be claimed once and does not start a payment.</p>
-    <button type="button" disabled={busy} onClick={() => void claim()}>{busy ? 'Opening…' : 'Open bill on this device'}</button>
-    {notice && <p role="alert">{notice}</p>}
-  </main>;
+    <button className="s13-checkout" type="button" disabled={busy} onClick={() => void claim()}>{busy ? 'Opening…' : 'Open bill on this device'}</button>
+    {notice && <p className="s13-message" role="alert">{notice}</p>}
+  </div></main>;
 }
