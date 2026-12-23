@@ -9,7 +9,7 @@ import { updateRunnerAssignment } from '../src/server/runner-assignments.mjs';
 import { createHmac } from 'node:crypto';
 import { handleStripeSandboxWebhook } from '../src/server/stripe-sandbox-webhook.mjs';
 import { kitchenLines } from '../src/server/sandbox-kitchen-dispatch.mjs';
-import { linkStripeSession, prepareGuestCheckout, previewCheckoutConfig, recoverGuestCheckout, startGuestCheckout } from '../src/server/guest-checkout.mjs';
+import { guestCheckoutSummary, linkStripeSession, prepareGuestCheckout, previewCheckoutConfig, recoverGuestCheckout, startGuestCheckout } from '../src/server/guest-checkout.mjs';
 
 const config = { origin: 'https://preview.example', key: 'sk_test_Synthetic', dispatchVenue: 'shrestha-family-test' };
 const now = new Date('2026-12-17T03:00:00Z');
@@ -48,7 +48,8 @@ test('prepared station snapshots preserve choices and reconcile fixed-deal alloc
   assert.equal(kitchenLines(draftDeal, pricedDeal, [solo, drink, wrongDeal], stations), null);
 });
 
-test('a verified sandbox payment writes one paid order and ticket set; retirement queues a Manager-only recovery decision without tickets',
+for (const scenario of ['retired table', 'disabled dispatch', 'disabled on return', 'legacy orphan']) {
+test(`verified payments dispatch once and create one Manager recovery decision for ${scenario}`,
   { skip: !process.env.STAFF_TEST_MONGO_URI }, async () => {
   const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
   const db = client.db(`rs_dispatch_test_${randomBytes(5).toString('hex')}`);
@@ -65,14 +66,14 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
   const env = { VERCEL_ENV: 'preview', GUEST_CHECKOUT_TEST_ENABLED: 'true', STAFF_APP_URL: config.origin,
     STRIPE_CHECKOUT_TEST_KEY: config.key, SANDBOX_KITCHEN_DISPATCH_VENUE: config.dispatchVenue,
     STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET: 'whsec_TestSigningSecretOnly' };
-  const hook = async (send, eventId) => {
+  const hook = async (send, eventId, settings = env) => {
     const body = JSON.stringify({ id: eventId, type: 'checkout.session.completed', livemode: false,
       data: { object: { id: eventId === 'evt_held' ? heldStripeId : stripeId, object: 'checkout.session', livemode: false, payment_status: 'paid' } } });
     const stamp = Math.floor(now.getTime() / 1000);
     const sign = createHmac('sha256', env.STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET).update(`${stamp}.${body}`).digest('hex');
     const request = new Request(`${config.origin}/api/v1/webhooks/stripe`, { method: 'POST', body,
       headers: { 'Stripe-Signature': `t=${stamp},v1=${sign}` } });
-    const result = await handleStripeSandboxWebhook(request, { database: async () => db, env, send, now: now.getTime() });
+    const result = await handleStripeSandboxWebhook(request, { database: async () => db, env: settings, send, now: now.getTime() });
     return [result.status, (await result.json()).kind];
   };
   try {
@@ -157,10 +158,26 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     assert.deepEqual(await recoverGuestCheckout(db, token, key, config, pathFor(key), async () => assert.fail()), { kind: 'paid', dispatch: 'sent' });
 
     await db.collection('venues').updateOne({ _id: venueId }, { $set: { orderingPaused: false } });
-    assert.equal((await prepareGuestCheckout(db, token, heldKey, draft, now)).kind, 'prepared');
+    const device = randomBytes(32).toString('hex');
+    assert.equal((await prepareGuestCheckout(db, token, heldKey, draft, now, device)).kind, 'prepared');
     const { row: held } = await startGuestCheckout(db, token, heldKey, now, config);
     assert.equal(await linkStripeSession(db, held, heldStripeId), true);
-    await db.collection('diningTables').updateOne({ _id: tableId }, { $set: { active: false } });
+    // Switch off dispatch between reservation and settlement, with the original table still active.
+    const disabled = { ...env, SANDBOX_KITCHEN_DISPATCH_VENUE: '' };
+    if (scenario === 'legacy orphan') {
+      await db.collection('guestCheckoutTests').updateOne({ _id: held._id },
+        { $set: { paidConfirmedAt: now, dispatchState: 'held' } });
+      assert.deepEqual(await Promise.all([hook(provider(held, heldKey), 'evt_held'), hook(provider(held, heldKey), 'evt_held')]),
+        [[200, 'acknowledged'], [200, 'acknowledged']]);
+      assert.deepEqual((await db.collection('orders').findOne({ _id: held.dispatchSnapshot.orderId })).paidAt, now);
+    } else if (scenario === 'disabled dispatch') {
+      assert.deepEqual(await hook(provider(held, heldKey), 'evt_held', disabled), [200, 'acknowledged']);
+    } else if (scenario === 'disabled on return') {
+      assert.deepEqual(await recoverGuestCheckout(db, token, heldKey, { ...config, dispatchVenue: undefined },
+        pathFor(heldKey), provider(held, heldKey)), { kind: 'paid', dispatch: 'held' });
+    } else {
+      await db.collection('diningTables').updateOne({ _id: tableId }, { $set: { active: false } });
+    }
     assert.deepEqual(await Promise.all([
       hook(provider(held, heldKey), 'evt_held'),
       recoverGuestCheckout(db, token, heldKey, config, pathFor(heldKey), provider(held, heldKey)),
@@ -212,6 +229,9 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
       await actOnRefundDecision(db, actors.manager, config.dispatchVenue, decisionId, key, approval, config.origin, now,
         async () => assert.fail('a completed approval cannot call the provider again'));
       assert.equal(await db.collection('refunds').countDocuments(), 1);
+      const refreshed = await guestCheckoutSummary(db, token, heldKey, now, device);
+      assert.deepEqual(refreshed.refunds, { pendingCents: 0, refundedCents: 3200, needsFollowUp: false });
+      assert.equal((await guestCheckoutSummary(db, token, heldKey, now, key)).refunds, undefined);
       assert.equal((await db.collection('paymentAttempts').findOne({ _id: saved._id })).refundedCents, 3200);
       assert.equal(await db.collection('tickets').countDocuments({ orderId: held.dispatchSnapshot.orderId }), 0);
     } finally {
@@ -224,3 +244,4 @@ test('a verified sandbox payment writes one paid order and ticket set; retiremen
     await client.close();
   }
 });
+}

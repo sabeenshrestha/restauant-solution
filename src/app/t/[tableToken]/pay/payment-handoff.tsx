@@ -9,13 +9,14 @@ type Summary = {
   lines: { id: string; name: string; choices: string[]; quantity: number; unitCents: number }[];
   totalCents: number;
   state: string;
+  refunds?: { pendingCents: number; refundedCents: number; needsFollowUp: boolean };
   dispatch?: 'sent' | 'held' | 'review';
 };
 type FoodStage = 'sent' | 'preparing' | 'ready' | 'cancelled';
 const foodSteps = [['sent', 'Sent to Kitchen'], ['preparing', 'Preparing'], ['ready', 'Ready']] as const;
 const foodStage = (value: unknown): value is FoodStage =>
   value === 'sent' || value === 'preparing' || value === 'ready' || value === 'cancelled';
-type Bill = Pick<Summary, 'table' | 'lines' | 'totalCents'>;
+type Bill = Pick<Summary, 'table' | 'lines' | 'totalCents' | 'refunds'>;
 type Recovery = { checkoutGeneration: number; quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number };
 type Status = { kind: string; dispatch?: Summary['dispatch']; bill?: Bill; checkoutGeneration?: number;
   quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number; reason?: string; url?: string };
@@ -123,6 +124,21 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   }, [canRecover, check]);
 
   useEffect(() => {
+    if (stage !== 'paid') return;
+    const refresh = () => { if (!document.hidden && navigator.onLine) void check(); };
+    const timer = dispatch === 'review' || dispatch === 'held' ? window.setInterval(refresh, 30000) : undefined;
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [stage, dispatch, check]);
+
+  useEffect(() => {
     if (!liveFood) return;
     let pending: AbortController | undefined;
     const update = async () => {
@@ -197,9 +213,14 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const review = stage === 'retry_review';
   const statusLabel = paid ? 'Payment Confirmed' : pending ? offline ? 'Connection Lost • Pending' : 'Payment Pending'
     : open ? 'Payment not completed' : 'Checkout expired';
+  const refundMessage = [
+    bill.refunds?.refundedCents ? `${format(bill.refunds.refundedCents)} refunded.` : '',
+    bill.refunds?.pendingCents ? `${format(bill.refunds.pendingCents)} pending verification.` : '',
+    bill.refunds?.needsFollowUp ? 'Ask staff about the refund.' : '',
+  ].filter(Boolean).join(' ');
   const paidMessage = dispatch === 'sent' && receiptHref ? 'Test order sent to the kitchen.'
     : dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
-    : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review. No refund has been issued.'
+    : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review.'
     : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
     : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.';
   const statusPill = <p className="s14-pill" data-tone={paid ? 'paid' : pending ? 'pending' : 'unpaid'} role="status">
@@ -303,6 +324,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
             data-complete={index < foodSteps.findIndex(([step]) => step === currentFood) || undefined}
             aria-current={value === currentFood ? 'step' : undefined}>{label}</li>)}
         </ol>}
+        {refundMessage && <p className="s13-message" role="status">{refundMessage}</p>}
         <p className="s13-message">{liveFood && currentFood === 'cancelled' ? 'Ask staff about this order.' : paidMessage}</p>
       </section> : pending ? <>
         <section className="s14-card s14-pending" aria-label="Payment outcome">

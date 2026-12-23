@@ -80,7 +80,7 @@ test('the verified paid handoff offers a receipt only for the device grant', asy
 test('confirmed payment under refund review does not ask the guest to pay again', async () => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ kind: 'paid', dispatch: 'review' }) });
   render(<PaymentHandoff {...props} returned />);
-  expect(await screen.findByText(/staff for refund review/)).toHaveTextContent('No refund has been issued.');
+  expect(await screen.findByText(/staff for refund review/)).not.toHaveTextContent('No refund has been issued.');
   expect(screen.getByText('Payment Confirmed')).toBeVisible();
   expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument();
 });
@@ -211,4 +211,11 @@ test('assisted link shows no bill before explicit claim and handles a lost or us
   expect(global.fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
     { action: 'claim', key: props.attempt }, { action: 'claim', key: props.attempt },
   ]);
+});
+
+test('a completed refund is shown on the reopened confirmation', () => {
+  render(<PaymentHandoff {...props} summary={{ ...props.summary, state: 'paid', dispatch: 'review',
+    refunds: { pendingCents: 0, refundedCents: 1800, needsFollowUp: false } }} />);
+  expect(screen.getByText('A$18.00 refunded.')).toBeVisible();
+  expect(screen.queryByText(/No refund has been issued/)).toBeNull();
 });

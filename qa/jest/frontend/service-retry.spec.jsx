@@ -7,7 +7,7 @@ import { offlineTransaction } from '../../../src/state/service-offline-store';
 jest.mock('../../../src/state/staff-provider', () => ({ useStaffScope: () => ({ scope: 'staff', revision: 'a' }) }));
 jest.mock('../../../src/state/staff-session-revision', () => ({ currentStaffRevision: () => 'a' }));
 jest.mock('../../../src/state/staff-api', () => ({ staffApi: { useReplayOfflineServiceMutation: jest.fn() } }));
-jest.mock('../../../src/state/service-offline-store', () => ({ offlineTransaction: jest.fn() }));
+jest.mock('../../../src/state/service-offline-store', () => ({ offlineTransaction: jest.fn(), pruneOfflineStorage: async () => {} }));
 
 test('automatic retry drains the next batch without another poll or manual refresh', async () => {
   jest.useFakeTimers();
@@ -36,4 +36,26 @@ test('automatic retry drains the next batch without another poll or manual refre
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('a fresh queue checks manager decisions without replaying terminal reports', async () => {
+  let saved = { key: 'staff:kitchen', deviceId: 'device', edits: [
+    { status: 'conflict', conflictId: 'resolved', body: { ticketId: 'one' } },
+    { status: 'blocked', conflictId: 'open', body: { ticketId: 'two' } },
+  ] };
+  offlineTransaction.mockImplementation(async (_, update) => {
+    if (update) saved = update(saved);
+    return saved;
+  });
+  const send = jest.fn(() => ({ unwrap: async () => ({ results: [], resolvedIds: ['resolved'] }) }));
+  staffApi.useReplayOfflineServiceMutation.mockReturnValue([send, {}]);
+  const snapshot = { role: 'cook', asOf: new Date().toISOString(), rows: [], stations: [] };
+  const hook = renderHook(() => useOfflineService({
+    venue: 'bistro', role: 'kitchen', fresh: true, connected: true, snapshot, denied: false,
+  }));
+  await act(async () => {});
+  expect(send).toHaveBeenCalledWith({ venue: 'bistro', deviceId: 'device', conflictIds: ['resolved', 'open'] });
+  expect(send.mock.calls.every(([body]) => !body.actions)).toBe(true);
+  expect(hook.result.current.state.edits.map(e => e.conflictId)).toEqual(['open']);
+  hook.unmount();
 });

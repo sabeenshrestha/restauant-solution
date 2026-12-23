@@ -90,8 +90,18 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
     const key = { _id: scopedRow._id, stripeSessionId: sessionId };
     const row = await bills.findOne(key, { session });
     if (!row) return { kind: 'checking' };
-    if (row.paidConfirmedAt) return outcome(row);
     const snapshot = row.dispatchSnapshot;
+    // A verified webhook retry may encounter a legacy held bill with no order.
+    // Never release a historical hold or overwrite any existing ledger records.
+    const repair = Boolean(row.paidConfirmedAt);
+    if (repair) {
+      if (row.dispatchState !== 'held' || !snapshot || row.holdRecoveredAt) return outcome(row);
+      const { orderId } = snapshot;
+      if (await db.collection('orders').findOne({ _id: orderId }, { session })) return outcome(row);
+      if (await db.collection('paymentAttempts').findOne({ orderId }, { session }) ||
+          await db.collection('refundDecisions').findOne({ orderId }, { session }) ||
+          await db.collection('tickets').findOne({ orderId }, { session })) return { kind: 'checking' };
+    }
     if (!snapshot) {
       await bills.updateOne(key, { $set: { paidConfirmedAt: now } }, { session });
       return { kind: 'paid' };
@@ -99,47 +109,49 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
     // Claim the bill before inserting outcome records. This also serialises held settlements,
     // where the invalid destination guards might not have written anything.
     // The paid marker stays private to this transaction until the whole outcome commits.
-    await bills.updateOne(key, { $set: { paidConfirmedAt: now } }, { session });
+    const paidAt = row.paidConfirmedAt ?? now;
+    await bills.updateOne(key, { $set: repair ? { holdRecoveredAt: now } : { paidConfirmedAt: now } }, { session });
     let dispatchState = 'held';
-    if (config.dispatchVenue === snapshot.venuePublicId) {
-      const stationIds = [...new Set(snapshot.lines.flatMap(line => line.components.map(part => part.stationId)))];
-      // Use writes as guards: retirement or station/table changes must not race this release.
-      const venue = await db.collection('venues').updateOne({ _id: snapshot.venueId, publicId: snapshot.venuePublicId,
-        active, 'floors.id': snapshot.floorId, 'stations.id': { $all: stationIds } }, { $inc: { sandboxDispatchSequence: 1 } }, { session });
-      const table = venue.matchedCount && await db.collection('diningTables').updateOne(
-        { _id: snapshot.tableId, venueId: snapshot.venueId, floorId: snapshot.floorId, active }, { $inc: { sandboxDispatchSequence: 1 } }, { session });
-      const refundDecisionId = table?.matchedCount ? null : createHash('sha256').update(JSON.stringify([
-        'checkout-routing-hold:v1', String(snapshot.venueId), String(snapshot.orderId),
-      ])).digest('hex');
-      const { orderId, venueId, tableId, location, lines } = snapshot;
-      await db.collection('orders').insertOne({ _id: orderId, publicId: orderId.toHexString(), venueId,
-        reference: row.reference, tableId, originalTableId: tableId, originalTableLocation: location,
-        origin: row.assistedBy ? 'staff' : 'guest', ...(row.assistedBy && { submittedBy: row.assistedBy }), sandboxTest: true, currency: 'AUD', totalCents: row.totalCents, lines,
-        paymentState: 'paid', paidAt: now, createdAt: row.createdAt,
-        ...(refundDecisionId && { dispatchHold: { refundDecisionId } }) }, { session });
-      await db.collection('paymentAttempts').insertOne({ _id: orderId, venueId, orderId,
-        status: 'succeeded', mode: 'stripe-sandbox', currency: 'AUD', amountCents: row.totalCents,
-        stripeSessionId: sessionId, paymentIntentId, refundableReservedCents: 0, refundedCents: 0, paidAt: now }, { session });
-      if (refundDecisionId) {
-        await db.collection('refundDecisions').insertOne({ _id: refundDecisionId, venueId, orderId,
-          source: 'routing_hold', suggestedCents: row.totalCents, state: 'awaiting_decision', version: 0, createdAt: now }, { session });
-      } else {
-        // Menu publication and live availability take the same venue write lock above.
-        // Read inside that transaction so a concurrent sale decision cannot use stale stock.
-        const menu = await db.collection('menus').findOne({ _id: venueId, venueId }, { session, projection: { items: 1 } });
-        const work = settlementWork(row, menu);
-        await db.collection('tickets').insertMany(work.map(({ ticket }) => ticket), { session });
-        for (const { ticket, cancelled, suggestedCents } of work) {
-          if (!cancelled) continue;
-          const cancellationId = createHash('sha256').update(JSON.stringify([
-            'checkout-availability:v1', String(venueId), String(orderId), ticket.lineId, ticket.componentId,
-          ])).digest('hex');
-          await recordCancellation(db, { _id: cancellationId, venueId, orderId, ticketId: ticket._id,
-            sourceStage: 'before_dispatch', quantity: ticket.purchasedQty, reason: 'stock', roleAtAction: 'system',
-            source: 'checkout_availability', suggestedCents, versionAfter: ticket.version, at: now }, row.reference, session);
-        }
-        dispatchState = work.some(item => item.cancelled) ? 'review' : 'sent';
+    // The frozen venue owns the payment even if dispatch was switched off.
+    // Without a matching live gate, issue a routing hold and never create tickets.
+    const dispatchEnabled = !repair && config.dispatchVenue === snapshot.venuePublicId;
+    const stationIds = [...new Set(snapshot.lines.flatMap(line => line.components.map(part => part.stationId)))];
+    // Use writes as guards: retirement or station/table changes must not race this release.
+    const venue = dispatchEnabled && await db.collection('venues').updateOne({ _id: snapshot.venueId, publicId: snapshot.venuePublicId,
+      active, 'floors.id': snapshot.floorId, 'stations.id': { $all: stationIds } }, { $inc: { sandboxDispatchSequence: 1 } }, { session });
+    const table = venue && venue.matchedCount && await db.collection('diningTables').updateOne(
+      { _id: snapshot.tableId, venueId: snapshot.venueId, floorId: snapshot.floorId, active }, { $inc: { sandboxDispatchSequence: 1 } }, { session });
+    const refundDecisionId = table && table.matchedCount ? null : createHash('sha256').update(JSON.stringify([
+      'checkout-routing-hold:v1', String(snapshot.venueId), String(snapshot.orderId),
+    ])).digest('hex');
+    const { orderId, venueId, tableId, location, lines } = snapshot;
+    await db.collection('orders').insertOne({ _id: orderId, publicId: orderId.toHexString(), venueId,
+      reference: row.reference, tableId, originalTableId: tableId, originalTableLocation: location,
+      origin: row.assistedBy ? 'staff' : 'guest', ...(row.assistedBy && { submittedBy: row.assistedBy }), sandboxTest: true, currency: 'AUD', totalCents: row.totalCents, lines,
+      paymentState: 'paid', paidAt, createdAt: row.createdAt,
+      ...(refundDecisionId && { dispatchHold: { refundDecisionId } }) }, { session });
+    await db.collection('paymentAttempts').insertOne({ _id: orderId, venueId, orderId,
+      status: 'succeeded', mode: 'stripe-sandbox', currency: 'AUD', amountCents: row.totalCents,
+      stripeSessionId: sessionId, paymentIntentId, refundableReservedCents: 0, refundedCents: 0, paidAt }, { session });
+    if (refundDecisionId) {
+      await db.collection('refundDecisions').insertOne({ _id: refundDecisionId, venueId, orderId,
+        source: 'routing_hold', suggestedCents: row.totalCents, state: 'awaiting_decision', version: 0, createdAt: now }, { session });
+    } else {
+      // Menu publication and live availability take the same venue write lock above.
+      // Read inside that transaction so a concurrent sale decision cannot use stale stock.
+      const menu = await db.collection('menus').findOne({ _id: venueId, venueId }, { session, projection: { items: 1 } });
+      const work = settlementWork(row, menu);
+      await db.collection('tickets').insertMany(work.map(({ ticket }) => ticket), { session });
+      for (const { ticket, cancelled, suggestedCents } of work) {
+        if (!cancelled) continue;
+        const cancellationId = createHash('sha256').update(JSON.stringify([
+          'checkout-availability:v1', String(venueId), String(orderId), ticket.lineId, ticket.componentId,
+        ])).digest('hex');
+        await recordCancellation(db, { _id: cancellationId, venueId, orderId, ticketId: ticket._id,
+          sourceStage: 'before_dispatch', quantity: ticket.purchasedQty, reason: 'stock', roleAtAction: 'system',
+          source: 'checkout_availability', suggestedCents, versionAfter: ticket.version, at: now }, row.reference, session);
       }
+      dispatchState = work.some(item => item.cancelled) ? 'review' : 'sent';
     }
     // Paid marker, order, tickets and refund review all commit or all roll back.
     await bills.updateOne(key, { $set: { dispatchState } }, { session });

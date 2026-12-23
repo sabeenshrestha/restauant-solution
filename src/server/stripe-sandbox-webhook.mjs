@@ -44,7 +44,9 @@ async function readRawBody(request) {
 export async function handleStripeSandboxWebhook(request, { database, env = process.env, send = fetch, now = Date.now() }) {
   const config = previewCheckoutConfig(env);
   const secret = env.STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET;
-  if (env.VERCEL_ENV !== 'preview' || !config?.dispatchVenue ||
+  // An absent dispatch gate still permits signed settlement into a hold for
+  // previously scoped Sandbox bills. Reject an explicitly different venue.
+  if (env.VERCEL_ENV !== 'preview' || !config || (!config.dispatchVenue && Boolean(env.SANDBOX_KITCHEN_DISPATCH_VENUE)) ||
       typeof secret !== 'string' || !/^whsec_[A-Za-z0-9]{16,200}$/.test(secret)) return reply(404, 'unavailable');
   const signature = request.headers.get('stripe-signature');
   if (!signature) return reply(400, 'invalid_event');
