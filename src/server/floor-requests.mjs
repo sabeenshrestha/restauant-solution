@@ -1,3 +1,4 @@
+import { listPage } from './list-page.mjs';
 import { createHash } from 'node:crypto';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 import { resolveTableQrInSnapshot, runSnapshot } from './table-qr.mjs';
@@ -71,15 +72,21 @@ async function grant(db, identity, publicId, session) {
   return { venue, access, member };
 }
 
-export async function readFloorRequests(db, identity, publicId) {
+/** @param {URLSearchParams} [params] */
+export async function readFloorRequests(db, identity, publicId, params = undefined) {
+  const page = params?.size ? listPage(params, { sort: 'createdAt', fields: { kind: kinds, state: openStates },
+    invalid: () => new FloorRequestError(400, 'invalid_request', 'Choose a valid request filter, sort or page.') }) : null;
   return runSnapshot(db, async session => {
     const { venue, access } = await grant(db, identity, publicId, session);
     const requests = db.collection('serviceRequests');
     const filter = { venueId: venue._id, kind: { $in: kinds }, state: { $in: openStates } };
     const open = await requests.countDocuments({ ...filter, state: 'open' }, { session });
     const claimed = await requests.countDocuments({ ...filter, state: 'claimed' }, { session });
-    const rows = await requests.find(filter, { session }).sort({ createdAt: 1, _id: 1 }).limit(cap).toArray();
-    return { open, claimed, canManage: access.canIssueRefund, rows: rows.map(row => ({
+    const { direction = 1, limit = cap, offset = 0, filters = {} } = page ?? {};
+    const rows = await requests.find({ ...filter, ...filters }, { session })
+      .sort({ createdAt: direction, _id: direction }).skip(offset).limit(limit + 1).toArray();
+    return { open, claimed, canManage: access.canIssueRefund,
+      ...(page && { nextOffset: rows.length > limit ? offset + limit : null }), rows: rows.slice(0, limit).map(row => ({
       id: row._id, kind: row.kind, tableLabel: row.tableLabel, floorName: row.floorName, createdAt: row.createdAt.toISOString(),
       state: row.state, mine: same(row.claimedBy, access.staffId),
     })) };

@@ -4,6 +4,36 @@
 
 Use the endpoint index to find an operation by workflow, caller or PRD feature ID. Search the YAML for the operation ID to see its exact payloads, parameters and response schemas. Update this reference alongside the contract when an operation changes. [OpenAPI contract](openapi.yaml) · [Product requirements](PRD.md) · [System design](SYSTEM_DESIGN.md)
 
+## Implemented API conventions · 23 December 2026
+
+The [route register](API_ROUTE_REVIEW.md) lists the deployed application paths supported by this code. The endpoint index below also contains planned operations. New clients should use the resource paths in the register. The older v1 paths remain aliases.
+
+All venue API calls now require the current X-Staff-Scope supplied by the signed-in workspace. A missing or stale scope returns 409 after authentication. Reload the workspace before trying again. Membership PATCH requires a quoted numeric If-Match. Existing app clients send both. Consumers relying on omitted headers must update before rollout.
+
+The shared proxy uses one-minute windows per trusted deployment source and request group. An absent trusted address uses a shared bucket. A 429 response includes Retry-After in seconds. A quota storage outage returns 503. Preserve the original operation key when retrying. Source quotas supplement the existing checkout and feedback controls.
+
+| Budget | Requests per minute |
+| --- | ---: |
+| Menu reads and checkout, separately | 2400 |
+| Staff reads | 1800 |
+| Stripe webhook | 1200 |
+| Staff writes, guest writes and staff session, separately | 600 |
+| Feedback submission and internal scheduler, separately | 120 |
+| Feedback contact | 60 |
+
+### List parameters
+
+Use limit and offset with the same filters on every page. A minus prefix reverses the sort. Duplicate keys, unsupported sort columns and unrecognised filters return 400 on these paged queries. Refresh from the start if the underlying records change.
+
+- GET /venues/{venueId}/orders with table, from and to accepts limit up to 30, offset and sort=createdAt or -createdAt. Continue with nextOffset while truncated. Exact-reference lookup remains unique and cannot be paged.
+- GET /venues/{venueId}/members with list parameters accepts limit up to 100, offset, sort=name or -name, role and status=active|inactive|invited. Paged responses return rows and nextOffset. Without parameters the original directory array is preserved.
+- GET /venues/{venueId}/requests accepts limit up to 100, offset, sort=createdAt or -createdAt, kind and state=open|claimed. Counts remain venue-wide. Without parameters the bounded active board remains intact.
+- Service tickets, feedback, conflicts, refund decisions and audit history retain cursor paging. Configuration and menu snapshots stay complete for revision checks.
+
+### Legacy checkout recovery
+
+A pilot attempt without its dispatch snapshot cannot start or resume Checkout. A verified terminal unpaid attempt can use normal retry checks. For a verified payment, the signed webhook or private status check can create a single financial hold from the saved bill. No kitchen work is inferred. A conflicting ledger, ambiguous venue or inconsistent total leaves the payment for investigation. The confirmation screen allows 45 seconds for recovery including provider discovery, then uses 15 seconds for routine paid refreshes.
+
 ## Reading a request
 
 Append the path in the index to `/api/v1`. Substitute the actual identifiers for values in braces. Requests and responses with bodies use JSON. Amounts are integer AUD cents (2400 means A$24.00). Timestamps use RFC 3339.

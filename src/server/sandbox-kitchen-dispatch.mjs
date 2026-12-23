@@ -1,7 +1,28 @@
+import { sandboxVenue, missingPilotRouting } from './sandbox-routing.mjs';
 import { createHash } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { runSnapshot } from './table-qr.mjs';
 import { recordCancellation } from './order-cancellation.mjs';
+
+// Reconstruct a financial hold from the verified bill only. Today's menu, QR
+// assignment and stations cannot tell us what was purchased in the past.
+async function legacyHold(db, row, sessionId, paymentIntentId, session) {
+  const venues = await db.collection('venues').find({ publicId: sandboxVenue },
+    { session, projection: { _id: 1 } }).limit(2).toArray();
+  const venueId = venues[0]?._id;
+  if (venues.length !== 1 || !venueId || (row.assistedVenue && !venueId.equals(row.assistedVenue))) return null;
+  if (await db.collection('paymentAttempts').findOne({ $or: [{ stripeSessionId: sessionId }, { paymentIntentId }] }, { session }) ||
+      await db.collection('orders').findOne({ venueId, reference: row.reference }, { session })) return null;
+  if (!Array.isArray(row.lines) || !row.lines.length || row.lines.some(line =>
+    !safeNumber(line.quantity, 1, 99) || !safeNumber(line.unitCents, 0, 99_999_999))) return null;
+  const lines = row.lines.map((line, index) => ({
+    id: `line-${index}`, name: line.name, quantity: line.quantity, unitPriceCents: line.unitCents,
+    totalCents: line.quantity * line.unitCents, modifiers: line.choices, components: [],
+  }));
+  if (lines.reduce((sum, line) => sum + line.totalCents, 0) !== row.totalCents) return null;
+  return { orderId: new ObjectId(), venueId, venuePublicId: sandboxVenue, tableId: null, holdOnly: true,
+    location: { label: row.table.tableLabel, floor: row.table.floorName }, lines };
+}
 
 const active = { $ne: false };
 const safeNumber = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
@@ -89,12 +110,14 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
     const bills = db.collection('guestCheckoutTests');
     const key = { _id: scopedRow._id, stripeSessionId: sessionId };
     const row = await bills.findOne(key, { session });
-    if (!row) return { kind: 'checking' };
-    const snapshot = row.dispatchSnapshot;
+    if (!row || row.cancelledAt) return { kind: 'checking' };
+    const legacy = missingPilotRouting(row);
+    const snapshot = legacy ? await legacyHold(db, row, sessionId, paymentIntentId, session) : row.dispatchSnapshot;
+    if (legacy && !snapshot) return { kind: 'checking' };
     // A verified webhook retry may encounter a legacy held bill with no order.
     // Never release a historical hold or overwrite any existing ledger records.
     const repair = Boolean(row.paidConfirmedAt);
-    if (repair) {
+    if (repair && !legacy) {
       if (row.dispatchState !== 'held' || !snapshot || row.holdRecoveredAt) return outcome(row);
       const { orderId } = snapshot;
       if (await db.collection('orders').findOne({ _id: orderId }, { session })) return outcome(row);
@@ -110,11 +133,12 @@ export async function confirmSandboxPayment(db, scopedRow, sessionId, config, pa
     // where the invalid destination guards might not have written anything.
     // The paid marker stays private to this transaction until the whole outcome commits.
     const paidAt = row.paidConfirmedAt ?? now;
-    await bills.updateOne(key, { $set: repair ? { holdRecoveredAt: now } : { paidConfirmedAt: now } }, { session });
+    await bills.updateOne(key, { $set: { paidConfirmedAt: paidAt, ...((repair || legacy) && { holdRecoveredAt: now }),
+      ...(legacy && { dispatchSnapshot: snapshot }) } }, { session });
     let dispatchState = 'held';
     // The frozen venue owns the payment even if dispatch was switched off.
     // Without a matching live gate, issue a routing hold and never create tickets.
-    const dispatchEnabled = !repair && config.dispatchVenue === snapshot.venuePublicId;
+    const dispatchEnabled = !snapshot.holdOnly && !repair && config.dispatchVenue === snapshot.venuePublicId;
     const stationIds = [...new Set(snapshot.lines.flatMap(line => line.components.map(part => part.stationId)))];
     // Use writes as guards: retirement or station/table changes must not race this release.
     const venue = dispatchEnabled && await db.collection('venues').updateOne({ _id: snapshot.venueId, publicId: snapshot.venuePublicId,

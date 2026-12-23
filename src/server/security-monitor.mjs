@@ -16,7 +16,7 @@ const rules = Object.freeze({
   feedback_queue_healthy: { threshold: 0, severity: 'info' },
   feedback_queue_disabled: { threshold: 0, severity: 'info' },
 });
-const components = new Set(['staff_callback', 'service_queue', 'venue_settings', 'refund_decisions',
+const components = new Set(['api', 'staff_callback', 'service_queue', 'venue_settings', 'refund_decisions',
   'staff_profile', 'staff_feedback', 'floor_requests', 'runner_assignments', 'staff_assisted_order', 'stripe_webhook', 'feedback_scheduler', 'feedback_health', 'staff_directory', 'guest_checkout']);
 const windowMs = 5 * 60_000;
 const schema = 'restaurant.security.v1';

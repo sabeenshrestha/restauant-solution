@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { listPage } from './list-page.mjs';
 import { ObjectId } from 'mongodb';
 import { directoryAuditTitles } from './venue-audit.mjs';
 import { activeVenue } from './staff-access.mjs';
@@ -182,7 +183,8 @@ async function authority(db, identity, publicId, session) {
   return actor;
 }
 
-function directoryRows(db, match, session) {
+function directoryRows(db, match, session, page) {
+  const direction = page?.direction ?? 1;
   return db.collection('memberships').aggregate([
     { $match: match },
     { $lookup: {
@@ -190,7 +192,8 @@ function directoryRows(db, match, session) {
       pipeline: [{ $project: { displayName: 1 } }],
     } },
     { $set: { label: { $ifNull: ['$directoryName', { $arrayElemAt: ['$staff.displayName', 0] }] } } },
-    { $sort: { label: 1, inviteEmail: 1, _id: 1 } },
+    { $sort: { label: direction, inviteEmail: direction, _id: direction } },
+    ...(page ? [{ $skip: page.offset }, { $limit: page.limit + 1 }] : []),
   ], { session });
 }
 
@@ -237,16 +240,28 @@ async function recentActions(db, venueId, actorIds) {
   return history;
 }
 
-export async function listDirectory(db, identity, venue) {
+/** @param {URLSearchParams} [params] */
+export async function listDirectory(db, identity, venue, params = undefined) {
+  const page = params?.size ? listPage(params, { sort: 'name', fields: {
+    role: ['manager', 'super_admin', 'cook', 'runner'], status: ['active', 'invited', 'inactive'],
+  }, invalid: () => new DirectoryError(400, 'Choose a valid directory filter, sort or page.') }) : null;
   const actor = await authority(db, identity, venue);
   await backfillSupersededInvitations(db, { venueId: actor.venueId, pending: true });
-  const rows = await directoryRows(db, { venueId: actor.venueId }).toArray();
+  const { role, status } = page?.filters ?? {};
+  const match = { venueId: actor.venueId, ...(role && { role }),
+    ...(status === 'invited' ? { pending: true } : status && { pending: { $ne: true }, active: status === 'active' }) };
+  const rows = await directoryRows(db, match, undefined, page).toArray();
   const history = await recentActions(db, actor.venueId, rows.filter(row => !row.unclaimed).map(row => row.staffId));
-  return rows.map(row => {
+  const entries = rows.map(row => {
     const actions = !row.unclaimed && history.get(row.staffId.toHexString());
     return { ...entry(row), ...(actions && { recentActions: actions }),
       ...(row.staffId.equals(actor.staffId) && { ownMembership: true }) };
   });
+  if (!page) return entries;
+  // Names can collide across pages, so always include the venue staff reference.
+  return { rows: entries.slice(0, page.limit).map(member => ({ ...member,
+    displayLabel: `${member.name} · Venue staff ref ${member.venueStaffRef}` })),
+    nextOffset: entries.length > page.limit ? page.offset + page.limit : null };
 }
 
 async function audit(db, session, actor, row, action, change) {

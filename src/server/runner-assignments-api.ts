@@ -39,7 +39,7 @@ export async function runnerAssignmentsRequest(req: Request, venue: string, tabl
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new RunnerAssignmentError(401, 'Sign in to continue.');
     const scope = req.headers.get('X-Staff-Scope');
-    if (scope !== null && scope !== staffScope(identity, venue)) {
+    if (scope !== staffScope(identity, venue)) {
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }

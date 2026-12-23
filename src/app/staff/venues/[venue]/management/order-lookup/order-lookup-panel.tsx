@@ -171,10 +171,18 @@ export function OrderLookupPanel({ venue, anchor }: { venue: string; anchor: num
       <h2>No matching orders or payments found</h2><p>Check the reference, choose another time window, or clear the filters.</p>
       <button type="button" className="s28-secondary" onClick={clear}>Clear Search Filters</button>
     </div>}
+    {result && filters && 'table' in filters && <nav className="s28-spread" aria-label="Order pages">
+      {!!filters.offset && <button type="button" className="s28-secondary" onClick={() => {
+        setSelected(''); setFilters({ ...filters, offset: Math.max(0, (filters.offset ?? 0) - 30) });
+      }}>Previous rounds</button>}
+      {result.nextOffset !== undefined && <button type="button" className="s28-secondary" onClick={() => {
+        setSelected(''); setFilters({ ...filters, offset: result.nextOffset });
+      }}>Next rounds</button>}
+    </nav>}
     {result && current && <div className="s28-results">
       <section className="s28-rounds" aria-label="Matching rounds">
         <header className="s28-spread"><h2>Matching Rounds ({result.rows.length}{result.truncated ? '+' : ''})</h2><small>Tap a round to inspect</small></header>
-        {result.truncated && <p>Showing the first 30 rounds. Use the exact reference to find a specific round.</p>}
+        {result.truncated && result.nextOffset === undefined && <p>Showing the first 30 rounds. Use the exact reference to find a specific round.</p>}
         <ul>{result.rows.map(round => <li key={round.id}>
           <button type="button" className="s28-card s28-round" aria-pressed={current.id === round.id} onClick={() => setSelected(round.id)}>
             <span className="s28-spread"><strong>{title(round)}</strong><Badge state={round.state} /></span>

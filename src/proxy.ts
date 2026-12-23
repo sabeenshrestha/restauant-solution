@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { type NextRequest, NextResponse } from 'next/server';
+import { apiAdmission } from './server/api-admission.mjs';
 import { feedbackReturn, staffReturnHeader } from './server/staff-return';
 
 function issuerOrigin(value: string | undefined) {
@@ -49,6 +50,10 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers } });
   response.headers.set('Content-Security-Policy', policy);
   response.headers.set('Cache-Control', 'private, no-store');
+  if (pathname.startsWith('/api/') || pathname === '/staff/session') {
+    return apiAdmission(request, pathname, async () => (await import('./server/staff-db.mjs')).staffDatabase())
+      .then(rejected => rejected ?? response);
+  }
   return response;
 }
 

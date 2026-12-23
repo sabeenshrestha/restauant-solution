@@ -8,6 +8,7 @@ import { sandboxRefundSummary, hasReceiptDevice, isReceiptDevice, receiptDeviceH
 import { admitCheckout } from './guest-checkout-security.mjs';
 import { confirmSandboxPayment, snapshotSandboxDispatch } from './sandbox-kitchen-dispatch.mjs';
 
+import { sandboxVenue, missingPilotRouting } from './sandbox-routing.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
 import { guestServiceStatus } from './ordering-control.mjs';
 
@@ -23,7 +24,6 @@ const generationFilter = row => generation(row) === 0 ? { checkoutGeneration: { 
 const maxRetries = 8;
 const sandboxSessionId = /^cs_test_[A-Za-z0-9]{10,160}$/;
 
-const sandboxVenue = 'shrestha-family-test';
 // Payment-only demos are allowed elsewhere, never at the kitchen pilot venue.
 export const requiresKitchenDispatch = venueId => venueId === sandboxVenue;
 
@@ -244,7 +244,7 @@ export async function guestCheckoutSummary(db, token, key, now = new Date(), dev
   if (!row) return null;
   const { reference, table, lines, totalCents, startedAt } = row;
   const refunds = row.paidConfirmedAt && hasReceiptDevice(row, device) ? await sandboxRefundSummary(db, row) : undefined;
-  return { reference, table, lines, totalCents, ...(row.round && { round: row.round }), ...(refunds && { refunds }), dispatch: row.dispatchState, receiptAvailable: hasReceiptDevice(row, device),
+  return { reference, table, lines, totalCents, ...(row.paidConfirmedAt && missingPilotRouting(row) && { needsReconciliation: true }), ...(row.round && { round: row.round }), ...(refunds && { refunds }), dispatch: row.dispatchState, receiptAvailable: hasReceiptDevice(row, device),
     state: row.cancelledAt ? 'expired' : row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : unopenedLinkExpired(row, now) ? 'expired' : 'ready' };
 }
 
@@ -256,6 +256,8 @@ export async function startGuestCheckout(db, token, key, now = new Date(), confi
     const row = await rows.findOne({ _id }, { session });
     if (!row) return { failure: notFound };
     if (row.cancelledAt) return { failure: close };
+    // Existing provider attempts may only be reconciled, never recreated without routing.
+    if (missingPilotRouting(row)) return { failure: close };
     if (row.paidConfirmedAt || row.stripeSessionId) return { row };
     if (row.startedAt) return mayReplay(row, now) ? { row } : { failure: close };
     if (unopenedLinkExpired(row, now)) return { failure: close };
@@ -454,7 +456,7 @@ export async function reconcileSandboxCheckoutCompletion(db, config, sessionId, 
   if (callback.origin !== config.origin || !isCheckoutChannel(token) || !validCheckoutKey(key)) return 'ignored';
   const row = await db.collection(collection).findOne({ _id: checkoutId(token, key), stripeSessionId: sessionId });
   if (!row?.startedAt || row.table?.venueId !== sandboxVenue ||
-      row.dispatchSnapshot?.venuePublicId !== sandboxVenue ||
+      (!missingPilotRouting(row) && row.dispatchSnapshot?.venuePublicId !== sandboxVenue) ||
       !matchesBill(session, config, row, `/t/${token}/pay?attempt=${key}`)) return 'ignored';
 
   // Same atomic confirmation and release as the browser-return path. Parallel
@@ -468,7 +470,7 @@ export async function recoverGuestCheckout(db, token, key, config, returnPath, s
   const row = await rows.findOne({ _id: checkoutId(token, key) });
   if (!row) return { kind: 'missing' };
   if (row.cancelledAt) return { kind: 'expired' };
-  if (row.paidConfirmedAt) return { kind: 'paid', ...(row.dispatchState && { dispatch: row.dispatchState }) };
+  if (row.paidConfirmedAt && !missingPilotRouting(row)) return { kind: 'paid', ...(row.dispatchState && { dispatch: row.dispatchState }) };
   if (!row.startedAt) return unopenedLinkExpired(row, now) ? close : { kind: 'not_started' };
   let session;
   if (row.stripeSessionId) {
@@ -485,6 +487,7 @@ export async function recoverGuestCheckout(db, token, key, config, returnPath, s
   if (isPaidSession(session)) {
     return confirmSandboxPayment(db, row, session.id, config, session.payment_intent);
   }
+  if (row.paidConfirmedAt) return { kind: 'checking' };
   if (session.status === 'expired' && session.payment_status === 'unpaid') {
     // An expired Checkout session cannot accept payment, but do not release
     // the slot while Stripe still reports an attached, unsettled intent.
@@ -498,6 +501,7 @@ export async function recoverGuestCheckout(db, token, key, config, returnPath, s
     }
     return generation(row) < maxRetries ? { kind: 'retryable', checkoutGeneration: generation(row) } : close;
   }
+  if (missingPilotRouting(row)) return { kind: 'checking' };
   const url = session.status === 'open' && session.payment_status === 'unpaid' ? checkoutUrl(session) : null;
   return url ? { kind: 'open', url } : { kind: 'checking' };
 }

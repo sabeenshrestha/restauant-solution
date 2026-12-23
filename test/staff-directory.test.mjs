@@ -103,6 +103,11 @@ test('venue administration on a MongoDB replica set', {
     await seed('cook2', 'cook');
     const cooks = (await listDirectory(db, manager, 'pilot')).filter(row => row.role === 'cook');
     assert.equal(cooks.length, 2);
+    const page = offset => listDirectory(db, manager, 'pilot', new URLSearchParams({ role: 'cook', status: 'active', sort: '-name', offset, limit: 1 }));
+    const firstPage = await page(0), lastPage = await page(firstPage.nextOffset);
+    assert.equal(lastPage.nextOffset, null);
+    assert.deepEqual([firstPage.rows[0].staffId, lastPage.rows[0].staffId], [cooks[1].staffId, cooks[0].staffId]);
+    await assert.rejects(listDirectory(db, manager, 'pilot', new URLSearchParams('role=cook&role=runner')), { status: 400 });
     assert.ok(cooks.every(row => row.name.startsWith('Venue staff ref ')));
     assert.notEqual(cooks[0].name, cooks[1].name);
     await db.collection('staffIdentities').updateOne({ _id: new ObjectId(cooks[0].staffId) },

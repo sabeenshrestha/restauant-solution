@@ -1,5 +1,15 @@
 # Pull request fix history
 
+### CR-32–CR-33 · Legacy settlement and recovery timing (23 December 2026)
+
+Base `7c093e0cf7a0e425ec52355d37dd161e70dc2a9b`. The new regressions failed on the base and passed after the fixes.
+
+- CR-32. Simulate a replacement that lost its routing snapshot, both before and after the paid marker. Block checkout resumption. Confirm a mismatched amount is ignored. Race valid provider redeliveries and browser recovery. Verify one Manager-visible held order, one successful payment attempt, one refund decision and zero tickets.
+- CR-33. Test a 31-second response using browser timers. Separately run two sequential simulated provider reads with real delays. The second finished at 16.012 seconds and returned a verified retryable result without another charge.
+- [API conventions](API_REFERENCE.md) and [route register](API_ROUTE_REVIEW.md). Review naming, replay, paging, filtering, resource hierarchy, quotas, versioning and access. The route register test checks new paths and exported methods. All 50 Next.js API routes were exercised locally with anonymous or invalid inputs, including the compatibility paths. The independent Stripe relay has separate fixture tests.
+- Regression coverage reached 98.07% server lines and 89.01% branches, 82.29% application lines and 81.00% branches. The final route register test was added after coverage and the Node suite was rerun. The separate retest included 31 Node cases, 18 payment UI tests, 85 API tests and the real-time delay check.
+- No hosted customer records were inspected or changed. Before release, validate signed Sandbox delivery and staff roles on protected Preview, check for legacy records requiring review, and verify source quotas under shared-network load.
+
 ### CR-29–CR-31 · Guest payment recovery (23 December 2026)
 
 Reviewed base `98ce154aba157c1822852f0c9ecac86fb3473894`. Tests use a disposable MongoDB replica set, simulated Stripe responses and browser timers.
