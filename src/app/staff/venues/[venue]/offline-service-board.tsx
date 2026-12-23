@@ -162,6 +162,8 @@ export function OfflineServiceBoard({ mode: role, model, connected, station: req
           Another account cannot see this queue. Reopen the board while connected to restore it after closing the app.</p></div>
         <div className="s24-actions">
           {connected && pending.length > 0 && !model.paused && <button type="button" onClick={() => model.setPaused(true)}>Pause Sync</button>}
+          {connected && resolved.some(edit => edit.status === 'blocked' && !edit.conflictId) &&
+            <button type="button" onClick={() => void model.dismissLocalBlocks()}>Clear manually reviewed blocks</button>}
           {resolved.some(edit => edit.status === 'applied') && <button type="button" onClick={() => void model.dismissApplied()}>Dismiss Applied</button>}
           <button className="s24-primary" type="button" onClick={retry}><Icon name="sync" /> Retry Sync Now</button>
         </div>

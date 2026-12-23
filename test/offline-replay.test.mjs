@@ -68,6 +68,14 @@ test('replays original staff actions once and records blocked dependencies besid
     assert.deepEqual(result.results.map(x => x.status), ['conflict','blocked','applied']);
     assert.deepEqual(await submit('runner', runnerBatch), result);
     const conflict = await db.collection('syncConflicts').findOne({ _id: result.results[0].conflictId });
+    const check = { deviceId: runnerBatch.deviceId, conflictIds: [conflict._id, result.results[1].conflictId] };
+    assert.deepEqual((await submit('runner', check)).resolvedIds, []);
+    await db.collection('syncConflicts').updateOne({ _id: conflict._id }, { $set: { state: 'resolved' } });
+    assert.deepEqual((await submit('runner', check)).resolvedIds, [conflict._id]);
+    assert.deepEqual((await submit('runner', { ...check, deviceId: randomUUID() })).resolvedIds, []);
+    assert.deepEqual((await submit('cook', check)).resolvedIds, []);
+    await assert.rejects(submit('outsider', check), { status: 403 });
+    await assert.rejects(submit('runner', { ...check, conflictIds: Array(81).fill(conflict._id) }), { status: 400 });
     assert.ok(conflict.originalActorId.equals(actors.runner.staffId));
     assert.equal(conflict.reportedFacts.quantity, 1);
     assert.equal(conflict.observedFacts.quantities.cancelled, 1);

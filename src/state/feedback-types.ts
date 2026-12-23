@@ -17,7 +17,7 @@ export type FeedbackCase = {
   latestFollowUp?: { outcome: FeedbackFollowUpOutcome; at: string };
 };
 export type FeedbackAssignee = { id: string; version: number; name: string; role: string };
-export type FeedbackStateFilter = 'new' | 'assigned' | 'resolved';
+export type FeedbackStateFilter = 'new' | 'assigned' | 'closing' | 'resolved';
 export type FeedbackInbox = { venueName: string; timeZone?: string; closureEnabled?: boolean; assignees?: FeedbackAssignee[]; hasMore: boolean; nextCursor?: string | null; previewSend?: boolean; cases: FeedbackCase[] };
 
 export type FeedbackFollowUpOutcome = 'attempted' | 'contacted' | 'not_needed';

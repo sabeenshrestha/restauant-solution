@@ -55,9 +55,9 @@ test('reuses a retry key after an uncertain response and keeps the same case', a
 });
 
 test('hides prior feedback after access is lost and does not retry a resolved case', () => {
-  query({currentData:{hasMore:true,cases:[{...row,state:'resolved',emailState:'failed'}]}});
+  query({currentData:{hasMore:true,nextCursor:'older',cases:[{...row,state:'resolved',emailState:'failed'}]}});
   const view=render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
-  expect(screen.getByText(/latest 50 cases/)).toBeVisible();
+  expect(screen.getByRole('button',{name:'Older cases'})).toBeVisible();
   expect(screen.queryByRole('button',{name:'Retry notification'})).not.toBeInTheDocument();
   query({isError:true,error:{data:{message:'Access denied'}}});
   view.rerender(<FeedbackInboxPanel venue="bistro" initialReference="" />);
@@ -157,4 +157,16 @@ test('saves a responsible manager with both the case and roster versions', async
   expect(await screen.findByText('Assignment saved.')).toBeVisible();
   expect(update).toHaveBeenCalledWith({venue:'bistro',reference:ref,version:1,
     body:{kind:'assign',assigneeId:manager.id,assigneeVersion:3}});
+});
+
+test('closure pending stays selected when paging through cases', () => {
+  query({currentData:{cases:[row],hasMore:true,nextCursor:'next'}});
+  render(<FeedbackInboxPanel venue="bistro" initialReference="" />);
+  fireEvent.click(screen.getByRole('button',{name:'Closure pending'}));
+  fireEvent.click(screen.getByRole('button',{name:'Older cases'}));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith(
+    {venue:'bistro',reference:'',state:'closing',cursor:'next'},expect.any(Object));
+  fireEvent.click(screen.getByRole('button',{name:'Newest cases'}));
+  expect(staffApi.useFeedbackInboxQuery).toHaveBeenLastCalledWith(
+    {venue:'bistro',reference:'',state:'closing'},expect.any(Object));
 });

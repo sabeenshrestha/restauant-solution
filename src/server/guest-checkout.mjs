@@ -4,7 +4,7 @@ import { priceChoices } from '../state/menu-choices.mjs';
 import { checkoutLines, reviewGuestCart } from './cart-review.mjs';
 import { publicView, readGuestMenuInSnapshot } from './menu.mjs';
 import { isTableQrToken, runSnapshot } from './table-qr.mjs';
-import { hasReceiptDevice, isReceiptDevice, receiptDeviceHash, sandboxBillId } from './guest-sandbox-receipt.mjs';
+import { sandboxRefundSummary, hasReceiptDevice, isReceiptDevice, receiptDeviceHash, sandboxBillId } from './guest-sandbox-receipt.mjs';
 import { admitCheckout } from './guest-checkout-security.mjs';
 import { confirmSandboxPayment, snapshotSandboxDispatch } from './sandbox-kitchen-dispatch.mjs';
 
@@ -23,6 +23,7 @@ const generationFilter = row => generation(row) === 0 ? { checkoutGeneration: { 
 const maxRetries = 8;
 const sandboxSessionId = /^cs_test_[A-Za-z0-9]{10,160}$/;
 
+const sandboxVenue = 'shrestha-family-test';
 export function previewCheckoutConfig(env = process.env) {
   if (env.GUEST_CHECKOUT_TEST_ENABLED !== 'true' ||
     !/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(env.STRIPE_CHECKOUT_TEST_KEY ?? '')) return null;
@@ -34,7 +35,7 @@ export function previewCheckoutConfig(env = process.env) {
       !(local && url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)))) return null;
     const dispatchVenue = env.SANDBOX_KITCHEN_DISPATCH_VENUE;
     return { origin: url.origin, key: env.STRIPE_CHECKOUT_TEST_KEY,
-      ...((local || env.VERCEL_ENV === 'preview') && dispatchVenue === 'shrestha-family-test' && { dispatchVenue }) };
+      ...((local || env.VERCEL_ENV === 'preview') && dispatchVenue === sandboxVenue && { dispatchVenue }) };
   } catch { return null; }
 }
 
@@ -43,7 +44,7 @@ const close = { kind: 'expired' };
 const mismatch = { kind: 'mismatch' };
 const checkoutId = sandboxBillId;
 const startWindow = 15 * minute;
-const unopenedLinkExpired = (row, now) => now.getTime() - row.createdAt.getTime() >= startWindow;
+const unopenedLinkExpired = (row, now) => now.getTime() - (row.renewedAt ?? row.createdAt).getTime() >= startWindow;
 const mayReplay = (row, now) => now.getTime() - row.startedAt.getTime() < 15 * minute;
 export const assistedCheckoutChannel = 'staff-assisted';
 export const renderAssistedPayQr = url => QRCode.toDataURL(url, { errorCorrectionLevel: 'M', width: 384, margin: 4 });
@@ -189,8 +190,9 @@ export async function checkAssistedSandboxBill(db, identity, venueId, key, confi
   return latest ? { ...status, bill: { totalCents: latest.totalCents } } : { kind: 'forbidden' };
 }
 
-/** @param {string} [device] */
-export async function prepareGuestCheckout(db, token, key, cart, now = new Date(), device = undefined) {
+/** @param {string} [device] @param {string} [round] */
+export async function prepareGuestCheckout(db, token, key, cart, now = new Date(), device = undefined, round = undefined) {
+  if (round !== undefined && (typeof round !== 'string' || !/^[a-f0-9]{32}$/.test(round))) return mismatch;
   const prepared = row => ({ kind: 'prepared', ...(hasReceiptDevice(row, device) && { receiptGranted: true }) });
   const _id = checkoutId(token, key);
   const cartHash = digest(JSON.stringify(cart));
@@ -198,11 +200,27 @@ export async function prepareGuestCheckout(db, token, key, cart, now = new Date(
     return await runSnapshot(db, async session => {
       const rows = db.collection(collection);
       const row = await rows.findOne({ _id }, { session });
-      if (row) return row.cartHash === cartHash ? prepared(row) : mismatch;
+      if (row) {
+        if (row.cartHash !== cartHash) return mismatch;
+        // Only the original device can renew an unopened guest bill. A provider
+        // reservation, even one without a session ID, must use reconciliation.
+        if (!row.assistedBy && !row.cancelledAt && !row.startedAt && !row.stripeSessionId && !row.paidConfirmedAt &&
+            hasReceiptDevice(row, device) && unopenedLinkExpired(row, now)) {
+          const { snapshot, lines, failure } = await readCartEligibility(db, token, cart, now, session);
+          if (failure) return failure;
+          if (JSON.stringify(snapshot.table) !== JSON.stringify(row.table) ||
+              JSON.stringify(lines) !== JSON.stringify(row.lines)) return mismatch;
+          const renewal = await rows.updateOne({ _id, startedAt: { $exists: false }, cancelledAt: { $exists: false },
+            paidConfirmedAt: { $exists: false }, stripeSessionId: { $exists: false } },
+          { $set: { renewedAt: now, ...(!row.round && round && { round }) } }, { session });
+          if (!renewal.matchedCount) return mismatch;
+        }
+        return prepared(row);
+      }
       const { snapshot, lines, failure } = await readCartEligibility(db, token, cart, now, session);
       if (failure) return failure;
       const receiptGrant = isReceiptDevice(device) ? { receiptDeviceHash: receiptDeviceHash(device), receiptTimeZone: snapshot.venue.timeZone ?? 'Australia/Sydney' } : {};
-      const bill = { _id, cartHash, cart, lines, table: snapshot.table, totalCents: cart.totalCents,
+      const bill = { _id, cartHash, cart, ...(round && { round }), lines, table: snapshot.table, totalCents: cart.totalCents,
         reference: `ORD-${randomBytes(4).toString('hex').toUpperCase()}`, createdAt: now, ...receiptGrant };
       await rows.insertOne(bill, { session });
       return prepared(bill);
@@ -219,7 +237,8 @@ export async function guestCheckoutSummary(db, token, key, now = new Date(), dev
   const row = await db.collection(collection).findOne({ _id: checkoutId(token, key) });
   if (!row) return null;
   const { reference, table, lines, totalCents, startedAt } = row;
-  return { reference, table, lines, totalCents, dispatch: row.dispatchState, receiptAvailable: hasReceiptDevice(row, device),
+  const refunds = row.paidConfirmedAt && hasReceiptDevice(row, device) ? await sandboxRefundSummary(db, row) : undefined;
+  return { reference, table, lines, totalCents, ...(row.round && { round: row.round }), ...(refunds && { refunds }), dispatch: row.dispatchState, receiptAvailable: hasReceiptDevice(row, device),
     state: row.cancelledAt ? 'expired' : row.paidConfirmedAt ? 'paid' : startedAt ? mayReplay(row, now) ? 'started' : 'uncertain' : unopenedLinkExpired(row, now) ? 'expired' : 'ready' };
 }
 
@@ -321,8 +340,9 @@ export async function retryGuestCheckout(db, token, key, config, returnPath, exp
   });
 }
 
-function callbackUrl(config, returnPath, state) {
+function callbackUrl(config, returnPath, state, row) {
   const url = new URL(returnPath, config.origin);
+  if (row.round) url.searchParams.set('round', row.round);
   url.searchParams.set('stripe', state);
   return url.href;
 }
@@ -338,7 +358,7 @@ function checkoutUrl(session) {
 function matchesBill(session, config, row, returnPath) {
   return session?.livemode === false && session.mode === 'payment' && sandboxSessionId.test(session.id) &&
     session.amount_total === row.totalCents && session.currency === 'aud' && session.client_reference_id === row.reference &&
-    session.success_url === callbackUrl(config, returnPath, 'returned') && (generation(row) === 0
+    session.success_url === callbackUrl(config, returnPath, 'returned', row) && (generation(row) === 0
       ? session.metadata?.checkout_generation === undefined
       : session.metadata?.checkout_generation === String(generation(row)));
 }
@@ -348,7 +368,7 @@ const stripeOptions = config => ({ cache: 'no-store', signal: AbortSignal.timeou
 
 export async function stripeTestCheckout(config, row, returnPath, send = fetch) {
   const form = new URLSearchParams({ mode: 'payment', 'allowed_payment_method_types[0]': 'card',
-    success_url: callbackUrl(config, returnPath, 'returned'), cancel_url: callbackUrl(config, returnPath, 'cancelled'),
+    success_url: callbackUrl(config, returnPath, 'returned', row), cancel_url: callbackUrl(config, returnPath, 'cancelled', row),
     client_reference_id: row.reference, expires_at: String(Math.floor(row.startedAt.getTime() / 1000) + 3600) });
   if (generation(row)) form.set('metadata[checkout_generation]', String(generation(row)));
   row.lines.forEach((line, index) => {
@@ -410,7 +430,7 @@ const isPaidSession = session => session.status === 'complete' && session.paymen
  * canonical Stripe session and require the session link saved before redirect.
  */
 export async function reconcileSandboxCheckoutCompletion(db, config, sessionId, send = fetch) {
-  if (!config.dispatchVenue || typeof sessionId !== 'string' || !sandboxSessionId.test(sessionId)) return 'ignored';
+  if ((config.dispatchVenue && config.dispatchVenue !== sandboxVenue) || typeof sessionId !== 'string' || !sandboxSessionId.test(sessionId)) return 'ignored';
   const response = await send(`${stripeSessions}/${sessionId}`, stripeOptions(config));
   if (!response.ok) return 'retry';
   const session = await response.json();
@@ -424,8 +444,8 @@ export async function reconcileSandboxCheckoutCompletion(db, config, sessionId, 
   const key = callback.searchParams.get('attempt');
   if (callback.origin !== config.origin || !isCheckoutChannel(token) || !validCheckoutKey(key)) return 'ignored';
   const row = await db.collection(collection).findOne({ _id: checkoutId(token, key), stripeSessionId: sessionId });
-  if (!row?.startedAt || row.table?.venueId !== config.dispatchVenue ||
-      row.dispatchSnapshot?.venuePublicId !== config.dispatchVenue ||
+  if (!row?.startedAt || row.table?.venueId !== sandboxVenue ||
+      row.dispatchSnapshot?.venuePublicId !== sandboxVenue ||
       !matchesBill(session, config, row, `/t/${token}/pay?attempt=${key}`)) return 'ignored';
 
   // Same atomic confirmation and release as the browser-return path. Parallel

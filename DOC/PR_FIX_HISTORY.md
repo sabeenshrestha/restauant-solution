@@ -1,5 +1,17 @@
 # Pull request fix history
 
+### CR-23–CR-28 · Checkout, offline recovery and feedback (23 December 2026)
+
+Reviewed base `8b0d613d44b69163f54359836bf6ce12835a286d`. Local regression cases use synthetic records and stubbed provider replies.
+
+- CR-23 and CR-28. Recheck the same guest cart after leaving a bill unopened for 16 minutes. The original browser can renew the bill without changing its reference. Other devices and started attempts cannot renew it. A new round keeps its own cart on Stripe return and cancellation.
+- CR-24. Reconnect the original staff account and device after Manager resolution. Only confirmed resolutions leave the local queue. Tests fill all 80 slots, retain unresolved reports and separate the original actor and device. Blocks with no server report require manual coordination.
+- CR-25. Disable dispatch after reservation, then verify payment by guest return or signed Sandbox webhook. Confirm one Manager hold and no kitchen tickets even after re-enabling dispatch. A verified webhook redelivery can repair a previously held bill without an order. This does not scan or modify historical databases automatically.
+- CR-26. Compare the private receipt and reopened payment status after a refund. Both read the same verified amounts. The payment view also refreshes when focus returns and periodically for review and held orders.
+- CR-27. Browse more than 100 feedback cases and 51 pending closures, including tied timestamps. Verify that list results remain metadata-only.
+
+Repeat these flows on protected Preview before hosted sign-off. No production payment, refund or privacy gate changed.
+
 ### FB-04 hosted erasure ledger rehearsal (22 December 2026)
 
 [Draft PR #146](https://github.com/sabeenshrestha/restauant-solution/pull/146), tested harness `0edd728`: optional dedicated Atlas ledger with separate restricted writer and reader, hidden credential entry and safe diagnostics. The hosted marker ledger and local disposable restore replay passed; see [redacted evidence](../PROJECT_PROGRESS.md#fb-04-hosted-ledger-restore-rehearsal--22-december-2026). No managed backup, live feedback or release sign-off.

@@ -54,6 +54,13 @@ export function currentOfflineRows(state: OfflineState) {
   return [...rows.values()];
 }
 
+export function clearResolvedReports(state: OfflineState, deviceId: string, resolvedIds: string[]) {
+  if (deviceId !== state.deviceId || !resolvedIds.length) return state;
+  const resolved = new Set(resolvedIds);
+  return { ...state, edits: state.edits.filter(edit =>
+    !edit.conflictId || !resolved.has(edit.conflictId) || (edit.status !== 'conflict' && edit.status !== 'blocked')) };
+}
+
 export function appendOfflineEdit(state: OfflineState, role: OfflineRole, ticketId: string, expectedVersion: number,
   kind: ServiceAction['kind'], size: number, actionId: string, time: number): OfflineState {
   const row = currentOfflineRows(state).find(item => item.ticketId === ticketId);

@@ -184,6 +184,16 @@ test('attention view finds older unresolved failures, pages ties, and stays venu
     const latest = await readFeedbackInbox(db,manager,'pilot');
     assert.equal(latest.cases.length,50);
     assert.ok(latest.cases.every(item => item.emailState==='sent'));
+    const page2 = await readFeedbackInbox(db,manager,'pilot','',{cursor:latest.nextCursor});
+    const page3 = await readFeedbackInbox(db,manager,'pilot','',{cursor:page2.nextCursor});
+    assert.equal(new Set([...latest.cases,...page2.cases,...page3.cases].map(item=>item.reference)).size,103);
+    assert.equal(page3.nextCursor,null);
+    await db.collection('feedbackCases').insertMany(Array.from({length:51},(_,i)=>row(400+i,{state:'closing'})));
+    const closing = await readFeedbackInbox(db,manager,'pilot','',{state:'closing'});
+    assert.equal(closing.cases.length,50);
+    const tail = await readFeedbackInbox(db,manager,'pilot','',{state:'closing',cursor:closing.nextCursor});
+    assert.deepEqual(tail.cases.map(item=>item.reference),[reference(400)]);
+    await assert.rejects(readFeedbackInbox(db,manager,'pilot',reference(1),{cursor:latest.nextCursor}),{status:400});
     const first = await readFeedbackInbox(db,manager,'pilot','',{view:'attention'});
     assert.equal(first.cases.length,50);
     assert.ok(first.cases.every(item => !Object.hasOwn(item, 'message') && !Object.hasOwn(item, 'tableLabel') &&

@@ -3,6 +3,10 @@
 Reference: [Restaurant Solution — Phase 1 screen review](https://stitch.withgoogle.com/projects/8063786424285650992).
 The venue navigation and management section titles share local SVG icons, with visible text labels retained. This UI pass keeps the existing feature boundaries and permissions. It does not turn a mockup into a claim that its workflow is implemented.
 
+## Recovery and inbox updates · 23 December 2026
+
+[CR-23–CR-28](PR_FIX_HISTORY.md) cover S13–S15, S24–S25 and S33–S34. Local regression checks cover expired bill renewal, new-round callbacks, verified refund totals, routing holds, resolved offline reports and feedback pagination. Hosted device verification remains separate.
+
 ## UI review and local QA · 16 December 2026
 
 Reviewed develop `83ed0ffd67d3c14074730bd3f04f0d09642e9e66` including [PR 88](https://github.com/sabeenshrestha/restauant-solution/pull/88) head `64ed8fa5e74abea4865734254dfcf756188adf0a`. [Project checks passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/49700107756) on that PR. Compared the implementation with 57 Stitch references across S01–S34, including selected compact and exception states. This was a code and layout review, not a pixel comparison of all 183 variants.
@@ -55,7 +59,7 @@ Baseline tested on [develop at 788c384](https://github.com/sabeenshrestha/restau
 | S30 Cancel unserved quantity | **Implemented** | Stitch component cards, source stage and quantity, reason and impact panel, explicit stale-ticket review, and deal-component outcome. | Hosted and pilot QA pending. Refunds and store credit stay disabled; the existing staff account header remains. |
 | S31 Refund decision and history | **Implemented (Stripe Sandbox; hosted QA pending)** | Stitch status chips and list/detail panels for Open, Pending, Completed, Follow-Up and Already Acted On, including close without refund. | Eligible Manager approvals call Stripe Sandbox only. Production and manual payouts remain disabled. Hosted approval, pending, completion and receipt comparison are still open. |
 | S32 Audit history | **Preview passed** — Search, date filtering and CSV export | Desktop chronological list and read-only detail pane; tablet and phone stack the panes. The current page is visible beside Newer/Older, with event-type filters, a clearable empty state and venue-local times. | Search staff and visible event details across history, filter by inclusive venue-local dates, and export matching records as CSV. Uses separate From/To fields instead of the mock calendar; wide exports require a narrower date range. [Hosted evidence](../PROJECT_PROGRESS.md#venue-audit-verification). Wider VEN-05 acceptance remains open. |
-| S33 Feedback inbox and notification recovery | **Passed** — Status filters, case lookup and retry | Metadata-only All/New/Assigned/Resolved and delivery-attention views, exact-reference lookup, notification status and retry. | No guest contact access, outreach logging or raw provider trace. |
+| S33 Feedback inbox and notification recovery | **Passed** — Status filters, case lookup and retry | Paginated metadata-only All/New/Assigned/Closure pending/Resolved and delivery-attention views, exact-reference lookup, notification status and retry. | No guest contact access, outreach logging or raw provider trace. |
 | S34 Case detail, assignment and closure | **Passed** — Assignment, closure guard and redaction | Staff ownership, reviewed closure confirmation and redacted resolved detail. Desktop case controls stack on tablets. | Closure requires an independently verified erasure ledger. The restore drill and FB-04 sign-off remain open. |
 
 The design uses the Stitch palette and local system typography rather than depending on externally downloaded fonts. For QA, use the disposable preview procedure in [QA_PREVIEW.md](QA_PREVIEW.md).

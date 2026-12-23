@@ -38,7 +38,8 @@ export default async function PayPage({ params, searchParams }: {
       <p>You can close this tab. Verify the order separately on the Cook board.</p>
     </main>;
   }
-  const roundQuery = typeof round === 'string' && /^[a-f0-9]{32}$/.test(round) ? `?round=${round}` : '';
+  const cartRound = summary.round ?? round;
+  const roundQuery = typeof cartRound === 'string' && /^[a-f0-9]{32}$/.test(cartRound) ? `?round=${cartRound}` : '';
   return <PaymentHandoff summary={summary} endpoint={`/api/v1/tables/${tableToken}/checkout`}
     receiptHref={tableToken !== assistedCheckoutChannel && summary.receiptAvailable ? `/t/${tableToken}/receipt?attempt=${attempt}` : undefined}
     attempt={attempt} returned={stripe === 'returned'} cancelled={stripe === 'cancelled'} cartHref={tableToken === assistedCheckoutChannel ? undefined : `/t/${tableToken}${roundQuery}#order`} />;
