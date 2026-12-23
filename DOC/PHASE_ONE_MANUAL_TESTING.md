@@ -1,8 +1,12 @@
 # Restaurant Solution • Phase One manual test and sign-off guide
 
-**Implementation baseline** [develop at b185b90](https://github.com/sabeenshrestha/restauant-solution/commit/b185b90d96052cabe806c38ee3784ddf2c47b954) · 23 December 2026 · Australia/Sydney · AUD
+**QA candidate** [develop at 972cb31](https://github.com/sabeenshrestha/restauant-solution/commit/972cb313e4108ec905e47c42c06f75f2c3e89240) · 23 December 2026 · Australia/Sydney · AUD
 
-**Current run — automated checks and anonymous Preview requests.** Start a fresh log for this candidate. Earlier physical evidence is preserved below the log. No hosted, physical, pilot or final approval is implied.
+**[Execution log](#execution-log) reconciled for all 104 cases.** The original local sign-out failure is preserved below. [QA-01 passed its local retest](#defects-and-retests) on `39cff67`. Of 77 cases without a complete run, 67 have partial evidence and 10 have no current execution recorded. Another 26 are blocked. No whole-case passes or approvals are claimed.
+
+### Earlier baseline • b185b90
+
+The following preflight results belong to [b185b90](https://github.com/sabeenshrestha/restauant-solution/commit/b185b90d96052cabe806c38ee3784ddf2c47b954). They are excluded from the current totals.
 
 **QA before the venue walkthrough** — On 23 December a temporary source copy assembled from local 6d44255 and the GitHub changes through b185b90 ran on Node 25.2.1 using local dependencies. The 41 changed source, script, config and test files matched GitHub change counts. No protected Preview or Production settings changed.
 
@@ -21,7 +25,7 @@
 
 ### Phase One finish list
 
-The [PRD](PRD.md) is the source of truth for build status. The [project tracker](../PROJECT_PROGRESS.md) records prior evidence. This guide is an execution checklist, not release approval. Keep tests below marked **Not run** until the complete case is performed on the named candidate; partial evidence does not mark the case Pass. Prior Preview passes can inform the run; they do not close the pilot gates.
+The [PRD](PRD.md) is the source of truth for build status. The [project tracker](../PROJECT_PROGRESS.md) records prior evidence. This guide is an execution checklist, not release approval. Keep partial checks under **Not run** unless a failure or blocking prerequisite is documented. Reserve **Pass** for a complete case on the named candidate. Prior Preview passes can inform the run; they do not close the pilot gates.
 
 - **Payment gate (PAY-01/02/05, ORD-02/03/04):** The existing Sandbox evidence covers return-triggered dispatch, independent payments/private receipts at one table, another round, staff-assisted phone checkout, an in-flight pause/sell-out and a verified partial refund. Earlier protected Preview passed unattended Sandbox dispatch and replay (P09), paid-but-held Manager recovery (P11), and a same-bill replacement after confirmed unpaid expiry (P03). See the project tracker for exact evidence. Repeat in candidate regression; final refund and reconciliation acceptance (D08/T06) remains open.
 - **Service and device QA (KIT, RUN, QUE, VEN, MEN):** K08 paid Cook modifier and note passed on protected Preview at `5c37b79`; the two-station deal and expediter evidence was captured earlier. See the project tracker. Repeat combined coverage in the full rehearsal. Run a simulated service to prove quantity counts, cancellation races, timely ready updates across devices, transfer and handover, held work and audit, and physical offline recovery. Targeted S18 390px/768px layout, table/draft and unpaid-link checks passed at `d8813d9` (P10). Runner and Manager independently passed unpaid link creation/cancellation and 390px/768px layout checks; changed-cart and service-unavailable recovery passed in hosted desktop. Repeat combined cases on physical devices in full rehearsal, plus printed QR and floor-help cases. The targeted physical-phone Clearing/Other help claim and completion passed on 22 December. Record covered substeps, including existing Preview offline conflict and audit passes, rather than reopening them as development.
@@ -327,16 +331,15 @@ Net settled before fees = confirmed charge − completed refunds. Record pending
 
 ## 11. Test records and approval
 
-**Run details** — Fill in a fresh copy for each candidate.
+**Run PH1-20261223-972cb31** · Evidence reconciled on 23 December 2026. Preserve this record when starting a new candidate.
 
-| Field | Enter here |
+| Field | Recorded scope |
 | --- | --- |
-| Run ID, date, venue time zone, lead and testers | |
-| Commit SHA, deployment URL, CI result and configuration revision | |
-| Environment, test venue, devices, browser versions and role allocation | |
-| Agreed peak tables, stations, concurrent orders and devices | |
-| Enabled flags, fixture IDs, approved mail recipient alias, incident contact | |
-| Evidence location, start/end times and prior run reference | |
+| Revision | [972cb31](https://github.com/sabeenshrestha/restauant-solution/commit/972cb313e4108ec905e47c42c06f75f2c3e89240) on develop. Local checkout a111693 had the same tracked tree. The launcher reused the existing build and connected to the isolated database over loopback instead of a Unix socket. The existing build ran with disposable fixtures and loopback MongoDB. |
+| Environment | QA Bistro and a separate venue, Table 12 Upstairs, QA-ORDER-12. Synthetic guest, Super Admin, Manager, Cook, Runner and other-venue Manager. No real email, charges or production changes. |
+| Tester and timing | Codex on macOS, 23 Dec 2026, Australia/Sydney. Exact run boundaries, browser version and individual event times were not retained. No physical-device run in this session. |
+| Operating limits | No approved peak load, mail recipient, incident contact or hosted configuration revision recorded for this run. No owner signatures. |
+| Evidence | Results below summarise the session. Source links identify the checks. Disposable data was removed. Earlier device evidence follows the log and is excluded from totals. |
 
 Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and approver for N/A. A missing required feature remains Blocked. Split a row for each additional role, device or variant. Keep earlier failed results and append retests.
 
@@ -383,112 +386,131 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 
 ### Execution log
 
-| Case | Status | Actual result / reference | Evidence / defect | Tester / device / time |
+| Total | Pass | Fail | Blocked | N/A | Not run |
+| --- | --- | --- | --- | --- | --- |
+| 104 | 0 | 1 | 26 | 0 | 77 |
+
+**Coverage** separates partial checks from full case status. **Partial** means at least one related step or fixture was exercised. **None** means no current execution was recorded. **Prerequisite** identifies an unavailable environment, device, approval or dependency. A14 carries the failure once. A04 retains the successful account switch and references the same defect.
+
+#### Evidence register • 23 December 2026
+
+| Key | Method and scope | Result |
+| --- | --- | --- |
+| B | In-app desktop browser, isolated venue | Guest cart, help, anonymous feedback, Manager inbox and dashboard, Runner filters, shared tabs and sign-out. Four distinct feedback references matched the inbox. |
+| I | Local HTTP and database checks | 75 page requests across five roles. Eleven management pages denied each of Cook, Runner and other-venue Manager. Service, floor and feedback writes checked separately. One order, one ticket and four feedback cases remained. |
+| G | Section 2D preflight with disposable MongoDB | 41 frontend, 88 backend and 26 Node tests passed. Includes all four [proxy tests](https://github.com/sabeenshrestha/restauant-solution/blob/972cb313e4108ec905e47c42c06f75f2c3e89240/test/qa-preview.test.mjs), resolving the earlier listener test gap. Those tests did not establish browser sign-out. |
+| R | [Additional Node regression suites](https://github.com/sabeenshrestha/restauant-solution/blob/972cb313e4108ec905e47c42c06f75f2c3e89240/test) | 68 tests passed across staff entry, profile, directory, settings, menu, table QR, ordering control, service queue, assignments, conflicts, transfer, cancellation, refunds, audit, feedback notifications and cron. G + R total 223 passed, zero failed or skipped. |
+| E | [Local security evaluator](https://github.com/sabeenshrestha/restauant-solution/blob/972cb313e4108ec905e47c42c06f75f2c3e89240/scripts/security-evaluate.mjs) | Synthetic threshold, heartbeat loss and recovery only. No live alert was sent. |
+| C | [Project checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/51321155769) and [Security checks](https://github.com/sabeenshrestha/restauant-solution/actions/runs/51321155641) | Both passed for 972cb31. CI does not grant manual acceptance. |
+
+Each source key inherits the tester, device and date above. A dash means no candidate evidence attached. [Project Progress](https://github.com/sabeenshrestha/restauant-solution/blob/972cb313e4108ec905e47c42c06f75f2c3e89240/PROJECT_PROGRESS.md) supplies earlier observations. For a retest append the variant, revision, environment, date, tester and result under [Defects and retests](#defects-and-retests).
+
+| Case | Status | Coverage | Observation and remaining work | Source |
 | --- | --- | --- | --- | --- |
-| A01 | Not run | | | |
-| A02 | Not run | | | |
-| A03 | Not run | | | |
-| A04 | Not run | | | |
-| A05 | Not run | | | |
-| A06 | Not run | | | |
-| A07 | Not run | | | |
-| A08 | Not run | | | |
-| A09 | Not run | | | |
-| A10 | Not run | | | |
-| A11 | Not run | | | |
-| A12 | Not run | | | |
-| A13 | Not run | | | |
-| A14 | Not run | | | |
-| A15 | Not run | | | |
-| V01 | Not run | | | |
-| V02 | Not run | | | |
-| V03 | Not run | | | |
-| V04 | Not run | | | |
-| V05 | Not run | | | |
-| V06 | Not run | | | |
-| V07 | Not run | | | |
-| M01 | Not run | | | |
-| M02 | Not run | | | |
-| M03 | Not run | | | |
-| M04 | Not run | | | |
-| M05 | Not run | | | |
-| G01 | Not run | | | |
-| G02 | Not run | | | |
-| G03 | Not run | | | |
-| G04 | Not run | | | |
-| P01 | Not run | | | |
-| P02 | Not run | | | |
-| P03 | Not run | | | |
-| P04 | Not run | | | |
-| P05 | Not run | | | |
-| P06 | Not run | | | |
-| P07 | Not run | | | |
-| P08 | Not run | | | |
-| P09 | Not run | | | |
-| P10 | Not run | | | |
-| P11 | Not run | | | |
-| P12 | Not run | | | |
-| P13 | Not run | | | |
-| P14 | Not run | | | |
-| P15 | Not run | | | |
-| K01 | Not run | | | |
-| K02 | Not run | | | |
-| K03 | Not run | | | |
-| K04 | Not run | | | |
-| K05 | Not run | | | |
-| K06 | Not run | | | |
-| K07 | Not run | | | |
-| K08 | Not run | | | |
-| R01 | Not run | | | |
-| R02 | Not run | | | |
-| R03 | Not run | | | |
-| H01 | Not run | | | |
-| H02 | Not run | | | |
-| O01 | Not run | | | |
-| O02 | Not run | | | |
-| O03 | Not run | | | |
-| O04 | Not run | | | |
-| O05 | Not run | | | |
-| O06 | Not run | | | |
-| O07 | Not run | | | |
-| O08 | Not run | | | |
-| O09 | Not run | | | |
-| D01 | Not run | | | |
-| D02 | Not run | | | |
-| D03 | Not run | | | |
-| D04 | Not run | | | |
-| D05 | Not run | | | |
-| D06 | Not run | | | |
-| D07 | Not run | | | |
-| D08 | Not run | | | |
-| D09 | Not run | | | |
-| D10 | Not run | | | |
-| F01 | Not run | | | |
-| F02 | Not run | | | |
-| F03 | Not run | | | |
-| F04 | Not run | | | |
-| F05 | Not run | | | |
-| F06 | Not run | | | |
-| F07 | Not run | | | |
-| F08 | Not run | | | |
-| F09 | Not run | | | |
-| F10 | Not run | | | |
-| F11 | Not run | | | |
-| X01 | Not run | | | |
-| X02 | Not run | | | |
-| X03 | Not run | | | |
-| X04 | Not run | | | |
-| X05 | Not run | | | |
-| X06 | Not run | | | |
-| T01 | Not run | | | |
-| T02 | Not run | | | |
-| T03 | Not run | | | |
-| T04 | Not run | | | |
-| T05 | Not run | | | |
-| T06 | Not run | | | |
-| U01 | Not run | | | |
-| U02 | Not run | | | |
-| U03 | Not run | | | |
+| A01 | Not run | Partial | Staff callback tests passed. Repeat hosted Cook and other role sign-ins, reopening and sign-out. | R |
+| A02 | Not run | Partial | Membership changes affected workspace access. Walk through zero, one and two venues and loss of the selected membership. | R |
+| A03 | Not run | None | Exercise cancellation, provider outage, expired sign-in and retry in the browser. | — |
+| A04 | Not run | Partial | Manager case cleared when a second tab became Runner. Callback ordering passed in fixtures. Local sign-out retest passed. Overlapping hosted Auth0 attempts and stale actions remain. | B+R |
+| A05 | Not run | Partial | Callback destination handling passed. Restricted roles could not read the case. Repeat signed-out deep links, external targets and dotted venue names. | R+I |
+| A06 | Not run | Partial | Profile regression passed. Check JPEG persistence, invalid inputs, Help, Notifications and page-specific actions in the browser. | R |
+| A07 | Not run | Partial | Directory invitation checks passed in fixtures. Complete the verified mailbox claim and identity variants. | R |
+| A08 | Blocked | Prerequisite | No approved test mailbox used. Verify sender, invitation content, delivery and failure recovery. | — |
+| A09 | Not run | Partial | Directory scope and stale updates covered in fixtures. Verify filtering, selected employee and concurrent edits in the UI. | R |
+| A10 | Not run | Partial | Returning employee logic exercised in directory tests. Run both choices and check the resulting history in the browser. | R |
+| A11 | Not run | Partial | Directory suite passed. Still need the complete legacy invitation sequence and evidence from two index upgrades. | R |
+| A12 | Not run | Partial | Shift and ticket history scope covered. Repeat clock-in and clock-out with a stale tab and inspect history. | R |
+| A13 | Not run | Partial | Eleven management pages denied Cook, Runner and the other venue Manager. Check revocation during an edit and read-only settings. | I |
+| A14 | Fail | QA-01 | QA-01 reproduced twice. The second tab retained access after failed sign-out. Original failure preserved. Local sign-out passed on 39cff67. Complete the live stale save, expiry index and timed idle and absolute expiry checks. | B+G+R |
+| A15 | Not run | Partial | MFA claim checks passed. Earlier scoped trial e49791c passed. Repeat provider challenge, recovery and revocation on this candidate. | R |
+| V01 | Not run | Partial | Settings validation and atomic persistence passed. Repeat the full Super Admin edit and reload in the UI. | R |
+| V02 | Not run | Partial | Isolated venue creation and safe retry passed in fixtures. Verify navigation and access after creation. | R |
+| V03 | Not run | Partial | Generated Table 12 link opened the right menu. Verify Super Admin download, printing and physical scan. | B+R |
+| V04 | Not run | Partial | Table QR regression passed. Repeat rotation with the old printed card and an open cart. | R |
+| V05 | Not run | Partial | Ordering-control fixtures passed. Check pause cancellation, actual pause and resumption alongside a paid ticket. | R |
+| V06 | Not run | Partial | Stale settings writes rejected. Repeat with two Super Admin editors and verify the saved revision. | R |
+| V07 | Not run | Partial | Setup page available to Manager. Verify incomplete and completed checklist states and edit permissions. | I |
+| M01 | Not run | Partial | Published catalogue validation passed. Publish the complete standard menu with images and check guest presentation. | R |
+| M02 | Not run | Partial | Menu timing tests ran. Observe real category boundaries and venue time in a browser. | R |
+| M03 | Not run | Partial | Modifier validation covered. Walk through required, optional and sold-out variants with price adjustments. | R |
+| M04 | Not run | Partial | Incompatible deal choices rejected in fixtures. Build the A$20 deal and verify the sales and routing views. | R |
+| M05 | Not run | None | Exercise filtered edits, navigation warnings and recovery of an unsaved dish draft. | — |
+| G01 | Not run | Partial | Table 12 showed Upstairs, A$18 momo, vegetarian and wheat labels and help. Check printed scan, deals, sold-out items and refresh after publication. | B |
+| G02 | Not run | None | Seeded dish had no choices. Test required size, extras, note, unavailable options and two deals. | — |
+| G03 | Not run | Partial | Two items survived reload at A$36. One verified at A$18 and removal emptied the cart. Repeat the A$58 sequence, offline review and second table. | B |
+| G04 | Not run | Partial | Sell-out propagation covered in menu tests. Repeat the price rise and modifier removal on a populated cart. | R |
+| P01 | Blocked | Prerequisite | Local payment control disabled. Create a Sandbox bill and check duplicate taps and provider totals. | — |
+| P02 | Blocked | Prerequisite | No provider checkout in this run. Complete P01 and match the payment, order and ticket. | — |
+| P03 | Blocked | Prerequisite | Earlier expiry recovery recorded in Progress. Run decline, expiry, edited notes and safe replacement on this revision. | — |
+| P04 | Blocked | Prerequisite | Requires a Sandbox payment. Interrupt the return and reconcile before retrying. | — |
+| P05 | Blocked | Prerequisite | Prior service-change tests are historical. Repeat pause, price and availability changes before and during payment. | — |
+| P06 | Blocked | Prerequisite | Requires isolated dispatch configurations. Check the two-deal split and unavailable routing. | — |
+| P07 | Blocked | Prerequisite | Earlier independent receipts and second round recorded below. Repeat full privacy and round checks on Preview. | — |
+| P08 | Blocked | Prerequisite | Assisted checkout disabled locally. Verify staff submission, guest handoff and fulfillment with Sandbox enabled. | — |
+| P09 | Blocked | Prerequisite | Earlier relay dispatch and duplicate replay passed. Repeat on the approved Sandbox relay with no guest return. | — |
+| P10 | Blocked | Prerequisite | Earlier phone and tablet layouts recorded below. Recheck both roles at both widths on enabled Preview. | — |
+| P11 | Blocked | Prerequisite | Earlier held-payment recovery recorded in Progress. Verify the paid hold and Manager recovery when routing changes mid-payment. | — |
+| P12 | Not run | Partial | Ownership and concurrent claims covered by automated checks. Repeat one link across two independent guest browsers. | G |
+| P13 | Not run | Partial | Assisted-order component tests passed. Repeat a real staff change during draft, refresh and cancellation. | G |
+| P14 | Blocked | Prerequisite | No newly dispatched paid guest order. Check automatic progress, reopen, unpaid and held states. | — |
+| P15 | Not run | Partial | Quota fixtures admitted 24, covered recovery, venue isolation and competing claims. Verify the full bill path, reset and redacted logs. | G |
+| K01 | Not run | Partial | Three sent units acknowledged once and started. Repeat with both Kitchen and Bar on the A$58 order. | I |
+| K02 | Not run | Partial | Manager expediter lookup succeeded for QA-ORDER-12. Repeat both entry paths and staged drink delivery. | I |
+| K03 | Not run | Partial | Staff views agreed on partial quantities. Earlier 25-second timing excluded. Measure both foreground views on this build. | B+I |
+| K04 | Not run | Partial | Three roles saw two ready and one preparing. After delivery the dashboard showed one each preparing, ready and served. Verify every filter total. | B+I |
+| K05 | Not run | Partial | Two-minute warning visible and overdue flag cleared on acknowledgement. Repeat around both thresholds with a disconnected Cook. | B+I |
+| K06 | Not run | Partial | Runner Upstairs and Ready for me filters showed the correct ticket. Finish the last unit, switch Cook tabs and interrupt a fresh fetch. | B |
+| K07 | Not run | Partial | Pagination fixture reached the ready item after 240 tickets. Verify 723 to 720 units, interrupted refresh and agreed peak capacity. | R |
+| K08 | Blocked | Prerequisite | Earlier paid modifier and note check recorded below. Local ticket had a note only. Repeat with the full paid customisation and deal. | — |
+| R01 | Not run | Partial | Unassigned-table service and duplicate replay succeeded. Repeat assigned delivery restrictions with two Runners. | I+R |
+| R02 | Not run | Partial | Handover regression passed. Rehearse outstanding food with two active Runner profiles and a stale delivery. | R |
+| R03 | Not run | Partial | Assignment regression passed. Deactivate an assigned Runner and inspect stale work and reassignment in the UI. | R |
+| H01 | Not run | Partial | Three independent requests appeared for both roles. Repeating water after reload found the open request. Repeat with a network interruption and after payment. | B+I |
+| H02 | Not run | Partial | Runner won the claim and Manager received 409. Repeat completion left clearing and other help open. Verify owner filters and separate assigned food rights. | B+I |
+| O01 | Not run | None | Prepare separate physical devices with cached paid work and record sync time before disconnecting. | — |
+| O02 | Not run | Partial | Offline UI and replay fixtures passed. Exercise the full Cook sequence offline and confirm a single application on reconnect. | G |
+| O03 | Not run | Partial | Runner cache fixtures passed. Earlier physical delivery replay recorded below. Repeat Runner restart and reconnect with assigned work on this revision. | G |
+| O04 | Not run | Partial | Scope and offline tests ran separately. Interrupt a queued replay across staff and venue switches on one device. | G |
+| O05 | Not run | None | Queue 13 independent actions and interrupt the first batch before reconnecting. | — |
+| O06 | Not run | Partial | Cancellation conflict exercised in a fixture. Earlier physical result below. Repeat assigned Runner cancellation and Manager review. | G |
+| O07 | Not run | Partial | Conflict resolution regression passed. Verify actual delivery reconciliation across both Runner sessions. | R |
+| O08 | Not run | Partial | Resolution guards covered in fixtures. Change assignment during review and inspect blocked dependencies and history. | R |
+| O09 | Blocked | Prerequisite | Needs an isolated tablet. Check retained data after switch, logout, revocation and expiry. | — |
+| D01 | Not run | None | Expediter lookup alone does not cover S28. Exercise reference, table and other search paths with two orders. | — |
+| D02 | Not run | Partial | Single-order transfer passed in fixtures. Repeat two-order partial service and verify updated destinations. | R |
+| D03 | Not run | Partial | Stale transfer rejected. Exercise inactive, same and foreign destinations in two sessions. | R |
+| D04 | Not run | Partial | Quantity cancellation validation and race tests passed. Repeat each stage in the browser and check the decision ledger. | R |
+| D05 | Not run | Partial | Cancellation race covered. Check the paid deal component share and reconcile the remaining main. | R |
+| D06 | Not run | Partial | Decision review without payment passed in fixtures. Verify required reason, history and remaining balance in the UI. | R |
+| D07 | Not run | Partial | Fake reservations, failure and settlement tested. Repeat the A$20 Pending sequence and verify all balances in the browser. | R |
+| D08 | Blocked | Prerequisite | Prior A$14 full and A$7.50 partial refunds recorded below. Repeat provider and receipt reconciliation with the payments owner. | — |
+| D09 | Not run | Partial | Audit suite passed. Compare venue and staff changes, history labels and search in the UI. | R |
+| D10 | Not run | None | Verify same-day venue boundaries, export contents and CSV safety on a fresh download. | — |
+| F01 | Not run | Partial | Blank form rejected. Four categories produced four unique references in the inbox. Optional table and order persisted. Verify card issuance and a physical scan. | B+I |
+| F02 | Not run | Partial | Case and outbox atomicity covered. Interrupt submission, rotate the printed card and race retirement against a pending write. | R |
+| F03 | Not run | Partial | Four queued cases visible. Reference lookup succeeded. Exercise all filters and confirm delivery to the approved test mailbox. | B+I+R |
+| F04 | Not run | Partial | Notification failure and retry fixtures passed. Verify worker retirement, attention count and retry in the UI. | R |
+| F05 | Not run | Partial | Scheduler tests and local heartbeat evaluation passed. Verify deployed drain limits, outage alert, actual mail and recovery. | R+E |
+| F06 | Not run | Partial | Manager assigned, stale update rejected with 409, reassignment succeeded and removal restored New. Three restricted roles received 403. Repeat with two live editor tabs. | B+I |
+| F07 | Not run | Partial | Browser blocked unverified closure. Synthetic closure tests passed. Verify summary rejection and redaction in a ledger-enabled browser drill. | B+G |
+| F08 | Blocked | Prerequisite | Earlier independent ledger rehearsal recorded in Progress. Restore managed backups with contact and control cases and verify erasure before access. | — |
+| F09 | Blocked | Prerequisite | Await hosted F10 and F11, verified closure and restore, and privacy owner review. | — |
+| F10 | Not run | Partial | Anonymous submission and consent component tests passed. Repeat enabled, disabled and other-venue forms in protected Preview. | B+G |
+| F11 | Not run | Partial | Restricted case access denied and contact fixtures passed. Test explicit reveal, blur, role change and closure with hosted synthetic contact. | G+I |
+| X01 | Not run | Partial | Role matrix and rejected writes covered selected routes. Complete signed-out, inactive and cross-venue controls for every protected action. | I |
+| X02 | Not run | Partial | Directory body tests passed. Stale ticket and feedback writes rejected. Finish the per-action scope and unchanged-history comparison. | G+I |
+| X03 | Blocked | Prerequisite | Earlier anonymous header checks under b185b90 are historical. Verify HTTPS headers, Auth0, QR and payment return on the candidate. | — |
+| X04 | Not run | Partial | Four denials produced no warning, five triggered warning, missing heartbeat was critical and recovery cleared it. Verify on-call receipt and closure. | E |
+| X05 | Not run | Partial | Both workflows passed. Review the commit inventory and independent ASVS evidence with the release owner. | C |
+| X06 | Blocked | Prerequisite | Requires a quarantined recovery target and approved rollback build. Complete F08 before restoring access and reconciling T06. | — |
+| T01 | Blocked | Prerequisite | Prior independent rounds below. Combine two diners, assisted handoff, interrupted confirmation and replay on one Sandbox candidate. | — |
+| T02 | Blocked | Prerequisite | Prior split and transfer below. Rehearse drink-first service, transfer and active Runner handover on one candidate. | — |
+| T03 | Blocked | Prerequisite | Requires concurrent Sandbox diners. Combine menu change, pause, cancellation and receipt reconciliation. | — |
+| T04 | Not run | None | Earlier replay below. Combine overdue alert, physical restart, double reconnect and cancellation race in one run. | — |
+| T05 | Blocked | Prerequisite | Separate help and feedback checks do not cover mail outage and closure. Rehearse with test worker and verified ledger. | — |
+| T06 | Blocked | Prerequisite | Prior four-order totals below. Agree peak load and record both update times and complete financial and quantity reconciliation. | — |
+| U01 | Not run | None | Compare all applicable S01–S34 screens and states at required widths. Earlier S18 evidence is limited to that screen. | — |
+| U02 | Not run | None | Complete keyboard-only navigation, focus, Escape, error handling and accessibility checks. | — |
+| U03 | Blocked | Prerequisite | Physical iOS, Android and tablet matrix outstanding. Repeat printed scans, payment return, help and feedback. | — |
 
 ### Previous candidate observations • excluded from current totals
 
@@ -509,9 +531,17 @@ Use **Not run**, **Pass**, **Fail**, **Blocked** or **N/A**. Record a reason and
 
 ### Defects and retests
 
-| Defect / case / severity | Setup and reproduction | Expected vs actual | Evidence | Owner and due date | Fix SHA / retest / tester |
-| --- | --- | --- | --- | --- | --- |
-| | | | | | |
+**QA-01 · High for local QA · Fixed and verified locally at `39cff67` · A14, related A04.** The [staff proxy](https://github.com/sabeenshrestha/restauant-solution/blob/972cb313e4108ec905e47c42c06f75f2c3e89240/scripts/qa/proxy.mjs#L32) at the original revision omitted the Next-Action header required by the [sign-out action](https://github.com/sabeenshrestha/restauant-solution/blob/972cb313e4108ec905e47c42c06f75f2c3e89240/src/app/staff/actions.ts#L41). No hosted failure was established.
+
+| Attempt • Codex, macOS, 23 Dec 2026 | Setup and action | Observed result | Disposition |
+| --- | --- | --- | --- |
+| Original • 972cb31 tree | Open Manager feedback. Switch to Runner in a second tab. Sign out, reload the other tab and retry sign-out there. | Account switch cleared Manager content. Both sign-out attempts showed “Something went wrong”. The second tab still loaded Runner work after reload. | Fail. Stop shared-device acceptance. |
+| Diagnostic retest • temporary proxy copy | Forward Next-Action in the staff proxy only. Open two Manager tabs and sign out in one. | Both returned to Staff sign-in. Reloading the second tab still required sign-in. | Passed only in the temporary setup. Diagnostic evidence only. |
+| Manager retest • 39cff67 | Open the Manager queue in two tabs in the same desktop browser. Sign out in one. | Both automatically reached Staff sign-in. Reload and direct navigation to the protected queue also required sign-in. | Pass for local sign-out. |
+| Role switch retest • 39cff67 | Open Manager feedback, switch the second tab to Runner and sign out there. | Both tabs switched to Deliveries, then returned to Staff sign-in. Reload and reopening the Runner URL showed no delivery data. | Pass for local sign-out. |
+| Regression • 39cff67 | Run qa-preview, staff-entry and staff-session-db tests with disposable MongoDB. | The new assertion failed before the fix. All 19 tests passed afterward. Staff page POSTs forwarded Next-Action. Guest feedback and profile API requests excluded it. A simulated stale save carried no staff session. | QA-01 closed locally. Full A04 and A14 acceptance remains pending. |
+
+Fix revision `39cff67bb414c4b550287b9d0523c0ded1e14f84` used the committed proxy with the existing application build and disposable loopback database. Original 972cb31 results and release totals remain unchanged. Hosted authentication and wall-clock expiry were outside this retest.
 
 ### Release gates
 
@@ -537,7 +567,7 @@ The following are proposed decision rules. Record the venue’s approved criteri
 
 | Decision | Candidate / date | Pass / Fail / Blocked / N/A / Not run totals | Conditions, exclusions, defects and rollback trigger | Name and signature | Outcome |
 | --- | --- | --- | --- | --- | --- |
-| QA recommendation | | | | QA lead | Pending |
+| QA recommendation | 972cb31 · 23 Dec 2026 | 0 / 1 / 26 / 0 / 77 | QA-01 fixed locally after this run. Complete remaining cases and gates before sign-off. | QA lead signature pending | No-go recommended |
 | Permission for controlled pilot | | | | Venue Manager and product owner | Pending |
 | Pilot completion | | | | Venue Manager and QA lead | Pending |
 | Financial and privacy acceptance | | | | Payments and privacy owners | Pending |
@@ -548,4 +578,3 @@ For each decision select **Go**, **Conditional go** or **No-go**. Limit any cond
 ### Project references
 
 [Phase One requirements](PRD.md) · [Screen alignment](STITCH_ALIGNMENT.md) · [Setup](../README.md) · [Disposable QA](QA_PREVIEW.md) · [Progress](../PROJECT_PROGRESS.md) · [Service contracts](API_REFERENCE.md) · [Stripe test cards](https://docs.stripe.com/testing)
-
