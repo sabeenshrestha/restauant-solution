@@ -84,7 +84,11 @@ test(`verified payments dispatch once and create one Manager recovery decision f
       orderingTokenDigest: createHash('sha256').update(token).digest('hex') });
     await db.collection('menus').insertOne({ _id: venueId, venueId, revision: 1,
       categories: [{ id: 'mains', name: 'Mains', windows: [] }], items: [{ ...solo, stationId: 'not-configured' }] });
-    assert.equal((await prepareGuestCheckout(db, token, key, draft, now)).kind, 'prepared');
+    const owner = randomBytes(32).toString('hex');
+    const beforeEdit = { ...draft, lines: [{ ...draft.lines[0], note: 'Old note' }] };
+    const earlier = new Date(+now - 16 * 60000);
+    assert.equal((await prepareGuestCheckout(db, token, key, beforeEdit, earlier, owner)).kind, 'prepared');
+    assert.equal((await prepareGuestCheckout(db, token, key, draft, now, owner)).kind, 'prepared');
     assert.equal((await startGuestCheckout(db, token, key, now, config)).failure.kind, 'routing_unavailable');
     await db.collection('menus').updateOne({ _id: venueId }, { $set: { 'items.0.stationId': 'kitchen' } });
     assert.equal((await prepareGuestCheckout(db, token, key, { ...draft,

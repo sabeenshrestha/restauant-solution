@@ -37,11 +37,15 @@ import QrCardLibraryPage from '../../../src/app/staff/venues/[venue]/management/
 import TableQrPage from '../../../src/app/staff/venues/[venue]/management/table-qr/page';
 import FeedbackQrPage from '../../../src/app/staff/venues/[venue]/management/feedback-qr/page';
 import AssistedMenu from '../../../src/app/staff/venues/[venue]/menu/page';
+import { previewCheckoutConfig } from '../../../src/server/guest-checkout.mjs';
 import TableEntry from '../../../src/app/t/[tableToken]/page';
 import TableUnavailable from '../../../src/app/t/[tableToken]/not-found';
 import FeedbackPage from '../../../src/app/feedback/[feedbackToken]/page';
 import FeedbackUnavailable from '../../../src/app/feedback/[feedbackToken]/not-found';
 
+jest.mock('../../../src/server/guest-checkout.mjs', () => ({
+  ...jest.requireActual('../../../src/server/guest-checkout.mjs'), previewCheckoutConfig: jest.fn(() => null),
+}));
 jest.mock('next/headers', () => ({ cookies: jest.fn(), headers: jest.fn() }));
 jest.mock('next/server', () => ({ NextResponse: { next: ({ request }) => request } }));
 jest.mock('next/navigation', () => ({
@@ -479,4 +483,17 @@ test('root missing-page and error fallback render without inline styles', () => 
   expect(view.container.querySelector('[style]')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(reset).toHaveBeenCalledTimes(1);
+});
+
+test('pilot cart cannot submit a payment-only draft while dispatch is disabled', async () => {
+  const venueId = 'shrestha-family-test';
+  const table = ctx({ tableToken: 'test-table' });
+  const entry = { table: { venueId, venueName: 'Bistro', tableLabel: 'Table 12', floorName: 'Upstairs' }, menu };
+  readGuestMenu.mockResolvedValueOnce(entry).mockResolvedValueOnce(entry)
+    .mockResolvedValueOnce({ ...entry, table: { ...entry.table, venueId: 'demo' } });
+  previewCheckoutConfig.mockReturnValueOnce({}).mockReturnValueOnce({ dispatchVenue: venueId }).mockReturnValueOnce({});
+  const cart = async () => (await TableEntry(table)).props.children.props;
+  expect((await cart()).checkoutUrl).toBeUndefined();
+  expect(await cart()).toMatchObject({ dispatchPreview: true, checkoutUrl: '/api/v1/tables/test-table/checkout' });
+  expect(await cart()).toMatchObject({ dispatchPreview: false, checkoutUrl: '/api/v1/tables/test-table/checkout' });
 });

@@ -1,5 +1,13 @@
 # Pull request fix history
 
+### CR-29–CR-31 · Guest payment recovery (23 December 2026)
+
+Reviewed base `98ce154aba157c1822852f0c9ecac86fb3473894`. Tests use a disposable MongoDB replica set, simulated Stripe responses and browser timers.
+
+- CR-29. Disable dispatch before first payment, retry and acceptance of a revised quote. Verify no replacement reservation and no change to the original bill. Restore routing and race two retries. Confirm one replacement, one order and one ticket for the remaining line. Previously reserved payments still use Manager holds if dispatch disappears after reservation.
+- CR-30. Renew an expired unopened guest bill after editing, removing and adding a dish note. Verify the reference and round stay fixed and the Cook sees the updated note. Reject changes from a different device, changes to the cart revision and attempts to rewrite a started bill.
+- CR-31. Keep the paid confirmation visible after dispatch and cancellation. Verify pending and completed amounts update without navigating away, a temporary outage retains the last confirmed amount, and hidden or unmounted screens stop polling.
+
 ### CR-23–CR-28 · Checkout, offline recovery and feedback (23 December 2026)
 
 Reviewed base `8b0d613d44b69163f54359836bf6ce12835a286d`. Local regression cases use synthetic records and stubbed provider replies.

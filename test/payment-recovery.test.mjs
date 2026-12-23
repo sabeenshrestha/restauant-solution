@@ -43,6 +43,10 @@ for (const channel of [token, assistedCheckoutChannel]) test(
         : await submitAssistedSandboxBill(db, identity, config.dispatchVenue, 'table', key, cart, now);
       assert.equal(preparation.kind, 'prepared');
 
+      const disabled = { ...config, dispatchVenue: undefined };
+      if (channel === token) {
+        assert.equal((await startGuestCheckout(db, channel, key, now, disabled)).failure?.kind, 'routing_unavailable');
+      }
       const { row } = await startGuestCheckout(db, channel, key, now, config);
       const checkout = { id: oldSession, livemode: false, mode: 'payment', status: 'expired',
         payment_status: 'unpaid', payment_intent: 'pi_Original', client_reference_id: row.reference,
@@ -74,6 +78,15 @@ for (const channel of [token, assistedCheckoutChannel]) test(
         assert.equal((await cancelAssistedSandboxBill(db, identity, config.dispatchVenue, key, now)).kind, 'not_cancellable');
       }
 
+      const blockedRetry = async (settings, quote) => {
+        const before = await rows.findOne({ _id: row._id });
+        const result = await retryGuestCheckout(db, channel, key, settings, path, 0, quote, provider(), retryAt);
+        assert.deepEqual(result.status, { kind: 'retry_blocked', reason: 'routing_unavailable' });
+        assert.equal(result.row, undefined);
+        assert.deepEqual(await rows.findOne({ _id: row._id }), before);
+      };
+      await blockedRetry(disabled);
+      await blockedRetry({ ...config, dispatchVenue: 'another-venue' });
       await db.collection('venues').updateOne({ _id: venueId }, { $set: { orderingPaused: true } });
       assert.deepEqual(await retry(provider()), { status: { kind: 'retry_blocked', reason: 'ordering_unavailable' } });
       await db.collection('venues').updateOne({ _id: venueId }, { $set: { orderingPaused: false } });
@@ -86,6 +99,7 @@ for (const channel of [token, assistedCheckoutChannel]) test(
       const fresh = (await retry(provider(), proposal.quote)).status;
       assert.notEqual(fresh.quote, proposal.quote);
       assert.equal(fresh.totalCents, 1100);
+      await blockedRetry(disabled, fresh.quote);
       const racers = await Promise.all([retry(provider(), fresh.quote), retry(provider(), fresh.quote)]);
       assert.equal(racers.filter(result => result.row).length, 1);
       const winner = racers.find(result => result.row).row;

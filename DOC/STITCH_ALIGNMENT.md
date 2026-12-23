@@ -5,6 +5,8 @@ The venue navigation and management section titles share local SVG icons, with v
 
 ## Recovery and inbox updates · 23 December 2026
 
+[CR-29–CR-31](PR_FIX_HISTORY.md) add local S13–S15 checks for disabled dispatch, edited notes on expired bills and refund updates after kitchen dispatch. Hosted verification remains open.
+
 [CR-23–CR-28](PR_FIX_HISTORY.md) cover S13–S15, S24–S25 and S33–S34. Local regression checks cover expired bill renewal, new-round callbacks, verified refund totals, routing holds, resolved offline reports and feedback pagination. Hosted device verification remains separate.
 
 ## UI review and local QA · 16 December 2026

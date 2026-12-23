@@ -87,6 +87,26 @@ test('Preview bill reserves one attempt, checking current service, table QR, cat
     const later = new Date(+now + 16 * 60000);
     await prepareGuestCheckout(db, token, renewalKey, cart, now, receiptDevice, round);
     const summary = () => guestCheckoutSummary(db, token, renewalKey, later, receiptDevice);
+    const noteKey = 'f'.repeat(64);
+    const withNote = note => ({ ...cart, lines: [{ ...cart.lines[0], note }] });
+    const original = withNote('Mild'), edited = withNote('Extra sauce');
+    const prepareNote = (draft, at, owner = receiptDevice) =>
+      prepareGuestCheckout(db, token, noteKey, draft, at, owner, round);
+    await prepareNote(original, now);
+    const initial = await guestCheckoutSummary(db, token, noteKey, now, receiptDevice);
+    assert.equal((await prepareNote(edited, later, otherDevice)).kind, 'mismatch');
+    assert.equal((await prepareNote({ ...edited, revision: 2 }, later)).kind, 'mismatch');
+    assert.equal((await prepareNote(edited, later)).kind, 'prepared');
+    const renewed = await guestCheckoutSummary(db, token, noteKey, later, receiptDevice);
+    assert.deepEqual(renewed, initial);
+    assert.equal((await prepareNote(edited, later)).kind, 'prepared');
+    const laterAgain = new Date(+later + 16 * 60000);
+    assert.equal((await prepareNote(cart, laterAgain)).kind, 'prepared');
+    const last = new Date(+laterAgain + 16 * 60000);
+    assert.equal((await prepareNote(edited, last)).kind, 'prepared');
+    const openedNote = await startGuestCheckout(db, token, noteKey, last, config);
+    assert.deepEqual(openedNote.row.cart, edited);
+    assert.equal((await prepareNote(original, new Date(+last + 16 * 60000))).kind, 'mismatch');
     const expired = await summary();
     assert.equal(expired.state, 'expired');
     await prepareGuestCheckout(db, token, renewalKey, cart, later, otherDevice);

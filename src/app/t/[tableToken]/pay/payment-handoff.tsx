@@ -75,7 +75,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const expired = stage === 'expired';
   const canRecover = initial === 'checking';
   const post = useCallback(async (action: 'open' | 'status' | 'retry', selection?: Recovery) => {
-    const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
+    const response = await fetch(endpoint, { method: 'POST', ...(action === 'status' && { signal: AbortSignal.timeout(15000) }), cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, key: attempt, ...(selection && { checkoutGeneration: selection.checkoutGeneration, quote: selection.quote }) }) });
     return { response, result: await response.json() as Status };
   }, [endpoint, attempt]);
@@ -126,7 +126,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   useEffect(() => {
     if (stage !== 'paid') return;
     const refresh = () => { if (!document.hidden && navigator.onLine) void check(); };
-    const timer = dispatch === 'review' || dispatch === 'held' ? window.setInterval(refresh, 30000) : undefined;
+    const timer = dispatch ? window.setInterval(refresh, 30000) : undefined;
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
     document.addEventListener('visibilitychange', refresh);
@@ -190,7 +190,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       } else if (response.status === 409) {
         setBlocked(true);
         setNotice(result.kind === 'routing_unavailable'
-          ? 'An item has no available kitchen station. Ask staff to check its menu setup. No payment was started.'
+          ? 'Kitchen routing is unavailable. Ask staff to check the venue and stations. No payment was started.'
           : cartHref ? 'The bill or table availability changed before payment. Return to your cart to check the latest details.'
           : 'This bill is no longer available at the agreed terms. Ask staff to review it. No payment was started.');
       } else {
