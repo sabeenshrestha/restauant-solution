@@ -168,9 +168,11 @@ test('a paid guest sees Cook progress update without a reload or another payment
   jest.useFakeTimers();
   try {
     const reply = progress => ({ ok: true, json: async () => ({ kind: 'progress', progress }) });
-    global.fetch = jest.fn().mockResolvedValueOnce(reply('sent'))
+    const progress = jest.fn().mockResolvedValueOnce(reply('sent'))
       .mockResolvedValueOnce(reply('preparing')).mockRejectedValueOnce(new Error('Temporary outage'))
       .mockResolvedValueOnce(reply('ready'));
+    global.fetch = jest.fn((_, init) => JSON.parse(init.body).action === 'progress' ? progress()
+      : Promise.resolve({ ok: true, json: async () => ({ kind: 'paid', dispatch: 'sent' }) }));
     const view = render(<PaymentHandoff {...props} summary={{ ...summary, state: 'paid', dispatch: 'sent' }} />);
     const card = within(screen.getByRole('region', { name: 'Food progress' }));
     const step = () => card.getAllByRole('listitem').find(x => x.getAttribute('aria-current') === 'step');
@@ -182,11 +184,12 @@ test('a paid guest sees Cook progress update without a reload or another payment
     await act(async () => { await jest.advanceTimersByTimeAsync(10000); });
     expect(step()).toHaveTextContent('Ready');
     expect(screen.getByText('Payment Confirmed')).toBeVisible();
-    expect(global.fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual(
-      Array(4).fill({ action: 'progress', key: props.attempt }));
+    const requests = global.fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(requests.filter(body => body.action === 'progress')).toEqual(Array(4).fill({ action: 'progress', key: props.attempt }));
+    expect(requests.filter(body => body.action !== 'progress')).toEqual([{ action: 'status', key: props.attempt }]);
     view.unmount();
     await act(async () => { await jest.advanceTimersByTimeAsync(20000); });
-    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(global.fetch).toHaveBeenCalledTimes(5);
   } finally { jest.useRealTimers(); }
 });
 
@@ -218,4 +221,38 @@ test('a completed refund is shown on the reopened confirmation', () => {
     refunds: { pendingCents: 0, refundedCents: 1800, needsFollowUp: false } }} />);
   expect(screen.getByText('A$18.00 refunded.')).toBeVisible();
   expect(screen.queryByText(/No refund has been issued/)).toBeNull();
+});
+
+test('a dispatched order refreshes pending and completed refunds while the guest stays on screen', async () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  try {
+    let checks = 0;
+    global.fetch = jest.fn(async (_, init) => {
+      const { action } = JSON.parse(init.body);
+      if (action === 'progress') return { ok: true, json: async () => ({ kind: 'progress', progress: 'cancelled' }) };
+      checks++;
+      if (checks === 2) throw Error('Temporary outage');
+      const refunds = checks === 1 ? { pendingCents: 1200, refundedCents: 0 } : { pendingCents: 0, refundedCents: 1200 };
+      return { ok: true, json: async () => ({ kind: 'paid', dispatch: 'sent', bill: { ...summary, refunds } }) };
+    });
+    const view = render(<PaymentHandoff {...props} summary={{ ...summary, state: 'paid', dispatch: 'sent' }} />);
+    const tick = () => act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    await tick();
+    expect(screen.getByText('A$12.00 pending verification.')).toBeVisible();
+    hidden.mockReturnValue(true);
+    await tick();
+    expect(checks).toBe(1);
+    hidden.mockReturnValue(false);
+    await tick();
+    expect(screen.getByText('A$12.00 pending verification.')).toBeVisible();
+    await tick();
+    expect(screen.getByText('A$12.00 refunded.')).toBeVisible();
+    expect(screen.queryByText(/pending verification/)).toBeNull();
+    expect(screen.getByText('Payment Confirmed')).toBeVisible();
+    expect(global.fetch.mock.calls.every(([, init]) => ['progress', 'status'].includes(JSON.parse(init.body).action))).toBe(true);
+    view.unmount();
+    await tick();
+    expect(checks).toBe(3);
+  } finally { hidden.mockRestore(); jest.useRealTimers(); }
 });

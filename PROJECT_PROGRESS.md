@@ -1,5 +1,7 @@
 # Phase 1 project progress
 
+**23 December 2026 · [CR-29–CR-31](DOC/PR_FIX_HISTORY.md)** — Local regression checks passed for dispatch-disabled payment attempts, expired bill note edits through to the Cook queue, and automatic refund refresh after dispatch. Passed 171 Node, 219 frontend and 92 backend tests, type checking and production build. Lint reported 13 warnings and no errors. Tests used an isolated database and simulated Stripe responses. Hosted Preview and Stripe Sandbox verification remain open.
+
 **23 December 2026 · [CR-23–CR-28](DOC/PR_FIX_HISTORY.md)** — Local fixes cover unopened bill renewal, offline resolution cleanup, paid routing holds, refund display, inbox pagination and another-round callbacks. Passed 171 Node, 217 frontend and 92 backend tests against isolated fixtures. Server coverage reached 98.11% of lines and 88.86% of branches. Combined application coverage reached 82.37% of lines and 80.88% of branches. Type checking, lint and production build passed. Hosted regression testing and production sign-off remain open.
 
 **Sandbox Stripe-to-kitchen (PAY-01/KIT-01):** [Hosted webhook-only dispatch, duplicate replay and paid held-order recovery passed](#hosted-webhook-and-held-payment-qa--21-december-2026). Wider routing, the integrated pilot rehearsal and live payments are still open.

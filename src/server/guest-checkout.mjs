@@ -24,6 +24,9 @@ const maxRetries = 8;
 const sandboxSessionId = /^cs_test_[A-Za-z0-9]{10,160}$/;
 
 const sandboxVenue = 'shrestha-family-test';
+// Payment-only demos are allowed elsewhere, never at the kitchen pilot venue.
+export const requiresKitchenDispatch = venueId => venueId === sandboxVenue;
+
 export function previewCheckoutConfig(env = process.env) {
   if (env.GUEST_CHECKOUT_TEST_ENABLED !== 'true' ||
     !/^(?:sk|rk)_test_[A-Za-z0-9]+$/.test(env.STRIPE_CHECKOUT_TEST_KEY ?? '')) return null;
@@ -45,6 +48,9 @@ const mismatch = { kind: 'mismatch' };
 const checkoutId = sandboxBillId;
 const startWindow = 15 * minute;
 const unopenedLinkExpired = (row, now) => now.getTime() - (row.renewedAt ?? row.createdAt).getTime() >= startWindow;
+// The cart key excludes preparation notes. Compare every other submitted field
+// before accepting a note edit on an expired, unreserved guest bill.
+const withoutNotes = cart => JSON.stringify({ ...cart, lines: cart.lines.map(line => ({ ...line, note: undefined })) });
 const mayReplay = (row, now) => now.getTime() - row.startedAt.getTime() < 15 * minute;
 export const assistedCheckoutChannel = 'staff-assisted';
 export const renderAssistedPayQr = url => QRCode.toDataURL(url, { errorCorrectionLevel: 'M', width: 384, margin: 4 });
@@ -201,20 +207,20 @@ export async function prepareGuestCheckout(db, token, key, cart, now = new Date(
       const rows = db.collection(collection);
       const row = await rows.findOne({ _id }, { session });
       if (row) {
-        if (row.cartHash !== cartHash) return mismatch;
         // Only the original device can renew an unopened guest bill. A provider
         // reservation, even one without a session ID, must use reconciliation.
         if (!row.assistedBy && !row.cancelledAt && !row.startedAt && !row.stripeSessionId && !row.paidConfirmedAt &&
             hasReceiptDevice(row, device) && unopenedLinkExpired(row, now)) {
+          if (row.cartHash !== cartHash && withoutNotes(row.cart) !== withoutNotes(cart)) return mismatch;
           const { snapshot, lines, failure } = await readCartEligibility(db, token, cart, now, session);
           if (failure) return failure;
           if (JSON.stringify(snapshot.table) !== JSON.stringify(row.table) ||
               JSON.stringify(lines) !== JSON.stringify(row.lines)) return mismatch;
-          const renewal = await rows.updateOne({ _id, startedAt: { $exists: false }, cancelledAt: { $exists: false },
+          const renewal = await rows.updateOne({ _id, cartHash: row.cartHash, startedAt: { $exists: false }, cancelledAt: { $exists: false },
             paidConfirmedAt: { $exists: false }, stripeSessionId: { $exists: false } },
-          { $set: { renewedAt: now, ...(!row.round && round && { round }) } }, { session });
+          { $set: { renewedAt: now, cart, cartHash, ...(!row.round && round && { round }) } }, { session });
           if (!renewal.matchedCount) return mismatch;
-        }
+        } else if (row.cartHash !== cartHash) return mismatch;
         return prepared(row);
       }
       const { snapshot, lines, failure } = await readCartEligibility(db, token, cart, now, session);
@@ -264,7 +270,10 @@ export async function startGuestCheckout(db, token, key, now = new Date(), confi
 
 async function reserveCheckout(db, token, row, cart, lines, snapshot, now, config, session, priorSessionId = undefined) {
   const dispatchEnabled = config?.dispatchVenue === snapshot.table.venueId;
-  if (row.assistedBy && !dispatchEnabled) return { failure: notFound };
+  // Never downgrade a routed order to a payment-only Sandbox test. Leave the
+  // expired session, generation and frozen order ID intact until routing returns.
+  if (!dispatchEnabled && (row.dispatchSnapshot || row.assistedBy || requiresKitchenDispatch(snapshot.table.venueId)))
+    return { failure: { kind: 'routing_unavailable' } };
   const tableLookup = row.assistedBy ? { _id: row.assistedTable } : { orderingTokenDigest: digest(token) };
   const dispatchSnapshot = dispatchEnabled
     ? await snapshotSandboxDispatch(db, snapshot, tableLookup, cart, lines, session) : null;
@@ -283,7 +292,7 @@ async function reserveCheckout(db, token, row, cart, lines, snapshot, now, confi
   const filter = { _id: row._id, ...generationFilter(row), paidConfirmedAt: { $exists: false },
     cancelledAt: { $exists: false }, ...(priorSessionId ? { stripeSessionId: priorSessionId } : { startedAt: { $exists: false } }) };
   const change = await db.collection(collection).updateOne(filter, { $set: updates, ...(priorSessionId && {
-    $unset: { stripeSessionId: '', ...(!dispatchSnapshot && { dispatchSnapshot: '' }) },
+    $unset: { stripeSessionId: '' },
     $push: { retiredCheckouts: { generation: generation(row), sessionId: priorSessionId, totalCents: row.totalCents, closedAt: now } },
   }) }, { session });
   if (!change.matchedCount) return { failure: { kind: 'checking' } };
