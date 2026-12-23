@@ -38,6 +38,10 @@ function send(req, res, port, origin, { cookies, cookieName, endSession, guest =
   for (const name of guest ? guestHeaders : staffHeaders) {
     if (req.headers[name] !== undefined) headers[name] = req.headers[name];
   }
+  // Next.js dispatches sign-out by action ID on the current staff page.
+  if (!guest && req.method === 'POST' && /^\/staff(?:[/?]|$)/.test(req.url) && req.headers['next-action']) {
+    headers['next-action'] = req.headers['next-action'];
+  }
   if (cookies) headers.cookie = cookies;
   const upstream = request({ host: '127.0.0.1', port, path: guest ? req.url.split('?')[0] : req.url, method: req.method, headers }, response => {
     const outbound = { ...response.headers };

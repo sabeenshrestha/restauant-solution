@@ -86,10 +86,12 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
   const upstream = createServer((req,res) => {
     req.resume();
     const headers = { 'Content-Type': 'application/json' };
-    if (req.url === '/staff/qa-signout') headers['Set-Cookie'] = ['restaurant_staff=; Max-Age=0; Path=/','restaurant_staff_revision=foo; Path=/'];
+    if (req.method === 'POST' && req.url === '/staff/venues/qa-bistro/management' &&
+        req.headers['next-action'] === 'qa-signout' && req.headers.cookie?.includes('restaurant_staff=synthetic'))
+      headers['Set-Cookie'] = ['restaurant_staff=; Max-Age=0; Path=/','restaurant_staff_revision=foo; Path=/'];
     res.writeHead(200,headers).end(JSON.stringify({cookie:req.headers.cookie ?? null,
       authorization:req.headers.authorization ?? null, host:req.headers.host, origin:req.headers.origin ?? null,
-      url:req.url, rsc:req.headers.rsc ?? null, idempotencyKey:req.headers['idempotency-key'] ?? null}));
+      url:req.url, nextAction:req.headers['next-action'], rsc:req.headers.rsc ?? null, idempotencyKey:req.headers['idempotency-key'] ?? null}));
   });
   const port = await listen(upstream);
   const secret = randomBytes(7).toString('hex');
@@ -135,11 +137,20 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     assert.deepEqual(publicReply,{cookie:null,authorization:null,host:'phone-test.example.test',origin:null,
       url:feedback,rsc:null,idempotencyKey:null});
     const submitted = await fetch(phoneUrl + '/api/v1' + feedback + '/cases', {
-      method:'POST', headers:{...inbound, origin:publicOrigin, 'idempotency-key':'qa-submission'}, body:'{}',
+      method:'POST', headers:{...inbound, origin:publicOrigin, 'idempotency-key':'qa-submission', 'Next-Action':'qa-signout'}, body:'{}',
     });
     assert.equal(submitted.status,200);
-    assert.equal((await submitted.json()).idempotencyKey,'qa-submission');
-    const logout = await fetch(`${privateUrl}/staff/qa-signout`, { headers: inbound });
+    const submission = await submitted.json();
+    assert.equal(submission.idempotencyKey, 'qa-submission');
+    assert.equal(submission.nextAction, undefined);
+
+    // QA-01: Next.js posts the sign-out action to the current workspace page.
+    const action = { method: 'POST', headers: { ...inbound, 'Next-Action': 'qa-signout' }, body: '[]' };
+    const api = await fetch(`${privateUrl}/api/v1/staff/profile`, action);
+    assert.equal((await api.json()).nextAction, undefined);
+    const workspace = `${privateUrl}/staff/venues/qa-bistro/management`;
+    const logout = await fetch(workspace, action);
+    assert.equal((await logout.json()).nextAction, 'qa-signout');
     assert.deepEqual(logout.headers.getSetCookie(),[
       `${cookieName}=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/`,
       'restaurant_staff_revision=; SameSite=Strict; Max-Age=0; Path=/staff/venues/qa-bistro',
@@ -148,6 +159,8 @@ test('staff sessions stay in the private proxy and are never forwarded by the ph
     ]);
     const replay = await fetch(`${privateUrl}/staff`, { headers: inbound });
     assert.equal((await replay.json()).cookie, null);
+    const staleSave = await fetch(`${privateUrl}/api/v1/staff/profile`, action);
+    assert.equal((await staleSave.json()).cookie, null);
     const secondBoot = await fetch(`${privateUrl}/qa/${secret}/manager`, { redirect: 'manual' });
     const secondCookie = secondBoot.headers.getSetCookie()[0].split(';')[0];
     assert.notEqual(secondCookie, cookie);
