@@ -169,7 +169,7 @@ export const staffApi = createApi({
     replayOfflineService: build.mutation<{ results: OfflineResult[]; resolvedIds?: string[] },
       { venue: string; deviceId: string } & ({ conflictIds: string[] } |
         { actions: Pick<OfflineEdit, 'body' | 'occurredAt' | 'dependsOn'>[] })>({
-        query: ({ venue, ...body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/replay`,
+        query: ({ venue, ...body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/replay-batches`,
           method: 'POST', body, timeout: 10000 }),
         invalidatesTags: (_result, _error, input) => 'actions' in input ? [{ type: 'ServiceQueue', id: input.venue }] : [],
       }),
@@ -205,7 +205,7 @@ export const staffApi = createApi({
     }),
     createVenue: build.mutation<{ id: string }, { venue: string; key: string; body: VenueSettingsInput }>({
       query: ({ venue, key, body }) => ({
-        url: `venues/${encodeURIComponent(venue)}/provision`, method: 'POST', body,
+        url: `venues/${encodeURIComponent(venue)}/venue-provisions`, method: 'POST', body,
         headers: { 'Idempotency-Key': key },
       }),
     }),
@@ -254,7 +254,7 @@ export const staffApi = createApi({
     }),
     sendPreviewFeedback: build.mutation<{ processed: boolean }, { venue: string; reference: string }>({
       query: ({ venue, reference }) => ({
-        url: `venues/${encodeURIComponent(venue)}/feedback/${encodeURIComponent(reference)}/preview-send`,
+        url: `venues/${encodeURIComponent(venue)}/feedback/${encodeURIComponent(reference)}/preview-notifications`,
         method: 'POST',
       }),
       invalidatesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],

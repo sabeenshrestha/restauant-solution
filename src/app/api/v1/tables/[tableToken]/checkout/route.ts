@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { receiptCookieName, requestReceiptDevice, sandboxBillId } from '../../../../../../server/guest-sandbox-receipt.mjs';
+import { missingPilotRouting } from '../../../../../../server/sandbox-routing.mjs';
 import { readSandboxFoodProgress } from '../../../../../../server/guest-food-progress.mjs';
 import { parseGuestCheckoutCart } from '../../../../../../server/cart-review.mjs';
 import { assistedCheckoutChannel, isCheckoutChannel, prepareGuestCheckout, guestCheckoutSummary, startGuestCheckout, retryGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
@@ -66,9 +67,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
     }
     const authorized = await authorizedCheckout(db, tableToken, key, existing);
     if (!authorized) return reply({ kind: 'unavailable' }, 404);
-    // Progress and already-paid reads never call Stripe. Do not block a paid
-    // receipt or webhook confirmation because checkout traffic was throttled.
-    if (['status', 'open', 'retry'].includes(String(input.action)) && !authorized.paidConfirmedAt &&
+    // Only unreconciled pilot payments may need a provider read after confirmation.
+    if (['status', 'open', 'retry'].includes(String(input.action)) && (!authorized.paidConfirmedAt || missingPilotRouting(authorized)) &&
         !await admitCheckout(db, authorized.table, checkoutSource(req), 'provider', authorized._id)) return throttled();
     if (input.action === 'progress') {
       const progress = await readSandboxFoodProgress(db, tableToken, key, config.dispatchVenue);

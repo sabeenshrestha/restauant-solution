@@ -67,6 +67,13 @@ test('looks up existing rounds without crossing venue or exposing payment and gu
     assert.deepEqual((await read('manager', { table: foreign, from, to })).rows, []);
     const rounds = (await read('manager', { table, from, to })).rows;
     assert.deepEqual(rounds.map(r => r.reference).sort(), ['LEGACY', 'ORD-1', 'ORD-2', 'UNVERIFIED']);
+    const page = offset => read('manager', { table, from, to, sort: '-createdAt', limit: 2, offset });
+    const first = await page(0), second = await page(first.nextOffset);
+    assert.equal(first.nextOffset, 2);
+    assert.equal(second.truncated, false);
+    assert.deepEqual([...first.rows, ...second.rows], [...rounds].reverse());
+    await assert.rejects(read('manager', { table, from, to, limit: 31 }), { status: 400 });
+    await assert.rejects(read('manager', { table, from, to, sort: 'guestEmail' }), { status: 400 });
     assert.equal(rounds.find(r => r.reference === 'ORD-2').breakdown, null);
     assert.equal(rounds.find(r => r.reference === 'UNVERIFIED').state, 'uncertain');
     assert.equal(rounds.find(r => r.reference === 'UNVERIFIED').totalCents, null);

@@ -256,3 +256,25 @@ test('a dispatched order refreshes pending and completed refunds while the guest
     expect(checks).toBe(3);
   } finally { hidden.mockRestore(); jest.useRealTimers(); }
 });
+
+test('CR-33: recovery permits two discovery pages and intent verification before timing out', async () => {
+  jest.useFakeTimers();
+  const timeout = jest.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  });
+  try {
+    global.fetch = jest.fn(async (_, { signal }) => {
+      await new Promise(resolve => setTimeout(resolve, 31000));
+      signal.throwIfAborted();
+      return { ok: true, json: async () => ({ kind: 'retryable', checkoutGeneration: 0 }) };
+    });
+    render(<PaymentHandoff {...props} returned />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(16000); });
+    expect(screen.queryByRole('button', { name: 'Try payment again' })).toBeNull();
+    await act(async () => { await jest.advanceTimersByTimeAsync(15000); });
+    expect(screen.getByRole('button', { name: 'Try payment again' })).toBeEnabled();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  } finally { timeout.mockRestore(); jest.useRealTimers(); }
+});

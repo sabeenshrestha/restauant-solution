@@ -5,6 +5,8 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { assistedCheckoutChannel, cancelAssistedSandboxBill, guestCheckoutSummary, linkStripeSession, prepareGuestCheckout,
   reconcileSandboxCheckoutCompletion, recoverGuestCheckout, retryGuestCheckout, startGuestCheckout,
   stripeTestCheckout, submitAssistedSandboxBill } from '../src/server/guest-checkout.mjs';
+import { readRefundDecisions } from '../src/server/refund-decisions.mjs';
+import { readOrderLookup } from '../src/server/order-lookup.mjs';
 import { readSandboxReceipt } from '../src/server/guest-sandbox-receipt.mjs';
 
 const now = new Date('2026-12-17T03:00:00Z');
@@ -16,7 +18,8 @@ const zone = 'Australia/Sydney';
 const stripeUrl = 'https://checkout.stripe.com/c/pay/qa';
 const identity = { issuer: 'test', subject: 'manager' };
 
-for (const channel of [token, assistedCheckoutChannel]) test(
+for (const [channel, legacy] of [[token, ''], [assistedCheckoutChannel, ''], [token, 'open'], [token, 'paid']]) test(
+  legacy ? `CR-32: legacy ${legacy} replacement without routing settles once into Manager review` :
   `S14 ${channel === token ? 'table QR' : 'assisted'} retry keeps the original bill, atomically reserves one replacement, and dispatches once`,
   { skip: !process.env.STAFF_TEST_MONGO_URI }, async () => {
     const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
@@ -125,15 +128,42 @@ for (const channel of [token, assistedCheckoutChannel]) test(
       assert.deepEqual(await stripeTestCheckout(config, winner, path, create), { id: nextSession, url: stripeUrl });
       assert.deepEqual(await stripeTestCheckout(config, winner, path, create), { id: nextSession, url: stripeUrl });
       assert.deepEqual(requests, [`s13-test-${row._id}-retry-1`, `s13-test-${row._id}-retry-1`]);
+      if (legacy) {
+        await rows.updateOne({ _id: row._id }, { $unset: { dispatchSnapshot: '' } });
+        const attempt = await startGuestCheckout(db, channel, key, retryAt, config);
+        assert.equal(attempt.row, undefined, 'never create a Stripe session without routing');
+      }
       assert.equal(await linkStripeSession(db, winner, nextSession), true);
       const getNext = async () => Response.json(next);
-      assert.equal((await retry(getNext, fresh.quote, 0)).status.kind, 'open');
+      assert.equal((await retry(getNext, fresh.quote, 0)).status.kind, legacy ? 'checking' : 'open');
 
       const paid = { ...next, status: 'complete', payment_status: 'paid', payment_intent: 'pi_Winner' };
       assert.equal(await reconcileSandboxCheckoutCompletion(db, config, oldSession, async () => Response.json({
         ...checkout, status: 'complete', payment_status: 'paid',
       })), 'ignored');
       const paidResponse = async () => Response.json(paid);
+      if (legacy) {
+        const hook = send => reconcileSandboxCheckoutCompletion(db, disabled, nextSession, send);
+        assert.equal(await hook(async () => Response.json({ ...paid, amount_total: 100 })), 'ignored');
+        assert.equal(await db.collection('orders').countDocuments(), 0);
+        if (legacy === 'paid') {
+          await rows.updateOne({ _id: row._id }, { $set: { paidConfirmedAt: now } });
+          assert.deepEqual(await recover(paidResponse), { kind: 'paid', dispatch: 'held' });
+        }
+        assert.deepEqual(await Promise.all([hook(paidResponse), hook(paidResponse), recover(paidResponse)]),
+          ['acknowledged', 'acknowledged', { kind: 'paid', dispatch: 'held' }]);
+        assert.equal(await db.collection('tickets').countDocuments(), 0);
+        for (const name of ['orders', 'paymentAttempts', 'refundDecisions']) assert.equal(await db.collection(name).countDocuments(), 1);
+        const order = await db.collection('orders').findOne({ reference: row.reference });
+        if (legacy === 'paid') assert.deepEqual(order.paidAt, now);
+        const lookup = await readOrderLookup(db, identity, config.dispatchVenue, new URLSearchParams({ reference: row.reference }), retryAt);
+        assert.equal(lookup.rows[0].heldRefundDecisionId, order.dispatchHold.refundDecisionId);
+        const review = await readRefundDecisions(db, identity, config.dispatchVenue, new URLSearchParams({ selected: order.dispatchHold.refundDecisionId }));
+        assert.equal(review.detail.suggestedCents, 1100);
+        assert.equal(review.detail.routingHeld, true);
+        assert.equal((await recover(async () => assert.fail())).dispatch, 'held');
+        return;
+      }
       assert.deepEqual(await Promise.all([
         recover(paidResponse), reconcileSandboxCheckoutCompletion(db, config, nextSession, paidResponse),
       ]), [{ kind: 'paid', dispatch: 'sent' }, 'acknowledged']);

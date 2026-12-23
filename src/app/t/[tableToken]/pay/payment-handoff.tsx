@@ -9,6 +9,7 @@ type Summary = {
   lines: { id: string; name: string; choices: string[]; quantity: number; unitCents: number }[];
   totalCents: number;
   state: string;
+  needsReconciliation?: boolean;
   refunds?: { pendingCents: number; refundedCents: number; needsFollowUp: boolean };
   dispatch?: 'sent' | 'held' | 'review';
 };
@@ -73,12 +74,14 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const location = `${bill.table.floorName} ${bill.table.tableLabel}`;
   const count = bill.lines.reduce((total, line) => total + line.quantity, 0);
   const expired = stage === 'expired';
-  const canRecover = initial === 'checking';
+  const canRecover = (initial === 'checking' && stage !== 'paid') || Boolean(summary.needsReconciliation && !dispatch);
+  // Discovery can need two 10s pages and a 10s intent read, plus database time.
+  const statusTimeout = stage === 'paid' && !canRecover ? 15000 : 45000;
   const post = useCallback(async (action: 'open' | 'status' | 'retry', selection?: Recovery) => {
-    const response = await fetch(endpoint, { method: 'POST', ...(action === 'status' && { signal: AbortSignal.timeout(15000) }), cache: 'no-store', referrerPolicy: 'no-referrer',
+    const response = await fetch(endpoint, { method: 'POST', ...(action === 'status' && { signal: AbortSignal.timeout(statusTimeout) }), cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, key: attempt, ...(selection && { checkoutGeneration: selection.checkoutGeneration, quote: selection.quote }) }) });
     return { response, result: await response.json() as Status };
-  }, [endpoint, attempt]);
+  }, [endpoint, attempt, statusTimeout]);
 
   const applyStatus = useCallback((result: Status) => {
     if (result.bill) setBill(result.bill);
@@ -222,6 +225,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
     : dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
     : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review.'
     : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
+    : summary.needsReconciliation ? 'Payment confirmed. Ask a manager to check this order before ordering again.'
     : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.';
   const statusPill = <p className="s14-pill" data-tone={paid ? 'paid' : pending ? 'pending' : 'unpaid'} role="status">
     <Icon name={paid ? 'check' : pending ? offline ? 'wifi' : 'clock' : 'alert'} />{statusLabel}

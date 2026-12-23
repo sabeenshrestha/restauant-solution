@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ venueId
     if (!feedbackEnabled()) throw new FeedbackError(404, 'Feedback QR isn’t enabled.');
     if (req.headers.get('origin') !== config.origin) throw new FeedbackError(403, 'A same-origin request is required.');
     const scope = req.headers.get('X-Staff-Scope');
-    if (scope !== null && scope !== staffScope(identity, venueId)) {
+    if (scope !== staffScope(identity, venueId)) {
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }
