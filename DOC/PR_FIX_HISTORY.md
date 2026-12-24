@@ -30,6 +30,10 @@ Reviewed base `8b0d613d44b69163f54359836bf6ce12835a286d`. Local regression cases
 
 Repeat these flows on protected Preview before hosted sign-off. No production payment, refund or privacy gate changed.
 
+### FB-03 synthetic contact eligibility (22 December 2026)
+
+An imported or legacy record could advertise a contact button with explicit consent but an unusable address. Share the existing synthetic address and consent check between exact-reference detail, reveal and follow-up; never return an address from ordinary inbox reads. Regression cases cover malformed, missing, overlong and non-synthetic addresses, absent/false/non-boolean consent and disabled/mis-scoped flags. See [QA and remaining privacy gates](../PROJECT_PROGRESS.md#fb-03-contact-eligibility--22-december-2026). Hosted QA and privacy-owner sign-off remain open. No configuration, real feedback or live release change.
+
 ### FB-04 hosted erasure ledger rehearsal (22 December 2026)
 
 [Draft PR #146](https://github.com/sabeenshrestha/restauant-solution/pull/146), tested harness `0edd728`: optional dedicated Atlas ledger with separate restricted writer and reader, hidden credential entry and safe diagnostics. The hosted marker ledger and local disposable restore replay passed; see [redacted evidence](../PROJECT_PROGRESS.md#fb-04-hosted-ledger-restore-rehearsal--22-december-2026). No managed backup, live feedback or release sign-off.

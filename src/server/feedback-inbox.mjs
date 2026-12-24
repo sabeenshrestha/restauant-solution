@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 import { newFeedbackJob, notificationId, processFeedbackNotification } from './feedback-notifications.mjs';
-import { feedbackContactQaEnabled, feedbackFollowUpOutcome } from './feedback-contact-qa.mjs';
+import { feedbackContactQaEnabled, feedbackFollowUpOutcome, consentedContact } from './feedback-contact-qa.mjs';
 
 export class FeedbackInboxError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -57,7 +57,8 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
         session,
         projection: { _id: 0, reference: 1, category: 1, state: 1, receivedAt: 1, emailState: 1,
           assigneeId: 1,
-          ...(contactQa && { 'sensitive.contactConsent': 1, 'sensitive.latestFollowUp': 1 }),
+          // Only fetch the address for an authorised exact-reference QA detail. Never return it here.
+          ...(contactQa && { 'sensitive.contactConsent': 1, 'sensitive.contactEmail': 1, 'sensitive.latestFollowUp': 1 }),
           ...(ref && { 'sensitive.message': 1, 'sensitive.tableLabel': 1, 'sensitive.orderReference': 1, summary: 1, caseVersion: 1, resolvedAt: 1, resolvedBy: 1 }) },
       })
       .sort({ receivedAt: -1, reference: -1 }).limit(51).toArray();
@@ -97,7 +98,7 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
               : row.state === 'closing' ? {} : {
                 message: row.sensitive?.message ?? '', tableLabel: row.sensitive?.tableLabel ?? '',
                 orderReference: row.sensitive?.orderReference ?? '',
-                ...(contactQa && ['new', 'assigned'].includes(row.state) && row.sensitive?.contactConsent === true && {
+                ...(contactQa && ['new', 'assigned'].includes(row.state) && consentedContact(row) && {
                   contactAvailable: true,
                   ...(feedbackFollowUpOutcome(row.sensitive.latestFollowUp?.outcome) && row.sensitive.latestFollowUp.at instanceof Date && {
                     latestFollowUp: { outcome: row.sensitive.latestFollowUp.outcome, at: row.sensitive.latestFollowUp.at.toISOString() },

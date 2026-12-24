@@ -8,4 +8,11 @@ export function feedbackContactQaEnabled(venue, env = process.env) {
 }
 
 export const syntheticFeedbackContact = /^[^\s@\p{Cc}\p{Cf}]+@example\.(?:invalid|test)$/iu;
+// Keep the detail's eligibility indicator and explicit reveal/follow-up checks identical.
+export function consentedContact(row) {
+  const email = row?.sensitive?.contactEmail;
+  return row?.sensitive?.contactConsent === true && typeof email === 'string' &&
+    email.length <= 254 && syntheticFeedbackContact.test(email) ? email : undefined;
+}
+
 export const feedbackFollowUpOutcome = value => ['attempted', 'contacted', 'not_needed'].includes(value);

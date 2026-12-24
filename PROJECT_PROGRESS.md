@@ -355,3 +355,9 @@ Super Admins can open Add venue from management and configure an independent ven
 ## Venue setup checklist
 
 A read-only Management screen summarises saved service windows and time zone, active tables on configured floors, and kitchen/bar stations. It links to the existing settings sections. Managers can inspect setup; only a Super Admin can edit settings. The checks do not determine whether ordering is open or whether menus, payments, or routing are ready. No new API, database fields, or deploy configuration. Hosted acceptance is pending.
+
+### FB-03 contact eligibility — 22 December 2026
+
+The exact-reference inbox detail now uses the same synthetic-address/explicit-consent predicate as the reveal and follow-up endpoints. List and attention views still do not fetch or expose contact fields; exact-reference responses expose the eligibility boolean, not the address. Regression assertions cover legacy/malformed/no-consent records and disabled/mis-scoped QA flags. Hosted verification remains outstanding and the independent Atlas synthetic rehearsal is not evidence of managed backup independence or privacy-owner approval.
+
+Before enabling the synthetic contact QA flag, the release owner must verify the exact dedicated ledger connection, a different replica set, restricted writer/independent reader, and separate backup/restore boundary. The runtime configuration check is only a declared release gate; independence is rechecked before an erasure write. Do not set the verified flag from syntax or reachability alone. A preflight read cannot prove durable writer access or an independent backup boundary, so this change does not add a network dependency to guest intake or inbox reads. Keep live feedback disabled until managed restore/replay evidence and privacy-owner approval exist.
