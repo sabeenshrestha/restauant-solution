@@ -130,6 +130,12 @@ S03 directory refresh (16 December) — Compared the desktop profile and staff l
 
 **S14 guest Food Progress:** On protected Preview the Cook's Naan ticket moved to Preparing while the paid guest screen stayed on Sent to Kitchen. The fix makes the guest screen read only the saved order's kitchen stage, without requesting Stripe status or changing payment state. Hosted comparison remains a separate QA step.
 
+### Pilot ordering integration QA (20 December 2026)
+
+- **Disposable MongoDB replica set; simulated Stripe only:** `test/pilot-ordering.test.mjs` covers two separate sessions, bills and browser-private receipts at the same table. Two paid bundles routed two burgers to Grill and four lemonades to Bar. Changing the published deal after Checkout opened preserved the purchased station, names, portions and amounts.
+- **No-return regression:** A simulated Stripe completion was delivered twice before the first diner's browser requested payment status. It created one order and one ticket per purchased component. The second diner remained unpaid until their own payment was verified. Together with the checkout, receipt, assisted-order and service-change suites, 15 focused tests passed.
+- **Historical hosted gap (20 December):** protected Preview initially rejected the callback. Later protected Preview evidence is recorded above in Independent diners and station routing and in [Hosted webhook and held-payment QA](#hosted-webhook-and-held-payment-qa--21-december-2026). Those prior passes do not constitute a new hosted run on this test-only PR or Production acceptance. The refreshed regression uses generated synthetic signing material, no real Stripe calls, and checks both durable payment records.
+
 ## ORD-03 / S18 Assisted ordering
 
 In progress. The protected Preview slice uses existing Sandbox dispatch configuration for the test venue. Runner, Manager and Super Admin can select a table, prepare a cart, review changed terms and generate an order-specific QR/link. The guest checks the table and AUD total, then opens the existing retry-safe Stripe Sandbox checkout. Confirmation writes at most one paid order and corresponding kitchen tickets. The test venue’s published dishes must have station routing.
