@@ -8,5 +8,7 @@ export type OfflineEdit = {
 };
 export type OfflineState = {
   key: string; deviceId: string; snapshot: ServiceQueue | null; edits: OfflineEdit[]; limited: boolean;
+  // Non-authenticating browser session change marker.
+  cacheRevision?: string;
 };
 export type OfflineResult = { actionId: string; status: Exclude<OfflineEdit['status'], 'pending'>; ticketVersion?: number; conflictId?: string };

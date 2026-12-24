@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import { staffDatabase } from '../../../server/staff-db.mjs';
 import { isTableQrToken } from '../../../server/table-qr.mjs';
 import { readGuestMenu } from '../../../server/menu.mjs';
-import { previewCheckoutConfig } from '../../../server/guest-checkout.mjs';
+import { previewCheckoutConfig, requiresKitchenDispatch } from '../../../server/guest-checkout.mjs';
 import { GuestCart } from './guest-cart';
 import '../table-entry.css';
 
@@ -34,7 +34,9 @@ export default async function TableEntry({ params, searchParams }: {
   const scope = createHash('sha256').update(`guest-cart-v1:${tableToken}${roundScope}`).digest('hex');
   const root = `/api/v1/tables/${encodeURIComponent(tableToken)}`;
   const checkout = previewCheckoutConfig();
+  const dispatchPreview = checkout?.dispatchVenue === table.venueId;
+  const canPay = checkout && (dispatchPreview || !requiresKitchenDispatch(table.venueId));
   return <main className="table-entry">
-    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} nextService={nextService} statusUrl={`${root}/menu?view=status`} reviewUrl={`${root}/cart-review`} helpUrl={`${root}/requests`} checkoutUrl={checkout ? `${root}/checkout` : undefined} dispatchPreview={checkout?.dispatchVenue === table.venueId} />
+    <GuestCart key={scope} scope={scope} menu={menu} table={table} ordering={ordering} nextService={nextService} statusUrl={`${root}/menu?view=status`} reviewUrl={`${root}/cart-review`} helpUrl={`${root}/requests`} checkoutUrl={canPay ? `${root}/checkout` : undefined} dispatchPreview={dispatchPreview} />
   </main>;
 }

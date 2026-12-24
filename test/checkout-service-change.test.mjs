@@ -87,6 +87,9 @@ test('ORD-04 preserves paid guest and assisted orders and reviews only unavailab
       const order = await db.collection('orders').findOne({ _id: row.dispatchSnapshot.orderId });
       assert.deepEqual([order.origin, order.paymentState, order.totalCents, order.lines[2].unitPriceCents],
         [origin, 'paid', 4500, 600]);
+      const ledger = await db.collection('paymentAttempts').findOne({ venueId, orderId: order._id });
+      assert.deepEqual([ledger.mode, ledger.paymentIntentId, ledger.amountCents, ledger.refundableReservedCents, ledger.refundedCents],
+        ['stripe-sandbox', 'pi_ServiceChanged', 4500, 0, 0]);
       const tickets = await db.collection('tickets').find({ orderId: order._id }).sort({ lineId: 1, componentId: 1 }).toArray();
       assert.deepEqual(tickets.map(t => [t.lineId, t.componentId, t.stages]), [
         ['line-0', 'component-0', { sent: 2 }], ['line-0', 'component-1', { cancelled: 2 }],

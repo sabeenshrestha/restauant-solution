@@ -95,3 +95,26 @@ test('table help gives in-person directions without calling the feedback endpoin
   expect(screen.getByText(/doesn’t send an immediate alert/)).toBeVisible();
   expect(globalThis.fetch).not.toHaveBeenCalled();
 });
+
+test('allows only complete explicit consent with synthetic email on the QA form', async () => {
+  globalThis.fetch.mockResolvedValue(response);
+  render(<FeedbackForm token={token} contactQa />);
+  fill();
+  fireEvent.click(screen.getByText('Optional follow-up email (testing only)'));
+  const email = screen.getByLabelText('Test email (optional)');
+  fireEvent.change(email, { target: { value: 'tester@example.invalid' } });
+  send();
+  expect(screen.getByRole('alert')).toBeVisible();
+  expect(globalThis.fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'I agree to be contacted about this feedback.' }));
+  fireEvent.change(email, { target: { value: 'not-a-test@example.com' } });
+  send();
+  expect(globalThis.fetch).not.toHaveBeenCalled();
+  fireEvent.change(email, { target: { value: 'tester@example.invalid' } });
+  send();
+  const receipt = await screen.findByRole('region', { name: 'Thank you for your feedback' });
+  expect(receipt).not.toHaveTextContent('tester@example.invalid');
+  expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).toMatchObject({
+    contactConsent: true, contactEmail: 'tester@example.invalid',
+  });
+});

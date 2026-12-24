@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { randomUUID } from 'node:crypto';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
@@ -40,7 +41,7 @@ export async function venueSettingsRequest(req: Request, venue: string) {
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new VenueSettingsError(401, 'Sign in to continue.');
     const scope = req.headers.get('X-Staff-Scope');
-    if (scope !== null && scope !== staffScope(identity, venue)) {
+    if (scope !== staffScope(identity, venue)) {
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }
@@ -64,6 +65,7 @@ export async function venueSettingsRequest(req: Request, venue: string) {
   } catch (error) {
     const known = error instanceof VenueSettingsError;
     const status = known ? error.status : 503;
+    recordStaffRejection(status, 'venue_settings');
     return Response.json({
       code: `venue_settings_${status}`,
       message: known ? error.message : 'Venue settings are temporarily unavailable.',

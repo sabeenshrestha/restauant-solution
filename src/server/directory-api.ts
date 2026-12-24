@@ -1,4 +1,6 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
+import { readDirectoryBody } from './directory-body.mjs';
 import { randomUUID } from 'node:crypto';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { staffScope } from './staff-scope.mjs';
@@ -27,7 +29,7 @@ export async function directoryRequest(
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new DirectoryError(401, 'Sign in to continue.');
     const expectedScope = req.headers.get('X-Staff-Scope');
-    if (expectedScope !== null && expectedScope !== staffScope(identity, venue))
+    if (expectedScope !== staffScope(identity, venue))
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed. Reloading the directory.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     if (req.method === 'GET' && staffId !== undefined) {
@@ -36,18 +38,15 @@ export async function directoryRequest(
       return Response.json(await reviewInvitation(await staffDatabase(), identity, venue,
         { id: staffId, version: Number(version) }), { headers });
     }
-    if (req.method === 'GET')
-      return Response.json(
-        directoryDisplayMembers(await listDirectory(await staffDatabase(), identity, venue)),
-        { headers },
-      );
+    if (req.method === 'GET') {
+      const members = await listDirectory(await staffDatabase(), identity, venue, new URL(req.url).searchParams);
+      return Response.json(Array.isArray(members) ? directoryDisplayMembers(members) : members, { headers });
+    }
     if (req.headers.get('origin') !== config.origin)
       throw new DirectoryError(403, 'A same-origin request is required.');
     if (req.headers.get('content-type')?.split(';')[0] !== 'application/json')
       throw new DirectoryError(400, 'Send JSON membership details.');
-    const body = await req.json().catch(() => {
-      throw new DirectoryError(400, 'Invalid JSON.');
-    });
+    const body = await readDirectoryBody(req);
     const db = await staffDatabase();
     if (staffId === undefined) {
       const key = req.headers.get('idempotency-key');
@@ -62,7 +61,7 @@ export async function directoryRequest(
       return Response.json({ ...invitation, emailDelivery }, { status: 201, headers });
     }
     const match = req.headers.get('if-match');
-    if (match !== null && !/^"[0-9]+"$/.test(match))
+    if (match === null || !/^"[0-9]{1,16}"$/.test(match) || !Number.isSafeInteger(Number(match.slice(1, -1))))
       throw new DirectoryError(400, 'Invalid membership version.');
     return Response.json(
       await changeMember(
@@ -71,12 +70,13 @@ export async function directoryRequest(
         venue,
         staffId,
         body,
-        match === null ? null : Number(match.slice(1, -1)),
+        Number(match.slice(1, -1)),
       ),
       { headers },
     );
   } catch (error) {
     const status = error instanceof DirectoryError ? error.status : 503;
+    recordStaffRejection(status, 'staff_directory');
     return Response.json(
       {
         code:

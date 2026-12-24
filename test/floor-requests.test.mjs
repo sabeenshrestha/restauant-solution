@@ -72,6 +72,13 @@ test('water, clearing and other help coexist, deduplicate by kind and are comple
     const clearing = (await read(manager)).rows.find(item => item.kind === 'clearing');
     assert.equal((await read(manager)).open, 2);
     assert.notEqual(clearing.id, row.id);
+    const paged = query => readFloorRequests(db, manager.identity, 'bistro', new URLSearchParams(query));
+    const first = await paged('sort=-createdAt&limit=1&state=open');
+    const second = await paged('sort=-createdAt&limit=1&state=open&offset=' + first.nextOffset);
+    assert.equal(second.nextOffset, null);
+    assert.notEqual(first.rows[0].id, second.rows[0].id);
+    assert.deepEqual((await paged('kind=water')).rows, [row]);
+    await assert.rejects(paged('limit=-1'), { status: 400 });
 
     const help = requestKey => requestTableHelp(db, t, { kind: 'other_help' }, requestKey, now);
     const helpKey = randomUUID();

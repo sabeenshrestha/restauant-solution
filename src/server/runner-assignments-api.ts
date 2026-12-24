@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
@@ -38,7 +39,7 @@ export async function runnerAssignmentsRequest(req: Request, venue: string, tabl
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new RunnerAssignmentError(401, 'Sign in to continue.');
     const scope = req.headers.get('X-Staff-Scope');
-    if (scope !== null && scope !== staffScope(identity, venue)) {
+    if (scope !== staffScope(identity, venue)) {
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }
@@ -54,6 +55,7 @@ export async function runnerAssignmentsRequest(req: Request, venue: string, tabl
       await readBody(req), Number(match.slice(1, -1))), { headers });
   } catch (error) {
     const known = error instanceof RunnerAssignmentError;
+    recordStaffRejection(known ? error.status : 503, 'runner_assignments');
     return Response.json({ message: known ? error.message : 'Table assignments are temporarily unavailable.' },
       { status: known ? error.status : 503, headers });
   }

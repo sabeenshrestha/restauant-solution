@@ -1,13 +1,14 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { staffScope } from './staff-scope.mjs';
 import { FeedbackInboxError, readFeedbackInbox, retryFeedbackNotification, sendPreviewFeedbackNotification } from './feedback-inbox.mjs';
-import { updateFeedbackCase } from './feedback-case-workflow.mjs';
+import { revealFeedbackContact, updateFeedbackCase } from './feedback-case-workflow.mjs';
 import { feedbackClosureConfigured, writeFeedbackErasure } from './feedback-erasure-ledger.mjs';
 import { notificationConfig, previewFeedbackRecipient, resendFeedback } from './feedback-notifications.mjs';
 
-const headers = { 'Cache-Control': 'private, no-store' };
+const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' };
 
 async function readCaseUpdate(req: Request) {
   const reader = req.body?.getReader();
@@ -33,7 +34,7 @@ async function readCaseUpdate(req: Request) {
   } finally { reader.releaseLock(); }
 }
 
-export async function feedbackInboxRequest(req: Request, venue: string, reference?: string, sendInPreview = false) {
+export async function feedbackInboxRequest(req: Request, venue: string, reference?: string, operation?: 'preview-send' | 'contact') {
   try {
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) throw new FeedbackInboxError(401, 'Sign in to continue.');
@@ -41,7 +42,7 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new FeedbackInboxError(401, 'Sign in to continue.');
     const scope = req.headers.get('X-Staff-Scope');
-    if ((scope !== null || req.method === 'PATCH') && scope !== staffScope(identity, venue)) {
+    if (scope !== staffScope(identity, venue)) {
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }
@@ -55,6 +56,12 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
     }
     if (req.headers.get('origin') !== config.origin)
       throw new FeedbackInboxError(403, 'A same-origin request is required.');
+    if (operation === 'contact') {
+      const match = req.headers.get('if-match');
+      if (!match || !/^"\d+"$/.test(match)) throw new FeedbackInboxError(400, 'Send the current quoted case revision.');
+      return Response.json(await revealFeedbackContact(await staffDatabase(), identity, venue, reference,
+        Number(match.slice(1, -1))), { headers });
+    }
     if (req.method === 'PATCH') {
       const match = req.headers.get('if-match');
       if (!match || !/^"\d+"$/.test(match)) throw new FeedbackInboxError(400, 'Send the current quoted case revision.');
@@ -65,7 +72,7 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
       const ledger = feedbackClosureConfigured() ? (marker: Parameters<typeof writeFeedbackErasure>[1]) => writeFeedbackErasure(db, marker) : undefined;
       return Response.json(await updateFeedbackCase(db, identity, venue, reference, Number(match.slice(1, -1)), input, ledger), { headers });
     }
-    if (sendInPreview) {
+    if (operation === 'preview-send') {
       const allowedRecipient = previewFeedbackRecipient();
       if (!allowedRecipient) throw new FeedbackInboxError(404, 'Preview test sending is not available.');
       let delivery: ReturnType<typeof notificationConfig>;
@@ -83,6 +90,7 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
       req.headers.get('Idempotency-Key')), { status: 202, headers });
   } catch (error) {
     const known = error instanceof FeedbackInboxError;
+    recordStaffRejection(known ? error.status : 503, 'staff_feedback');
     return Response.json({ message: known ? error.message : 'The feedback inbox is temporarily unavailable.' },
       { status: known ? error.status : 503, headers });
   }

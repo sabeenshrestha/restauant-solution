@@ -53,6 +53,68 @@
 .s13-security svg { color: #004340; margin-top: 2px; }
 .s13-test, .s13-message { color: #3f4947; font-size: 13px; }
 
-.s14-status { display: grid; justify-items: center; text-align: center; gap: 14px; padding: 22px 16px; }
-.s14-status > p:not(.s13-pill) { color: #3f4947; font-size: 14px; max-width: 36ch; }
-.s14-icon { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #abefe9; color: #004340; }
+/* S14 recovery shares S13 branding, but follows the mobile status layouts in Stitch. */
+.s14-page { background: #faf8f5; min-height: 100dvh; }
+.s14-page .s13-bar { background: #f4f2ef; }
+.s14-page .s13-bar > div { gap: 10px; }
+.s14-page .s13-receipt { width: 36px; }
+.s14-summary-button { border: 0; padding: 0; background: transparent; cursor: pointer; }
+.s14-main { gap: 20px; }
+.s14-intro { display: grid; gap: 12px; justify-items: start; }
+.s14-intro > p:not(.s14-pill), .s14-paid > p:not(.s14-pill) { color: #3f4947; font-size: 16px; line-height: 24px; }
+.s14-pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 650; line-height: 18px; }
+.s14-pill svg { width: 16px; height: 16px; }
+.s14-pill[data-tone="unpaid"] { background: #ffd9d5; color: #94000c; }
+.s14-pill[data-tone="pending"] { background: #ffdbca; color: #421900; }
+.s14-pill[data-tone="paid"] { background: #abefe9; color: #004340; }
+.s14-card, .s14-note { border: 1px solid #b9c6c4; border-radius: 12px; background: white; }
+.s14-bill dl, .s14-outcome dl, .s14-main dd { margin: 0; }
+.s14-bill { padding: 20px; }
+.s14-bill dl, .s14-paid-reference { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 12px; align-items: start; }
+.s14-bill dl > div:nth-child(2) { text-align: right; }
+.s14-bill dt, .s14-paid-reference dt { font-size: 12px; line-height: 17px; font-weight: 600; letter-spacing: .025em; color: #3f4947; }
+.s14-bill dd, .s14-paid-reference dd { margin-top: 2px; overflow-wrap: anywhere; font-size: 16px; line-height: 21px; font-weight: 650; }
+.s14-bill dl > div:nth-child(2) dd { font: 700 20px/25px "Plus Jakarta Sans Variable", sans-serif; }
+.s14-bill dl > div:last-child { grid-column: 1 / -1; border-top: 1px solid #b9c6c4; padding-top: 14px; display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 10px; align-items: start; }
+.s14-bill dl > div:last-child dt { font-size: 14px; font-weight: 450; }
+.s14-bill dl > div:last-child dd { margin: 0; text-align: right; font-size: 14px; }
+.s14-outcome dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); align-items: center; gap: 10px; padding: 13px 16px; }
+.s14-outcome dl > div + div { border-top: 1px solid #b9c6c4; }
+.s14-outcome dt { display: flex; gap: 10px; align-items: center; color: #3f4947; font-size: 14px; line-height: 19px; }
+.s14-outcome dt svg { width: 20px; height: 20px; }
+.s14-outcome dl > div:first-child dt svg { color: #a10813; }
+.s14-outcome dd { justify-self: end; text-align: right; padding: 5px 10px; border-radius: 8px; font-size: 13px; line-height: 18px; font-weight: 650; background: #efedeb; }
+.s14-outcome dl > div:first-child dd { background: #ffd9d5; color: #94000c; }
+.s14-note, .s14-pending { padding: 16px; display: flex; align-items: flex-start; gap: 13px; color: #3f4947; font-size: 14px; line-height: 21px; }
+.s14-note { background: #f4f2ef; }
+.s14-note svg { margin-top: 2px; color: #004340; }
+.s14-note strong { color: #1b1c1a; }
+.s14-pending h2, .s14-progress h2 { font-size: 14px; line-height: 20px; color: #1b1c1a; }
+.s14-pending p { margin-top: 4px; }
+.s14-pending > svg, .s14-progress > div svg { box-sizing: content-box; width: 20px; height: 20px; padding: 10px; border-radius: 8px; background: #ffdbca; color: #512600; }
+.s14-pending[aria-label="Food progress"] > svg { background: #efedeb; color: #3f4947; }
+.s14-actions { display: grid; gap: 12px; }
+.s14-actions .s13-checkout { margin: 0; background: #0f5c58; border-color: #0f5c58; box-shadow: none; text-decoration: none; }
+.s14-secondary { width: 100%; min-height: 56px; border: 1px solid #b9c6c4; border-radius: 8px; background: white; color: #1b1c1a; display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 16px; font: inherit; font-weight: 650; text-align: center; text-decoration: none; cursor: pointer; }
+.s14-secondary:hover, .s14-actions .s13-checkout:hover:not(:disabled) { filter: brightness(.95); }
+.s14-help { display: block; }
+.s14-help[hidden] { display: none; }
+.s14-details summary { padding: 12px 16px; color: #3f4947; font-size: 14px; cursor: pointer; }
+.s14-details[open] summary { border-bottom: 1px solid #b9c6c4; }
+.s14-details li:last-child { border: 0; }
+.s14-paid, .s14-progress { padding: 24px; }
+.s14-paid-top { margin-bottom: 16px; }
+.s14-paid h1 { font-size: 28px; margin-bottom: 5px; }
+.s14-paid-reference { border-top: 1px solid #cbd3d1; padding-top: 18px; margin: 20px 0 0; }
+.s14-progress > div { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.s14-progress > div + p { font-size: 20px; font-weight: 650; margin-top: -8px; padding-right: 40px; }
+.s14-progress ol { list-style: none; margin: 18px 0 10px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; font-size: 12px; text-align: center; }
+.s14-progress li { border-top: 7px solid #e5e2df; border-radius: 4px 4px 0 0; padding-top: 8px; }
+.s14-progress li[data-complete="true"] { border-color: #004340; }
+.s14-progress li[aria-current="step"] { border-color: #004340; color: #004340; font-weight: 700; }
+.s14-progress p.s13-message { margin-top: 9px; }
+@media (max-width: 360px) {
+  .s14-bill, .s14-paid, .s14-progress { padding: 16px; }
+  .s14-outcome dl > div { padding-inline: 12px; gap: 8px; }
+  .s14-outcome dt { gap: 6px; }
+}

@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useStaffScope } from '../../../../state/staff-provider';
 import { currentStaffRevision } from '../../../../state/staff-session-revision';
 import { staffApi } from '../../../../state/staff-api';
-import { cacheRows, maxReplayAge, appendOfflineEdit } from '../../../../state/service-offline-model';
-import { offlineTransaction } from '../../../../state/service-offline-store';
+import { clearResolvedReports, cacheRows, maxReplayAge, appendOfflineEdit } from '../../../../state/service-offline-model';
+import { offlineTransaction, pruneOfflineStorage } from '../../../../state/service-offline-store';
 import type { OfflineRole, OfflineState } from '../../../../state/service-offline-types';
 import type { ServiceAction, ServiceQueue, ServiceRow } from '../../../../state/service-queue-types';
 
@@ -49,6 +49,19 @@ export function useOfflineService({ venue, role, snapshot, fresh, connected, den
     } catch { if (alive.current) setProblem('Offline storage is unavailable on this device.'); }
   }, [key, stillCurrent]);
 
+  useEffect(() => {
+    if (denied && key) {
+      void pruneOfflineStorage(key).catch(() => {});
+      setState(undefined);
+    }
+    // A fresh role response also removes caches for the role the employee no
+    // longer has, even if they did not open that old workspace.
+    if (session?.scope && fresh && snapshot && revision === session.revision) {
+      if (snapshot.role !== 'cook') void pruneOfflineStorage(`${session.scope}:kitchen`).catch(() => {});
+      if (snapshot.role !== 'runner') void pruneOfflineStorage(`${session.scope}:runner`).catch(() => {});
+    }
+  }, [denied, key, session?.scope, session?.revision, fresh, snapshot, revision]);
+
   const notify = useCallback(() => {
     channel.current?.postMessage('changed');
     window.dispatchEvent(new Event(touch));
@@ -83,12 +96,37 @@ export function useOfflineService({ venue, role, snapshot, fresh, connected, den
       // Do not persist guest notes, presence information, or details outside this role's current work queue.
       const trimmed = rows.map(row => ({ ...row,
         note: row.note ? 'A dish note is not cached. Check the original ticket with the pass.' : '' }));
-      return { ...stored, limited,
+      const visibleIds = new Set(trimmed.map(row => row.ticketId));
+      const edits = stored.edits.filter(edit => edit.status !== 'applied' || visibleIds.has(edit.body.ticketId))
+        .map(edit => visibleIds.has(edit.body.ticketId) ? edit : {
+          ...edit, reference: 'Saved action', table: 'Previous work', name: 'Ticket details removed',
+        });
+      return { ...stored, limited, edits, cacheRevision: session?.revision ?? undefined,
         snapshot: { asOf: snapshot.asOf, acknowledgementWarningMinutes: snapshot.acknowledgementWarningMinutes,
           role: snapshot.role, truncated: false, stations: snapshot.stations.map(({ id, name }) => ({ id, name })), rows: trimmed } };
     }).then(next => { if (alive.current && stillCurrent()) setState(next); })
       .catch(() => { if (alive.current) setProblem('Offline storage is unavailable on this device.'); });
-  }, [active, fresh, key, role, snapshot, stillCurrent]);
+  }, [active, fresh, key, role, session?.revision, snapshot, stillCurrent]);
+
+  const deviceId = visible?.deviceId;
+  const reports = visible?.edits.flatMap(edit =>
+    edit.conflictId && (edit.status === 'conflict' || edit.status === 'blocked') ? [edit.conflictId] : []).join(',');
+  const asOf = snapshot?.asOf;
+  useEffect(() => {
+    if (!fresh || !connected || !asOf || !deviceId || !reports || !stillCurrent()) return;
+    let cancelled = false;
+    async function reconcile(deviceId: string, conflictIds: string[]) {
+      try {
+        const { resolvedIds } = await send({ venue, deviceId, conflictIds }).unwrap();
+        if (cancelled || !stillCurrent() || !resolvedIds?.length) return;
+        const next = await offlineTransaction(key, stored =>
+          stillCurrent() ? clearResolvedReports(stored, deviceId, resolvedIds) : stored);
+        if (!cancelled && stillCurrent()) { setState(next); notify(); }
+      } catch { /* Preserve every report and retry with the next fresh queue. */ }
+    }
+    void reconcile(deviceId, reports.split(','));
+    return () => { cancelled = true; };
+  }, [fresh, connected, asOf, deviceId, reports, stillCurrent, key, venue, send, notify]);
 
   const setNow = useCallback(() => { delay.current = 0; setPaused(false); setRetry(n => n + 1); }, []);
   const hasPending = visible?.edits.some(edit => edit.status === 'pending') ?? false;
@@ -161,6 +199,17 @@ export function useOfflineService({ venue, role, snapshot, fresh, connected, den
     }
   }
 
+  async function dismissLocalBlocks() {
+    const ids = new Set(visible?.edits.filter(edit => edit.status === 'blocked' && !edit.conflictId)
+      .map(edit => edit.body.actionId));
+    if (!ids.size || !stillCurrent() || !window.confirm('Have you checked these blocked actions with a manager? This removes the local notices without changing any tickets.')) return;
+    try {
+      const next = await offlineTransaction(key, stored => !stillCurrent() ? stored : { ...stored,
+        edits: stored.edits.filter(edit => edit.status !== 'blocked' || edit.conflictId || !ids.has(edit.body.actionId)) });
+      if (stillCurrent() && alive.current) { setState(next); notify(); }
+    } catch { if (alive.current) setProblem('Unable to clear blocked notices.'); }
+  }
+
   async function dismissApplied() {
     if (!stillCurrent()) return;
     try {
@@ -169,5 +218,5 @@ export function useOfflineService({ venue, role, snapshot, fresh, connected, den
     } catch { if (alive.current) setProblem('Unable to clear the applied entries.'); }
   }
 
-  return { state: visible, problem: active ? problem : '', paused, setPaused, retry: setNow, replaying, queue, dismissApplied };
+  return { state: visible, problem: active ? problem : '', paused, setPaused, retry: setNow, replaying, queue, dismissApplied, dismissLocalBlocks };
 }

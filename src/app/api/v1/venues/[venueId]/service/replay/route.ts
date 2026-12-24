@@ -1,5 +1,2 @@
-import { serviceQueueRequest } from '../../../../../../../server/service-queue-api';
-
-export async function POST(request: Request, { params }: { params: Promise<{ venueId: string }> }) {
-  return serviceQueueRequest(request, (await params).venueId, { replay: true });
-}
+// Compatibility alias for existing v1 clients.
+export { POST } from '../replay-batches/route';

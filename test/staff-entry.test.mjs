@@ -9,6 +9,10 @@ import {
   sessionCookie,
   finishLogin,
   readIdentity,
+  revokeStaffSession,
+  staffSessionStatus,
+  staffSessionIdleMs,
+  staffMfaClaim,
   settings,
 } from '../src/server/staff-session.mjs';
 import {
@@ -55,6 +59,26 @@ async function loginFixture(t, claims = {}) {
       .sign(privateKey);
     return Response.json({ id_token: token });
   });
+  const sessions = new Map();
+  const matches = query => {
+    const row = sessions.get(query._id);
+    return row && row.issuer === query.issuer && row.subject === query.subject &&
+      (!query.expiresAt || row.expiresAt > query.expiresAt.$gt) &&
+      (!query.lastActivityAt || row.lastActivityAt > query.lastActivityAt.$gt) ? row : null;
+  };
+  const db = { collection(name) {
+    assert.equal(name, 'staffSessions');
+    return {
+      async insertOne(row) { assert(!sessions.has(row._id)); sessions.set(row._id, row); },
+      async findOne(query) { return matches(query); },
+      async findOneAndUpdate(query, update) {
+        const row = matches(query);
+        if (row && row.lastActivityAt < update.$max.lastActivityAt) row.lastActivityAt = update.$max.lastActivityAt;
+        return row;
+      },
+      async deleteOne(query) { if (matches(query)) sessions.delete(query._id); },
+    };
+  }};
   const values = new Map();
   const jar = {
     get: (name) => (values.has(name) ? { value: values.get(name) } : undefined),
@@ -75,6 +99,8 @@ async function loginFixture(t, claims = {}) {
   }
   return {
     config,
+    db,
+    sessions,
     jar,
     start,
     changeProviderNonce() {
@@ -84,71 +110,71 @@ async function loginFixture(t, claims = {}) {
 }
 
 test('hosted sign-in binds state, PKCE, nonce, issuer, and account to the browser session', async (t) => {
-  const { config, jar, start, changeProviderNonce } = await loginFixture(t);
+  const { config, db, jar, start, changeProviderNonce } = await loginFixture(t);
   const callback = await start();
   const transaction = jar.get(flowCookie).value;
   await assert.rejects(
     finishLogin(
       config,
       new URLSearchParams({ state: 'wrong', code: 'code' }),
-      jar,
+      jar, db,
     ),
   );
-  await finishLogin(config, callback, jar);
+  await finishLogin(config, callback, jar, db);
   const session = jar.get(sessionCookie).value;
-  assert.deepEqual(await readIdentity(config, session), {
+  assert.deepEqual(await readIdentity(config, session, db), {
     issuer: config.issuer,
     subject: 'staff1',
   });
-  assert.equal(await readIdentity(config, transaction), null);
-  assert.equal(await readIdentity(config, session.slice(1)), null);
+  assert.equal(await readIdentity(config, transaction, db), null);
+  assert.equal(await readIdentity(config, session.slice(1), db), null);
   const nextCallback = await start();
   changeProviderNonce();
-  await assert.rejects(finishLogin(config, nextCallback, jar));
+  await assert.rejects(finishLogin(config, nextCallback, jar, db));
   assert.equal(jar.get(flowCookie), undefined);
   assert.equal(jar.get(sessionCookie).value, session);
 });
 
 test('verified sign-in keeps a feedback case destination out of the provider URL', async t => {
-  const { config, jar, start } = await loginFixture(t);
+  const { config, db, jar, start } = await loginFixture(t);
   const destination = '/staff/venues/bistro.v2/management/feedback?reference=FB-0123456789ABCDEF01234567';
   const callback = await start(destination);
   // A callback query is not trusted as a source of the destination.
   callback.set('returnTo', '/staff/venues/different/management/feedback?reference=FB-FEDCBA9876543210FEDCBA98');
-  assert.equal(await finishLogin(config, callback, jar), destination);
+  assert.equal(await finishLogin(config, callback, jar, db), destination);
 });
 
 test('revisiting a completed callback preserves the signed-in session', async (t) => {
-  const { config, jar, start } = await loginFixture(t);
+  const { config, db, jar, start } = await loginFixture(t);
   const callback = await start();
-  await finishLogin(config, callback, jar);
+  await finishLogin(config, callback, jar, db);
   const session = jar.get(sessionCookie).value;
   const revision = jar.get(staffRevisionCookie).value;
   assert.ok(revision);
   assert.equal(currentStaffRevision(`theme=light; ${staffRevisionCookie}=${revision}`), revision);
   assert.equal(currentStaffRevision('theme=light'), null);
   await assert.rejects(
-    finishLogin(config, callback, jar),
+    finishLogin(config, callback, jar, db),
     /No pending sign-in/,
   );
   assert.equal(jar.get(sessionCookie).value, session);
   assert.equal(jar.get(staffRevisionCookie).value, revision);
-  await finishLogin(config, await start(), jar);
+  await finishLogin(config, await start(), jar, db);
   assert.notEqual(jar.get(staffRevisionCookie).value, revision);
-  assert.equal((await readIdentity(config, session)).subject, 'staff1');
+  assert.equal(await readIdentity(config, session, db), null);
 });
 
 test('an older tab returning first leaves the newer sign-in able to finish', async (t) => {
-  const { config, jar, start } = await loginFixture(t);
+  const { config, db, jar, start } = await loginFixture(t);
   const older = await start();
   const newer = await start();
   const pending = jar.get(flowCookie).value;
-  await assert.rejects(finishLogin(config, older, jar), /Unrelated sign-in/);
+  await assert.rejects(finishLogin(config, older, jar, db), /Unrelated sign-in/);
   assert.equal(jar.get(flowCookie).value, pending);
-  await finishLogin(config, newer, jar);
+  await finishLogin(config, newer, jar, db);
   assert.equal(jar.get(flowCookie), undefined);
   assert.equal(
-    (await readIdentity(config, jar.get(sessionCookie).value)).subject,
+    (await readIdentity(config, jar.get(sessionCookie).value, db)).subject,
     'staff1',
   );
 });
@@ -156,9 +182,9 @@ test('an older tab returning first leaves the newer sign-in able to finish', asy
 test('only a verified provider email is carried into the staff session', async t => {
   for (const verified of [true, false, 'true']) {
     await t.test(`${String(verified)} (${typeof verified})`, async subtest => {
-      const {config, jar, start} = await loginFixture(subtest, {email: 'New@Example.Test', email_verified: verified});
-      await finishLogin(config, await start(), jar);
-      const identity = await readIdentity(config, jar.get(sessionCookie).value);
+      const {config, db, jar, start} = await loginFixture(subtest, {email: 'New@Example.Test', email_verified: verified});
+      await finishLogin(config, await start(), jar, db);
+      const identity = await readIdentity(config, jar.get(sessionCookie).value, db);
       assert.equal(identity.verifiedEmail, verified === true ? 'new@example.test' : undefined);
     });
   }
@@ -227,4 +253,51 @@ test('venue selection and protected workspace reads reflect membership changes',
   member.active = false;
   assert.deepEqual(await availableVenues(db, identity), []);
   assert.equal(await workspaceVenue(db, identity, 'harbour', 'kitchen'), null);
+});
+
+test('idle and absolute expiry are enforced independently; polling cannot renew and revoked sessions cannot return', async t => {
+  const { config, db, sessions, jar, start } = await loginFixture(t);
+  await finishLogin(config, await start(), jar, db);
+  const cookie = jar.get(sessionCookie).value;
+  const row = [...sessions.values()][0];
+  const initial = row.lastActivityAt;
+  assert.ok(await staffSessionStatus(config, cookie, { db }));
+  assert.equal(row.lastActivityAt, initial);
+  row.lastActivityAt = new Date(Date.now() - 1000);
+  assert.ok(await staffSessionStatus(config, cookie, { db, activity: true }));
+  assert.ok(row.lastActivityAt > initial || Date.now() - row.lastActivityAt.getTime() < 1000);
+  row.lastActivityAt = new Date(Date.now() - staffSessionIdleMs);
+  assert.equal(await staffSessionStatus(config, cookie, { db, activity: true }), null);
+  row.lastActivityAt = new Date();
+  row.expiresAt = new Date(Date.now() - 1);
+  assert.equal(await readIdentity(config, cookie, db), null);
+  row.expiresAt = new Date(Date.now() + 60_000);
+  await revokeStaffSession(config, cookie, db);
+  assert.equal(await readIdentity(config, cookie, db), null);
+  assert.equal(await staffSessionStatus(config, cookie, { db, activity: true }), null);
+  assert.equal(sessions.size, 0);
+});
+
+test('MFA policy trusts only explicit issuer-signed boolean evidence and rejects old non-MFA sessions', async t => {
+  for (const [label, claim, verified, accepted] of [
+    ['email verification only', undefined, true, false],
+    ['string is not authentication evidence', 'true', true, false],
+    ['signed boolean claim', true, false, true],
+  ]) {
+    await t.test(label, async sub => {
+      const { config, db, jar, start } = await loginFixture(sub, {
+        email: 'person@example.test', email_verified: verified,
+        ...(claim === undefined ? {} : { [staffMfaClaim]: claim }),
+      });
+      await finishLogin(config, await start(), jar, db);
+      const first = jar.get(sessionCookie).value;
+      config.requireMfa = true;
+      assert.equal(Boolean(await readIdentity(config, first, db)), accepted);
+      const next = await start();
+      if (accepted) {
+        await finishLogin(config, next, jar, db);
+        assert.ok(await readIdentity(config, jar.get(sessionCookie).value, db));
+      } else await assert.rejects(finishLogin(config, next, jar, db), /MFA required/);
+    });
+  }
 });

@@ -86,6 +86,33 @@ test('commits only the chosen paid quantity, creates no refund, and serializes d
     assert.match(JSON.stringify(audit), /Guest changed mind/);
     assert.doesNotMatch(JSON.stringify(audit), /Kitchen context/);
 
+    // QUE-02: awaiting a refund decision must not keep a cancelled main outstanding.
+    const mainsOrder = new ObjectId(), mainsTicket = new ObjectId();
+    await db.collection('orders').insertOne({ ...order, _id: mainsOrder, reference: 'QA-S26', totalCents: 5400,
+      lines: [{ id: 'meal', name: 'Main', quantity: 3, unitPriceCents: 1800, totalCents: 5400,
+        components: [{ id: 'burger', name: 'Main' }] }] });
+    await db.collection('tickets').insertOne({ ...t, _id: mainsTicket, orderId: mainsOrder,
+      purchasedQty: 3, stages: { ready: 2, preparing: 1 } });
+    await applyServiceAction(db, actors.runner, 'bistro', {
+      actionId: randomUUID(), ticketId: mainsTicket.toHexString(), expectedVersion: 0,
+      quantity: 1, kind: 'serve', tableId: 'table-12', assignmentVersion: 0,
+    }, now);
+    const queued = () => readServiceQueue(db, actors.manager, 'bistro', now).then(queue =>
+      queue.rows.filter(row => row.reference === 'QA-S26'));
+    assert.deepEqual((await queued()).map(row => row.quantities), [
+      { awaitingDispatch: 0, sent: 0, preparing: 1, ready: 1, served: 1, cancelled: 0 },
+    ]);
+    const cancelledMain = await write('manager', {
+      ...input, ticketId: mainsTicket.toHexString(), expectedVersion: 1,
+    }, randomUUID(), mainsOrder);
+    assert.equal(cancelledMain.refundState, 'awaiting_decision');
+    assert.deepEqual((await queued()).map(row => row.quantities), [
+      { awaitingDispatch: 0, sent: 0, preparing: 1, ready: 0, served: 1, cancelled: 1 },
+    ]);
+    assert.equal(await db.collection('refundDecisions').countDocuments({ venueId: venue, orderId: mainsOrder,
+      state: 'awaiting_decision' }), 1);
+    assert.equal(await db.collection('refunds').countDocuments(), 0);
+
     const sample = { ...input, ticketId: race.toHexString() };
     const served = { actionId: randomUUID(), ticketId: sample.ticketId, expectedVersion: 0,
       quantity: 1, kind: 'serve', tableId: 'table-12', assignmentVersion: 0 };

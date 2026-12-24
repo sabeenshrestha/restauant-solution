@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { MongoClient, ObjectId } from 'mongodb';
 import {
-  assistedCheckoutChannel as channel, assistedOrderingWorkspace, cancelAssistedSandboxBill, guestCheckoutSummary,
+  assistedCheckoutChannel as channel, assistedOrderingWorkspace, cancelAssistedSandboxBill, checkAssistedSandboxBill, guestCheckoutSummary,
   linkStripeSession, reconcileSandboxCheckoutCompletion, recoverGuestCheckout, renderAssistedPayQr,
   startGuestCheckout, submitAssistedSandboxBill,
 } from '../src/server/guest-checkout.mjs';
@@ -40,7 +40,7 @@ test('S18 authorizes staff at the selected venue and shares one confirmed bill w
     const client = new MongoClient(process.env.STAFF_TEST_MONGO_URI);
     const db = client.db(`s18_${randomBytes(6).toString('hex')}`);
     const venue = new ObjectId(), table = new ObjectId(), runner = new ObjectId(), cook = new ObjectId();
-    const outsider = new ObjectId(), otherVenue = new ObjectId();
+    const outsider = new ObjectId(), colleague = new ObjectId(), otherVenue = new ObjectId();
     const staff = { issuer: 'test', subject: 'runner' };
     const key = '1'.repeat(64), cancelled = '2'.repeat(64), changed = '3'.repeat(64);
     const stripeId = 'cs_test_SyntheticAssistance';
@@ -58,11 +58,13 @@ test('S18 authorizes staff at the selected venue and shares one confirmed bill w
         { _id: runner, identityIssuer: 'test', identitySubject: 'runner' },
         { _id: cook, identityIssuer: 'test', identitySubject: 'cook' },
         { _id: outsider, identityIssuer: 'test', identitySubject: 'outsider' },
+        { _id: colleague, identityIssuer: 'test', identitySubject: 'colleague' },
       ]);
       await db.collection('memberships').insertMany([
         { staffId: runner, venueId: venue, role: 'runner', active: true },
         { staffId: cook, venueId: venue, role: 'cook', active: true },
         { staffId: outsider, venueId: otherVenue, role: 'manager', active: true },
+        { staffId: colleague, venueId: venue, role: 'manager', active: true },
       ]);
       await db.collection('menus').insertOne({ _id: venue, venueId: venue, revision: 1,
         categories: [{ id: 'snacks', name: 'Snacks', windows: [] }],
@@ -86,6 +88,18 @@ test('S18 authorizes staff at the selected venue and shares one confirmed bill w
       assert.equal(summary.table.tableLabel, 'Table 12');
       assert.equal(summary.state, 'ready');
       assert.equal(await guestCheckoutSummary(db, channel, changed, now), null);
+      const noProvider = async () => assert.fail('No provider call before an authorized checkout');
+      const check = (identity, billKey = key, at = now) =>
+        checkAssistedSandboxBill(db, identity, config.dispatchVenue, billKey, config, noProvider, at);
+      assert.deepEqual(await check(staff), { kind: 'not_started' });
+      for (const subject of ['cook', 'outsider', 'colleague', 'unknown'])
+        assert.deepEqual(await check({ issuer: 'test', subject }), { kind: 'forbidden' });
+      assert.deepEqual(await check(staff, changed), { kind: 'forbidden' });
+      assert.deepEqual(await checkAssistedSandboxBill(db, staff, 'other', key, config, noProvider, now), { kind: 'forbidden' });
+      await db.collection('memberships').updateOne({ staffId: runner }, { $set: { active: false } });
+      assert.deepEqual(await check(staff), { kind: 'forbidden' });
+      await db.collection('memberships').updateOne({ staffId: runner }, { $set: { active: true } });
+      assert.equal((await db.collection('guestCheckoutTests').findOne({ reference: first.reference })).receiptDeviceHash, undefined);
 
       assert.equal((await submit(cancelled)).kind, 'prepared');
       assert.equal((await cancelAssistedSandboxBill(db, staff, config.dispatchVenue, cancelled, now)).kind, 'cancelled');
@@ -102,16 +116,23 @@ test('S18 authorizes staff at the selected venue and shares one confirmed bill w
         row.dispatchSnapshot.orderId.toString());
       assert.equal((await cancelAssistedSandboxBill(db, staff, config.dispatchVenue, key, now)).kind, 'not_cancellable');
       assert.equal(await linkStripeSession(db, row, stripeId), true);
+      const open = async () => Response.json({ id: stripeId, livemode: false, mode: 'payment', status: 'open',
+        payment_status: 'unpaid', url: 'https://checkout.stripe.com/synthetic', client_reference_id: row.reference,
+        currency: 'aud', amount_total: 800, success_url: `${config.origin}${path(key)}&stripe=returned` });
+      assert.deepEqual(await checkAssistedSandboxBill(db, staff, config.dispatchVenue, key, config, open, now),
+        { kind: 'open', bill: { totalCents: 800 } });
+      assert.equal((await db.collection('guestCheckoutTests').findOne({ reference: first.reference })).receiptDeviceHash, undefined);
       const paid = async () => Response.json({ id: stripeId, livemode: false, mode: 'payment', status: 'complete',
         payment_status: 'paid', payment_intent: 'pi_One', client_reference_id: row.reference,
         currency: 'aud', amount_total: 800, success_url: `${config.origin}${path(key)}&stripe=returned` });
       const afterExpiry = new Date(now.getTime() + 16 * 60_000);
       const results = await Promise.all([
         reconcileSandboxCheckoutCompletion(db, config, stripeId, paid),
-        recoverGuestCheckout(db, channel, key, config, path(key), paid, afterExpiry),
+        checkAssistedSandboxBill(db, staff, config.dispatchVenue, key, config, paid, afterExpiry),
         recoverGuestCheckout(db, channel, key, config, path(key), paid, afterExpiry),
       ]);
-      assert.deepEqual(results, ['acknowledged', { kind: 'paid', dispatch: 'sent' }, { kind: 'paid', dispatch: 'sent' }]);
+      assert.deepEqual(results, ['acknowledged', { kind: 'paid', dispatch: 'sent', bill: { totalCents: 800 } }, { kind: 'paid', dispatch: 'sent' }]);
+      assert.deepEqual(await check(staff, key, afterExpiry), { kind: 'paid', dispatch: 'sent', bill: { totalCents: 800 } });
       assert.equal(await db.collection('orders').countDocuments(), 1);
       assert.equal(await db.collection('tickets').countDocuments(), 1);
       const order = await db.collection('orders').findOne();

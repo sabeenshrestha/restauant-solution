@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseCartReview, reviewGuestCart } from '../src/server/cart-review.mjs';
+import { checkoutLines, parseCartReview, parseGuestCheckoutCart, reviewGuestCart } from '../src/server/cart-review.mjs';
 
 const body = { revision: 1, totalCents: 4900, lines: [
   { id: 'momo', quantity: 2, unitPriceCents: 1450 },
@@ -18,6 +18,20 @@ test('cart review permits only bounded, unique line items with a consistent tota
     { ...body, lines: [{ ...body.lines[0], id: 'bad id' }] },
     { ...body, lines: [{ ...body.lines[0], unitPriceCents: 100_000_000 }] },
   ]) assert.equal(parseCartReview(bad), null);
+});
+
+test('guest checkout accepts a bounded line note without exposing it through pricing or cart review', () => {
+  const line = { id: 'momo', quantity: 1, unitPriceCents: 1500 };
+  const original = { revision: 2, totalCents: 1500, lines: [line] };
+  const withNote = note => ({ ...original, lines: [{ ...line, note }] });
+  const parsed = parseGuestCheckoutCart(withNote('  Sauce on the side  '));
+  assert.equal(parsed.lines[0].note, 'Sauce on the side');
+  assert.deepEqual(parseGuestCheckoutCart(withNote(' ')), original);
+  assert.equal(parseGuestCheckoutCart(withNote('x'.repeat(160))).lines[0].note.length, 160);
+  assert.equal(parseGuestCheckoutCart(withNote('x'.repeat(161))), null);
+  assert.equal(parseGuestCheckoutCart(withNote({ text: 'not plain text' })), null);
+  assert.equal(parseCartReview(withNote('not accepted by cart review')), null);
+  assert.equal(checkoutLines(parsed, menu)[0].note, undefined);
 });
 
 test('cart review uses the server menu and proposes updated prices or removals', () => {

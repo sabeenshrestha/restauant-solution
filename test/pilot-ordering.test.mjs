@@ -16,8 +16,8 @@ test('two diners at one table pay separately; no-return webhook routes the froze
   const now = new Date('2026-12-17T03:00:00Z');
   const token = 'A'.repeat(43);
   const zone = 'Australia/Sydney';
-  const config = { origin: 'https://preview.example', key: 'sk_test_Synthetic', dispatchVenue: 'shrestha-family-test' };
-  const signingSecret = 'whsec_SyntheticPilotSigning';
+  const config = { origin: 'https://preview.example', key: ['sk', 'test', randomBytes(24).toString('hex')].join('_'), dispatchVenue: 'shrestha-family-test' };
+  const signingSecret = ['whsec', randomBytes(24).toString('hex')].join('_');
   const env = { VERCEL_ENV: 'preview', GUEST_CHECKOUT_TEST_ENABLED: 'true', STAFF_APP_URL: config.origin,
     STRIPE_CHECKOUT_TEST_KEY: config.key, SANDBOX_KITCHEN_DISPATCH_VENUE: config.dispatchVenue,
     STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET: signingSecret };
@@ -80,6 +80,7 @@ test('two diners at one table pay separately; no-return webhook routes the froze
     const firstOrder = await db.collection('orders').findOne({ reference: first.row.reference });
     assert.equal(await db.collection('orders').countDocuments(), 1);
     assert.equal(firstOrder.totalCents, 5000);
+    assert.equal(await db.collection('paymentAttempts').countDocuments({ venueId, orderId: firstOrder._id }), 1);
     assert.deepEqual(firstOrder.lines[0].components.map(part => [part.name, part.stationId, part.quantity, part.shareCents]),
       [['Burger', 'grill', 1, 1900], ['Lemonade', 'bar', 2, 300]]);
     const ticketRows = order => db.collection('tickets').find({ orderId: order._id }).sort({ stationId: 1 }).toArray();
@@ -87,11 +88,12 @@ test('two diners at one table pay separately; no-return webhook routes the froze
       [['bar', 4, { sent: 4 }], ['grill', 2, { sent: 2 }]]);
     assert.equal(await readSandboxReceipt(db, token, second.key, second.device), null);
 
-    assert.deepEqual(await recoverGuestCheckout(db, token, second.key, config, pathFor(second), second.send),
+    assert.deepEqual(await recoverGuestCheckout(db, token, second.key, config, pathFor(second), second.send, now),
       { kind: 'paid', dispatch: 'sent' });
     const secondOrder = await db.collection('orders').findOne({ reference: second.row.reference });
     assert.equal(await db.collection('orders').countDocuments(), 2);
     assert.equal(firstOrder.tableId.toString(), secondOrder.tableId.toString());
+    assert.equal(await db.collection('paymentAttempts').countDocuments({ venueId, orderId: secondOrder._id }), 1);
     assert.deepEqual((await ticketRows(secondOrder)).map(t => [t.stationId, t.stages]), [['bar', { sent: 1 }]]);
     for (const [diner, other] of [[first, second], [second, first]]) {
       const receipt = await readSandboxReceipt(db, token, diner.key, diner.device);

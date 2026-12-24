@@ -1,0 +1,12 @@
+{
+  "name": "restaurant-stripe-sandbox-relay",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "@vercel/oidc": "6.0.5",
+    "stripe": "20.3.1"
+  }
+}

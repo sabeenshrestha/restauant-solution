@@ -70,3 +70,21 @@ test.each([['completed', /Simulation completed/], ['follow_up', /simulated attem
     expect(screen.getByText(/1 served/)).toBeVisible();
     expect(pay).not.toHaveBeenCalled();
   });
+
+test('eligible Stripe Sandbox decisions show a Sandbox confirmation and verified result only', async () => {
+  current = { ...detail, simulated: false, sandbox: true };
+  staffApi.useRefundDecisionsQuery.mockImplementation(() => ({
+    currentData: { sandbox: true, simulated: false, detail: current, rows: [current], counts: { [current.state]: 1 } }, refetch,
+  }));
+  pay.mockReturnValue({ unwrap: async () => {
+    current = { ...current, state: 'completed', version: 2, approvedCents: 2000 };
+    return current;
+  } });
+  render(<RefundDecisionsPanel venue="test-venue" />);
+  expect(screen.getByText(/Stripe Sandbox only/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Confirm Online Refund/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm Sandbox Refund (A$20.00)' }));
+  expect(await screen.findByText(/Verified by Stripe Sandbox/)).toBeVisible();
+  expect(pay.mock.calls[0][0].body).toEqual({ action: 'confirm', version: 0, amountCents: 2000 });
+  expect(screen.queryByRole('button', { name: /Confirm Sandbox Refund/ })).not.toBeInTheDocument();
+});

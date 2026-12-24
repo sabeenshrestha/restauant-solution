@@ -55,7 +55,7 @@ function Notice({ row }: { row: RefundDetail }) {
     <div>{row.state === 'pending' && <><strong>Refund Pending — Awaiting confirmation</strong>
       <p>{money(row.approvedCents)} is held. Another refund cannot be started for this decision.</p></>}
     {row.state === 'completed' && <><strong>Refund Completed — {money(row.approvedCents)}</strong>
-      <p>{row.simulated ? 'Simulation completed. No money was moved.' : 'The settlement is recorded in the ledger.'}</p></>}
+      <p>{row.simulated ? 'Simulation completed. No money was moved.' : row.sandbox ? 'Verified by Stripe Sandbox. No real money was moved.' : 'The settlement is recorded in the ledger.'}</p></>}
     {row.state === 'follow_up' && <><strong>Refund Failed — Follow-Up Needed</strong>
       <p>{row.simulated ? 'The simulated attempt failed. The held balance was released.' : 'Review the payment record before taking further action.'}</p></>}
     {row.state === 'closed' && <><strong>Decision Already Recorded — Closed without refund</strong>
@@ -63,26 +63,30 @@ function Notice({ row }: { row: RefundDetail }) {
   </div>;
 }
 
-function RefundDetails({ row, simulation, busy, blocked, submit, refresh, returnOpen, audit }: {
-  row: RefundDetail; simulation: boolean; busy: boolean; blocked: boolean;
+function RefundDetails({ row, simulation, sandbox, busy, blocked, submit, refresh, returnOpen, audit }: {
+  row: RefundDetail; simulation: boolean; sandbox?: boolean; busy: boolean; blocked: boolean;
   submit(action: RefundAction): void; refresh(): void; returnOpen(): void; audit: string;
 }) {
   const [choice, setChoice] = useState<'full' | 'partial'>('partial');
+  const full = row.routingHeld || choice === 'full';
   const [value, setValue] = useState(row.suggestedCents === null ? '' : (row.suggestedCents / 100).toFixed(2));
   const [reason, setReason] = useState<RefundCloseReason | ''>('');
-  const amount = choice === 'full' ? row.maximumCents : currencyInput(value);
+  const amount = full ? row.maximumCents : currencyInput(value);
   const open = row.state === 'awaiting_decision';
   const failed = row.state === 'follow_up';
   const simulatedActions = simulation && row.simulated;
-  const canClose = open || (failed && simulatedActions);
-  const enabled = !!(amount && amount <= row.maximumCents && simulatedActions && !busy && !blocked);
+  const sandboxActions = sandbox && row.sandbox;
+  const refundActions = simulatedActions || sandboxActions;
+  const canClose = open || (failed && refundActions);
+  const enabled = !!(amount && amount <= row.maximumCents && refundActions && !busy && !blocked);
   return <article className="s31-card s31-detail" aria-label="Selected decision">
     <header className="s31-detail-head"><div className="s31-spread">
       <h2>{orderTitle(row)}</h2><Badge state={row.state} /></div>
-      <p>Opened {time(row.createdAt)}{row.simulated ? ' • Local simulation' : ' • Paid order ledger'}</p>
+      <p>Opened {time(row.createdAt)}{row.simulated ? ' • Local simulation' : row.sandbox ? ' • Stripe Sandbox' : ' • Paid order ledger'}</p>
     </header>
     <Notice row={row} />
     <Totals row={row} large />
+    {row.routingHeld && <p className="s31-notice"><strong>Paid order not sent to kitchen.</strong> The original route was unavailable.{row.state === 'awaiting_decision' ? ' Review a full refund or close after resolving with the guest.' : ''}</p>}
     <section className="s31-context">
       <Icon name="dish" /><div><h3>{row.state === 'awaiting_decision' ? 'Service-Recovery Item Context' : 'Preserved Service History'}</h3>
         <p><strong>{row.item ?? 'Order adjustment'}</strong>{row.cancelled > 0 ? ` · ${row.cancelled} cancelled` : ''}
@@ -92,23 +96,24 @@ function RefundDetails({ row, simulation, busy, blocked, submit, refresh, return
     </section>
     {open && <section className="s31-form">
       <h3>Refund Amount</h3>
-      <div className="s31-options">
+      {!row.routingHeld && <div className="s31-options">
         <button type="button" aria-pressed={choice === 'full'} disabled={!row.maximumCents || busy || blocked}
           onClick={() => setChoice('full')}><span className="s31-radio" /> Full Eligible Refund{row.maximumCents ? ` (${money(row.maximumCents)})` : ''}</button>
         <button type="button" aria-pressed={choice === 'partial'} disabled={!row.maximumCents || busy || blocked}
           onClick={() => setChoice('partial')}><span className="s31-radio" /> Partial Refund (AUD)</button>
-      </div>
+      </div>}
       <label className="s31-amount">Refund Amount (AUD)<span><span aria-hidden="true">A$</span>
-        <input inputMode="decimal" value={choice === 'full' ? (row.maximumCents / 100).toFixed(2) : value}
-          maxLength={10} readOnly={choice === 'full'} disabled={!row.maximumCents || busy || blocked}
+        <input inputMode="decimal" value={full ? (row.maximumCents / 100).toFixed(2) : value}
+          maxLength={10} readOnly={full} disabled={!row.maximumCents || busy || blocked}
           onChange={event => setValue(event.target.value)} /></span></label>
-      {!simulatedActions && <p>Online refunds are off. You can review or close the decision without moving money.</p>}
-      {simulatedActions && !row.maximumCents && <p>No verified refundable balance or paid allocation is available.</p>}
-      {simulatedActions && row.maximumCents > 0 && !enabled && !busy && !blocked &&
+      {!refundActions && <p>{sandbox ? 'This order has no verified Stripe Sandbox payment record available for refund.'
+        : 'Online refunds are off. You can review or close the decision without moving money.'}</p>}
+      {refundActions && !row.maximumCents && <p>No verified refundable balance or paid allocation is available.</p>}
+      {refundActions && row.maximumCents > 0 && !enabled && !busy && !blocked &&
         <p>Enter an amount up to {money(row.maximumCents)}.</p>}
       <button type="button" className="s31-primary" disabled={!enabled}
         onClick={() => { if (amount) submit({ action: 'confirm', version: row.version, amountCents: amount }); }}>
-        <Icon name="check" /> {simulatedActions ? 'Confirm Test Refund' : 'Confirm Online Refund'}{amount ? ` (${money(amount)})` : ''}
+        <Icon name="check" /> {simulatedActions ? 'Confirm Test Refund' : sandboxActions ? 'Confirm Sandbox Refund' : 'Confirm Online Refund'}{amount ? ` (${money(amount)})` : ''}
       </button>
     </section>}
     {row.state === 'pending' && <div className="s31-options">
@@ -118,10 +123,10 @@ function RefundDetails({ row, simulation, busy, blocked, submit, refresh, return
       </button>
     </div>}
     {failed && <section className="s31-form"><h3>Manager Actions</h3>
-      <button type="button" className="s31-primary" disabled={!simulatedActions || !row.approvedCents ||
+      <button type="button" className="s31-primary" disabled={!refundActions || !row.approvedCents ||
         row.approvedCents > row.maximumCents || busy || blocked}
         onClick={() => { if (row.approvedCents) submit({ action: 'confirm', version: row.version, amountCents: row.approvedCents }); }}>
-        <Icon name="refresh" /> {simulatedActions ? 'Retry Test Refund' : 'Retry Online Refund'}
+        <Icon name="refresh" /> {simulatedActions ? 'Retry Test Refund' : sandboxActions ? 'Retry Sandbox Refund' : 'Retry Online Refund'}
       </button>
       <button type="button" disabled>Log Manual Cash/EFTPOS Resolution</button>
     </section>}
@@ -139,7 +144,7 @@ function RefundDetails({ row, simulation, busy, blocked, submit, refresh, return
     </section>}
     {!open && <section className="s31-history"><h3>{failed ? 'Refund Context & Attempt Log' : 'Audit Trail'}</h3>
       {row.history.length > 0 && <ul>{row.history.map(attempt => <li className="s31-spread" key={attempt.id}>
-        <span>{attempt.simulated ? 'Test attempt' : 'Refund attempt'} • {time(attempt.at)}</span>
+        <span>{attempt.simulated ? 'Test attempt' : attempt.sandbox ? 'Stripe Sandbox attempt' : 'Refund attempt'} • {time(attempt.at)}</span>
         <span>{money(attempt.cents)} • {refundStates[attempt.state]}</span>
       </li>)}</ul>}
       {row.actor && <p>Recorded by {row.actor} • {time(row.actedAt)}</p>}
@@ -190,6 +195,7 @@ export function RefundDecisionsPanel({ venue, initial }: { venue: string; initia
         <p>Review open guest refund requests, verify served-dish history, and record decisions.</p></div>
       <span className="s31-authority"><Icon name="shield" /> Manager Authority Active</span>
     </header>
+    {ledger?.sandbox && <p className="s31-test-note">Stripe Sandbox only • No real money moves</p>}
     {ledger?.simulated && <p className="s31-test-note">Local simulation only • No money moves</p>}
     <nav className="s31-filters" aria-label="Refund decision status">
       {filters.map(([key, label]) => <button type="button" key={key} aria-pressed={state === key} disabled={!!request}
@@ -217,7 +223,7 @@ export function RefundDecisionsPanel({ venue, initial }: { venue: string; initia
           }}>Older</button></div>}
       </section>
       {ledger.detail && <RefundDetails key={`${ledger.detail.id}:${ledger.detail.version}`} row={ledger.detail} busy={busy}
-        blocked={!!request} simulation={ledger.simulated} audit={audit} refresh={() => { void query.refetch(); }}
+        blocked={!!request} simulation={ledger.simulated} sandbox={ledger.sandbox} audit={audit} refresh={() => { void query.refetch(); }}
         returnOpen={() => navigate('awaiting_decision')} submit={body => {
           if (ledger.detail) void submit({ id: ledger.detail.id, key: crypto.randomUUID(), body });
         }} />}

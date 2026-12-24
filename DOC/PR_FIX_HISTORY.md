@@ -1,5 +1,47 @@
 # Pull request fix history
 
+### CR-32–CR-33 · Legacy settlement and recovery timing (23 December 2026)
+
+Base `7c093e0cf7a0e425ec52355d37dd161e70dc2a9b`. The new regressions failed on the base and passed after the fixes.
+
+- CR-32. Simulate a replacement that lost its routing snapshot, both before and after the paid marker. Block checkout resumption. Confirm a mismatched amount is ignored. Race valid provider redeliveries and browser recovery. Verify one Manager-visible held order, one successful payment attempt, one refund decision and zero tickets.
+- CR-33. Test a 31-second response using browser timers. Separately run two sequential simulated provider reads with real delays. The second finished at 16.012 seconds and returned a verified retryable result without another charge.
+- [API conventions](API_REFERENCE.md) and [route register](API_ROUTE_REVIEW.md). Review naming, replay, paging, filtering, resource hierarchy, quotas, versioning and access. The route register test checks new paths and exported methods. All 50 Next.js API routes were exercised locally with anonymous or invalid inputs, including the compatibility paths. The independent Stripe relay has separate fixture tests.
+- Regression coverage reached 98.07% server lines and 89.01% branches, 82.29% application lines and 81.00% branches. The final route register test was added after coverage and the Node suite was rerun. The separate retest included 31 Node cases, 18 payment UI tests, 85 API tests and the real-time delay check.
+- No hosted customer records were inspected or changed. Before release, validate signed Sandbox delivery and staff roles on protected Preview, check for legacy records requiring review, and verify source quotas under shared-network load.
+
+### CR-29–CR-31 · Guest payment recovery (23 December 2026)
+
+Reviewed base `98ce154aba157c1822852f0c9ecac86fb3473894`. Tests use a disposable MongoDB replica set, simulated Stripe responses and browser timers.
+
+- CR-29. Disable dispatch before first payment, retry and acceptance of a revised quote. Verify no replacement reservation and no change to the original bill. Restore routing and race two retries. Confirm one replacement, one order and one ticket for the remaining line. Previously reserved payments still use Manager holds if dispatch disappears after reservation.
+- CR-30. Renew an expired unopened guest bill after editing, removing and adding a dish note. Verify the reference and round stay fixed and the Cook sees the updated note. Reject changes from a different device, changes to the cart revision and attempts to rewrite a started bill.
+- CR-31. Keep the paid confirmation visible after dispatch and cancellation. Verify pending and completed amounts update without navigating away, a temporary outage retains the last confirmed amount, and hidden or unmounted screens stop polling.
+
+### CR-23–CR-28 · Checkout, offline recovery and feedback (23 December 2026)
+
+Reviewed base `8b0d613d44b69163f54359836bf6ce12835a286d`. Local regression cases use synthetic records and stubbed provider replies.
+
+- CR-23 and CR-28. Recheck the same guest cart after leaving a bill unopened for 16 minutes. The original browser can renew the bill without changing its reference. Other devices and started attempts cannot renew it. A new round keeps its own cart on Stripe return and cancellation.
+- CR-24. Reconnect the original staff account and device after Manager resolution. Only confirmed resolutions leave the local queue. Tests fill all 80 slots, retain unresolved reports and separate the original actor and device. Blocks with no server report require manual coordination.
+- CR-25. Disable dispatch after reservation, then verify payment by guest return or signed Sandbox webhook. Confirm one Manager hold and no kitchen tickets even after re-enabling dispatch. A verified webhook redelivery can repair a previously held bill without an order. This does not scan or modify historical databases automatically.
+- CR-26. Compare the private receipt and reopened payment status after a refund. Both read the same verified amounts. The payment view also refreshes when focus returns and periodically for review and held orders.
+- CR-27. Browse more than 100 feedback cases and 51 pending closures, including tied timestamps. Verify that list results remain metadata-only.
+
+Repeat these flows on protected Preview before hosted sign-off. No production payment, refund or privacy gate changed.
+
+### FB-04 hosted erasure ledger rehearsal (22 December 2026)
+
+[Draft PR #146](https://github.com/sabeenshrestha/restauant-solution/pull/146), tested harness `0edd728`: optional dedicated Atlas ledger with separate restricted writer and reader, hidden credential entry and safe diagnostics. The hosted marker ledger and local disposable restore replay passed; see [redacted evidence](../PROJECT_PROGRESS.md#fb-04-hosted-ledger-restore-rehearsal--22-december-2026). No managed backup, live feedback or release sign-off.
+
+### S18 responsive staff-assisted workspace (22 December 2026)
+
+[PR #129](https://github.com/sabeenshrestha/restauant-solution/pull/129), merged `d8813d9`: the shared login-card wrapper caused horizontal phone overflow and a narrow tablet column. Scope a full-width wrapper to S18, preserving shared account controls. GitHub and Vercel checks passed; [protected Preview 390px/768px retest](../PROJECT_PROGRESS.md#s18-responsive-preview-qa--22-december-2026) passed without overflow, verified draft quantities and unpaid link cancellation. Full physical role/device rehearsal remains open.
+
+### K08 paid preparation note (22 December 2026)
+
+[PR #126](https://github.com/sabeenshrestha/restauant-solution/pull/126), merged `5c37b79`: guest checkout omitted the preparation note from the purchased snapshot. Keep the note with paid kitchen work without passing it to Stripe, the guest receipt or Runner; preserve the original bill on conflicting edits. Pre-merge Project checks and Vercel passed. Protected Sandbox confirmed the paid Cook ticket with the selected modifier, extra and note; see [K08 QA](../PROJECT_PROGRESS.md#k08-paid-cook-ticket-qa--22-december-2026). Hosted receipt omitted the note; Runner redaction is covered by automated regression, not a new hosted check. No live payment or Production changes.
+
 ### S13 Stripe sandbox checkout compatibility (17 December 2026)
 
 Protected Preview created a A$15.00 test bill but Stripe Workbench showed HTTP 400 because Checkout Sessions no longer accepts `payment_method_types` in the Endive API. Specify a card-only `allowed_payment_method_types` list and pin the tested Endive API version. Regression coverage checks the exact outgoing request and preserves one idempotency key per bill. No Stripe dashboard configuration or Production settings changed. Hosted verification requires the fixed develop Preview with the existing sandbox credentials. The checkout header shows only the venue name; the labelled order reference card retains the floor and table.
@@ -62,6 +104,20 @@ Backfilled 11 December 2026. This ledger covers PRs #1–#43, #46 and #74–#76 
 - `202bdf0` added repository review and QA guidance on `develop`.
 - `b86a055` marked VEN-01 Done after the live Auth0 retest and post-merge checks. Feature sign-off was not a pilot release.
 - GitHub returned no standalone issues, unmerged closed PRs, or stored PR review threads for this range. This backfill records fixes supported by PRs, commit diffs and retained QA evidence. It cannot establish the details or status of reports that were never recorded in those sources.
+
+## Security hardening and hosted regression fixes — 22 December 2026
+
+| Pull request | Merge SHA | Change and verification | Project checks |
+|---|---|---|---|
+| [#144](https://github.com/sabeenshrestha/restauant-solution/pull/144) | `d7bc301` | Browser security headers and enforced CSP. Auth0 login, QR menu and Sandbox return verified on reviewed `58202a7`. Preview toolbar intentionally blocked. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/51025047215/job/157534423546) |
+| [#141](https://github.com/sabeenshrestha/restauant-solution/pull/141) | `1b08494` | Durable session revocation and inactivity timeout, scoped TTL index; live Auth0 logout across two tabs and actual 30-minute idle expiry passed on reviewed `4b7cb7a`. MFA not enabled. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/51027937764/job/157544286002) |
+| [#143](https://github.com/sabeenshrestha/restauant-solution/pull/143) | `aedef10` | Guest checkout browser ownership, one-time assisted link claim, scoped durable quotas. Hosted QA reproduced staff payment status unavailable; fixed with authenticated venue-scoped issuer-only reconciliation, no guest grant or provider URL. Final reviewed `84a12de`: unpaid then paid staff status, physical-phone Sandbox A$14 and one kitchen ticket, competing claim denied. Prior reviewed `c15b2f3`: copied QR link rejected and quota recovery on same unpaid reference. | [Passed](https://github.com/sabeenshrestha/restauant-solution/actions/runs/51044262832/job/157599937805) |
+
+See [hosted evidence and remaining release gates](../PROJECT_PROGRESS.md#security-hardening-hosted-qa--22-december-2026). Production untouched; no commercial sign-off.
+
+### Security event and assisted link quota (23 December 2026)
+
+[#149](https://github.com/sabeenshrestha/restauant-solution/pull/149), merged `198263e`, reviewed head `047d61727fa8f3070ff825dde62db3d746cbeb33`: bounded assisted-link admission and redacted security events. Protected Preview confirmed synthetic claim rate-limit warnings and a successful staff sign-in event; post-merge project verification, CodeQL, secret scan, dependency audit and Vercel passed. Full hosted denial matrix and durable alerts remain open. [Verification evidence](../PROJECT_PROGRESS.md#security-verification-round--23-december-2026).
 
 ## Keep the ledger current
 

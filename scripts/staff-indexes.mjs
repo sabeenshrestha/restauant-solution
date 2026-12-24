@@ -10,6 +10,7 @@ if (!process.env.MONGODB_URI || !process.env.MONGODB_DATABASE) {
 const client = new MongoClient(process.env.MONGODB_URI);
 try {
   const db = client.db(process.env.MONGODB_DATABASE);
+  await db.collection('staffSessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await db
     .collection('staffIdentities')
     .createIndex({ identityIssuer: 1, identitySubject: 1 }, { unique: true });

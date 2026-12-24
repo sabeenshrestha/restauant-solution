@@ -77,3 +77,81 @@ test('Ready for me respects floor, table assignment and missing destinations', a
   expect(app.getByRole('heading', { name: /ORD-OTHER/ })).toBeVisible();
   expect(app.getByRole('heading', { name: /ORD-COOKING/ })).toBeVisible();
 });
+
+function managerTicket(id, quantities, details = {}) {
+  const row = ticket({ id, ready: 0 });
+  const stages = { awaitingDispatch: 0, sent: 0, preparing: 0, ready: 0, served: 0, cancelled: 0, ...quantities };
+  return {
+    ...row, orderId: 'one-order', reference: 'ORD-S26', name: 'Main',
+    destination: { id: 't12', floor: 'Upstairs', label: 'Table 12', assignmentVersion: 0 },
+    paidAt: new Date(Date.now() - 180_000).toISOString(), quantities: stages,
+    purchasedQty: Object.values(stages).reduce((sum, n) => sum + n, 0), ...details,
+  };
+}
+
+function managerPage(rows, cursor) {
+  return { data: {
+    asOf: new Date().toISOString(), role: 'manager', acknowledgementWarningMinutes: 2,
+    truncated: Boolean(cursor), ...(cursor && { nextCursor: cursor }),
+    stations: [], rows,
+  } };
+}
+
+function renderManager() {
+  const app = render(<Provider store={makeStaffStore('manager')}><ServiceBoard venue="bistro" mode="management" /></Provider>);
+  return within(app.getByRole('region', { name: 'Live kitchen queue' }));
+}
+
+test('QUE-01 counts a paid order once across pages and puts it in both relevant stage filters', async () => {
+  const cooking = managerTicket('grill', { preparing: 1 }, { name: 'Grilled main', station: 'Grill' });
+  const ready = managerTicket('bar', { ready: 2 }, { name: 'Drinks', station: 'Bar' });
+  mockQueuePage.mockImplementation(async args =>
+    args.params?.cursor ? managerPage([ready]) : managerPage([cooking], 'page-two'));
+  const board = renderManager();
+  const all = await board.findByRole('button', { name: 'All active · 1 order / 3 dishes' });
+  const heading = 'ORD-S26 · Upstairs · Table 12';
+  expect(all).toHaveAttribute('aria-pressed', 'true');
+  expect(board.getAllByRole('heading', { name: heading })).toHaveLength(1);
+  expect(board.getByText(/Paid · waiting \d+ min/)).toBeVisible();
+  expect(board.getByText('3 outstanding')).toBeVisible();
+  expect(board.getByText('1 × Grilled main')).toBeVisible();
+  expect(board.getByText('2 × Drinks')).toBeVisible();
+
+  fireEvent.click(board.getByRole('button', { name: 'In preparation · 1 order / 1 dish' }));
+  expect(board.getByRole('heading', { name: heading })).toBeVisible();
+  expect(board.getByText('1 × Grilled main')).toBeVisible();
+  expect(board.queryByText('2 × Drinks')).not.toBeInTheDocument();
+  fireEvent.click(board.getByRole('button', { name: 'Ready at pass · 1 order / 2 dishes' }));
+  expect(board.getByRole('heading', { name: heading })).toBeVisible();
+  expect(board.getByText('2 × Drinks')).toBeVisible();
+  expect(board.getByText('3 outstanding')).toBeVisible();
+  expect(board.queryByText('1 × Grilled main')).not.toBeInTheDocument();
+  for (const name of ['Yet to be sent', 'Sent to kitchen']) {
+    fireEvent.click(board.getByRole('button', { name: `${name} · 0 orders / 0 dishes` }));
+    expect(board.queryByRole('heading', { name: heading })).not.toBeInTheDocument();
+  }
+});
+
+test('QUE-02 serving two ready mains changes outstanding from three to one', async () => {
+  mockQueuePage.mockResolvedValue(managerPage([managerTicket('mains', { ready: 2, preparing: 1 })]));
+  const board = renderManager();
+  expect(await board.findByRole('button', { name: 'All active · 1 order / 3 dishes' })).toBeVisible();
+
+  mockQueuePage.mockResolvedValue(managerPage([managerTicket('mains', { served: 2, preparing: 1 })]));
+  fireEvent.click(board.getByRole('button', { name: 'Refresh queue' }));
+  expect(await board.findByRole('button', { name: 'All active · 1 order / 1 dish' })).toBeVisible();
+  expect(board.getByRole('button', { name: 'Ready at pass · 0 orders / 0 dishes' })).toBeVisible();
+  expect(board.getByText('1 outstanding')).toBeVisible();
+  expect(board.getByRole('button', { name: 'In preparation · 1 order / 1 dish' })).toBeVisible();
+});
+
+test('QUE-02 cancelled and served portions do not contribute to any active count', async () => {
+  mockQueuePage.mockResolvedValue(managerPage([managerTicket('mains', { served: 1, preparing: 1, cancelled: 1 })]));
+  const board = renderManager();
+  expect(await board.findByRole('button', { name: 'All active · 1 order / 1 dish' })).toBeVisible();
+  expect(board.getByText('1 outstanding')).toBeVisible();
+  expect(board.getByRole('button', { name: 'In preparation · 1 order / 1 dish' })).toBeVisible();
+  for (const name of ['Yet to be sent', 'Sent to kitchen', 'Ready at pass']) {
+    expect(board.getByRole('button', { name: `${name} · 0 orders / 0 dishes` })).toBeVisible();
+  }
+});

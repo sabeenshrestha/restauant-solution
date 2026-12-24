@@ -2,7 +2,7 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { cookies, headers } from 'next/headers';
 import { useSelectedLayoutSegment } from 'next/navigation';
-import { proxy } from '../../../src/proxy';
+import { proxy, securityPolicy } from '../../../src/proxy';
 import { readIdentity, beginLogin, finishLogin, rotateStaffRevision } from '../../../src/server/staff-session.mjs';
 import { availableVenues, workspaceVenue } from '../../../src/server/staff-access.mjs';
 import { readWorkspaceDestinations } from '../../../src/server/venue-settings.mjs';
@@ -19,6 +19,8 @@ import StaffSignIn from '../../../src/app/staff/page';
 import StaffLayout from '../../../src/app/staff/layout';
 import RootLayout from '../../../src/app/layout';
 import Home from '../../../src/app/page';
+import NotFound from '../../../src/app/not-found';
+import GlobalError from '../../../src/app/global-error';
 import StaffError from '../../../src/app/staff/error';
 import Venues from '../../../src/app/staff/venues/page';
 import VenuesLayout from '../../../src/app/staff/venues/layout';
@@ -35,11 +37,15 @@ import QrCardLibraryPage from '../../../src/app/staff/venues/[venue]/management/
 import TableQrPage from '../../../src/app/staff/venues/[venue]/management/table-qr/page';
 import FeedbackQrPage from '../../../src/app/staff/venues/[venue]/management/feedback-qr/page';
 import AssistedMenu from '../../../src/app/staff/venues/[venue]/menu/page';
+import { previewCheckoutConfig } from '../../../src/server/guest-checkout.mjs';
 import TableEntry from '../../../src/app/t/[tableToken]/page';
 import TableUnavailable from '../../../src/app/t/[tableToken]/not-found';
 import FeedbackPage from '../../../src/app/feedback/[feedbackToken]/page';
 import FeedbackUnavailable from '../../../src/app/feedback/[feedbackToken]/not-found';
 
+jest.mock('../../../src/server/guest-checkout.mjs', () => ({
+  ...jest.requireActual('../../../src/server/guest-checkout.mjs'), previewCheckoutConfig: jest.fn(() => null),
+}));
 jest.mock('next/headers', () => ({ cookies: jest.fn(), headers: jest.fn() }));
 jest.mock('next/server', () => ({ NextResponse: { next: ({ request }) => request } }));
 jest.mock('next/navigation', () => ({
@@ -49,7 +55,7 @@ jest.mock('next/navigation', () => ({
 }));
 jest.mock('next/link', () => ({ __esModule: true, default: ({href,children,'aria-label':label,'aria-current':current}) => <a href={href} aria-label={label} aria-current={current}>{children}</a> }));
 jest.mock('../../../src/server/staff-session.mjs', () => ({
-  readIdentity: jest.fn(), beginLogin: jest.fn(), finishLogin: jest.fn(), rotateStaffRevision: jest.fn(),
+  readIdentity: jest.fn(), beginLogin: jest.fn(), finishLogin: jest.fn(), rotateStaffRevision: jest.fn(), revokeStaffSession: jest.fn(),
   settings: () => ({ secure: true }), sessionCookie: 'test-session', flowCookie: 'test-flow',
 }));
 jest.mock('../../../src/server/staff-profile.mjs', () => ({ readStaffProfile: jest.fn() }));
@@ -435,4 +441,59 @@ test('management navigation opens the dedicated floor queue', async () => {
   render(<><VenueNavigation venue="bistro" venueName="Bistro" roleLabel="Manager" feedbackQr={false} current="" />{await ManagementFloorRequests(ctx())}</>);
   expect(screen.getByRole('link', { name: 'Floor requests' })).toHaveAttribute('href', '/staff/venues/bistro/management/floor-requests');
   expect(screen.getByText('Floor queue')).toBeInTheDocument();
+});
+
+test('production browser policy denies script/style injection and confines auth form redirects', () => {
+  const policy = securityPolicy('fixture-nonce', false, 'https://identity.example.test/tenant');
+  expect(policy).toContain("script-src 'self' 'nonce-fixture-nonce' 'strict-dynamic'");
+  expect(policy).toContain("style-src 'self' 'nonce-fixture-nonce'");
+  expect(policy).toContain("style-src-attr 'none'");
+  expect(policy).toContain("frame-ancestors 'none'");
+  expect(policy).toContain("form-action 'self' https://identity.example.test");
+  expect(policy).not.toContain('unsafe-inline');
+  expect(policy).not.toContain('unsafe-eval');
+  for (const issuer of [undefined, 'https://example.test;script-src', 'http://example.test', 'https://user:password@example.test', 'bogus']) {
+    const directive = securityPolicy('fixture', false, issuer).split('; ').find(x => x.startsWith('form-action'));
+    expect(directive).toBe("form-action 'self'");
+  }
+  const development = securityPolicy('fixture', true);
+  expect(development).toContain("'unsafe-eval'");
+  expect(development).toContain("style-src 'self' 'unsafe-inline'");
+});
+
+test('proxy replaces forged nonce and CSP and generates unique nonces', () => {
+  const request = { headers: new Headers({'x-nonce': 'attacker', 'content-security-policy': "script-src *"}), nextUrl: new URL('https://app.example.test/staff') };
+  const first = proxy(request).headers;
+  const second = proxy(request).headers;
+  expect(first.get('x-nonce')).not.toBe('attacker');
+  expect(first.get('x-nonce')).not.toBe(second.get('x-nonce'));
+  expect(first.get('content-security-policy')).toContain(`'nonce-${first.get('x-nonce')}'`);
+  expect(first.get('content-security-policy')).not.toContain('script-src *');
+});
+
+test('root missing-page and error fallback render without inline styles', () => {
+  const view = render(<NotFound />);
+  expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  expect(view.container.querySelector('[style]')).toBeNull();
+  const reset = jest.fn();
+  const fallback = GlobalError({ error: new Error('test'), reset });
+  expect(fallback.props.lang).toBe('en-AU');
+  view.rerender(fallback.props.children.props.children);
+  expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeVisible();
+  expect(view.container.querySelector('[style]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(reset).toHaveBeenCalledTimes(1);
+});
+
+test('pilot cart cannot submit a payment-only draft while dispatch is disabled', async () => {
+  const venueId = 'shrestha-family-test';
+  const table = ctx({ tableToken: 'test-table' });
+  const entry = { table: { venueId, venueName: 'Bistro', tableLabel: 'Table 12', floorName: 'Upstairs' }, menu };
+  readGuestMenu.mockResolvedValueOnce(entry).mockResolvedValueOnce(entry)
+    .mockResolvedValueOnce({ ...entry, table: { ...entry.table, venueId: 'demo' } });
+  previewCheckoutConfig.mockReturnValueOnce({}).mockReturnValueOnce({ dispatchVenue: venueId }).mockReturnValueOnce({});
+  const cart = async () => (await TableEntry(table)).props.children.props;
+  expect((await cart()).checkoutUrl).toBeUndefined();
+  expect(await cart()).toMatchObject({ dispatchPreview: true, checkoutUrl: '/api/v1/tables/test-table/checkout' });
+  expect(await cart()).toMatchObject({ dispatchPreview: false, checkoutUrl: '/api/v1/tables/test-table/checkout' });
 });

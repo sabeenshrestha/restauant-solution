@@ -15,7 +15,7 @@ const emailStatus: Record<string, string> = {
 };
 
 const caseStates: Record<string, string> = { new: 'New', assigned: 'Assigned', resolved: 'Resolved', closing: 'Closure pending' };
-const stateFilters = [['', 'All'], ['new', 'New'], ['assigned', 'Assigned'], ['resolved', 'Resolved']] as const;
+const stateFilters = [['', 'All'], ['new', 'New'], ['assigned', 'Assigned'], ['closing', 'Closure pending'], ['resolved', 'Resolved']] as const;
 const open = (row: FeedbackCase) => row.state !== 'resolved' && row.state !== 'closing';
 
 export function FeedbackInboxPanel({ venue, initialReference, initialAttention = false }: { venue: string; initialReference: string; initialAttention?: boolean }) {
@@ -28,6 +28,7 @@ export function FeedbackInboxPanel({ venue, initialReference, initialAttention =
   const [cursor, setCursor] = useState('');
   const [status, setStatus] = useState<{ message: string; failed?: boolean; ref: string }>();
   const query = staffApi.useFeedbackInboxQuery({ venue, reference, ...(attention && { view: 'attention', cursor }),
+    ...(!reference && !attention && cursor && { cursor }),
     ...(!reference && !attention && state && { state }) }, {
     pollingInterval: 15000, skipPollingIfUnfocused: true,
   });
@@ -141,7 +142,6 @@ export function FeedbackInboxPanel({ venue, initialReference, initialAttention =
     {data && status && (!reference || status.ref === detail?.reference) && <p role={status.failed ? 'alert' : 'status'}>{status.message}</p>}
     {data?.cases.length === 0 && <p>{reference ? 'No case matches this reference.' : attention ? 'No notifications need attention on this page.'
       : state ? 'No feedback matches this case status.' : 'No feedback yet.'}</p>}
-    {!reference && !attention && data?.hasMore && <p>Showing the latest 50 cases. Find an older case by its reference.</p>}
     {!reference && data && data.cases.length > 0 && <section aria-label="Case queue" className="s33-list">
       <h2>Case queue</h2>
       <p>{data.cases.length} {data.cases.length === 1 ? 'case' : 'cases'} shown</p>
@@ -169,7 +169,7 @@ export function FeedbackInboxPanel({ venue, initialReference, initialAttention =
             {open(detail) && <>
               {detail.tableLabel && <p>Table: {detail.tableLabel}</p>}
               {detail.orderReference && <p>Order reference: {detail.orderReference}</p>}
-              <p className="s33-note">Guest contact details aren’t shown in this workspace.</p>
+              {!detail.contactAvailable && <p className="s33-note">Guest contact details aren’t shown in this workspace.</p>}
             </>}
             {detail.state === 'resolved' && <dl className="s34-meta">
               {detail.resolvedAt && <div><dt>Resolution time</dt><dd><time dateTime={detail.resolvedAt}>{date(detail.resolvedAt)}</time></dd></div>}
@@ -191,11 +191,11 @@ export function FeedbackInboxPanel({ venue, initialReference, initialAttention =
       </div>
     </section>}
     <div className="s33-paging">
-      {attention && data?.nextCursor && <button type="button" disabled={query.isFetching} onClick={() => {
+      {!reference && data?.nextCursor && <button type="button" disabled={query.isFetching} onClick={() => {
         setStatus(undefined);
         setCursor(data.nextCursor ?? '');
-      }}>Older notifications</button>}
-      {attention && cursor && <button type="button" onClick={() => { setStatus(undefined); setCursor(''); }}>Newest notifications</button>}
+      }}>{attention ? 'Older notifications' : 'Older cases'}</button>}
+      {!reference && cursor && <button type="button" onClick={() => { setStatus(undefined); setCursor(''); }}>{attention ? 'Newest notifications' : 'Newest cases'}</button>}
     </div>
   </section>;
 }

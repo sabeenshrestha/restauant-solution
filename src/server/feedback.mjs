@@ -3,6 +3,7 @@ import { ObjectId } from 'mongodb';
 import QRCode from 'qrcode';
 import { newFeedbackJob } from './feedback-notifications.mjs';
 import { staffVenueAccess } from './staff-access.mjs';
+import { feedbackContactQaEnabled, syntheticFeedbackContact } from './feedback-contact-qa.mjs';
 
 export class FeedbackError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -11,7 +12,16 @@ const active = { $ne: false };
 const digest = value => createHash('sha256').update(value, 'ascii').digest('hex');
 const run = (db, work) => db.client.withSession(session =>
   session.withTransaction(() => work(session), { readConcern: { level: 'snapshot' } }));
-export const feedbackEnabled = () => process.env.FEEDBACK_QR_ENABLED === 'true';
+// Live intake is intentionally unavailable until a separately reviewed privacy release.
+const productionFeedback = env => env.VERCEL_ENV === 'production' ||
+  (!env.VERCEL_ENV && env.NODE_ENV === 'production' && !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(env.STAFF_APP_URL ?? ''));
+export const feedbackEnabled = (env = process.env) => env.FEEDBACK_QR_ENABLED === 'true' &&
+  !productionFeedback(env) && (env.VERCEL_ENV === 'preview'
+    ? Boolean(env.FEEDBACK_QA_VENUE?.trim())
+    : !env.VERCEL_ENV || env.VERCEL_ENV === 'development');
+const feedbackVenueAllowed = (publicId, env) => !productionFeedback(env) &&
+  (env.VERCEL_ENV === 'preview' ? Boolean(publicId && env.FEEDBACK_QA_VENUE === publicId)
+    : !env.VERCEL_ENV || env.VERCEL_ENV === 'development');
 export const isFeedbackToken = token => typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token);
 const gone = () => new FeedbackError(404, 'Ask a staff member for the current feedback code.');
 
@@ -33,6 +43,7 @@ export async function readFeedbackQr(db, identity, publicId) {
 }
 
 export async function issueFeedbackQr(db, identity, publicId, expected, origin) {
+  if (!feedbackVenueAllowed(publicId, process.env)) throw new FeedbackError(404, 'Feedback QR isn’t enabled.');
   if (!Number.isSafeInteger(expected) || expected < 0 || expected === Number.MAX_SAFE_INTEGER) {
     throw new FeedbackError(400, 'Send a valid feedback QR version.');
   }
@@ -61,16 +72,16 @@ export async function issueFeedbackQr(db, identity, publicId, expected, origin) 
 
 const activeFeedbackQr = feedbackTokenDigest => ({ feedbackTokenDigest, active });
 const findVenue = (db, tokenDigest, session) => db.collection('venues').findOne(
-  activeFeedbackQr(tokenDigest), { session, projection: { name: 1 } },
+  activeFeedbackQr(tokenDigest), { session, projection: { name: 1, publicId: 1 } },
 );
 
-export async function resolveFeedbackQr(db, token) {
-  if (!isFeedbackToken(token)) return null;
+export async function resolveFeedbackQr(db, token, env = process.env) {
+  if (!isFeedbackToken(token) || productionFeedback(env)) return null;
   const venue = await findVenue(db, digest(token));
-  return venue?.name ? { venueName: venue.name } : null;
+  return venue?.name && feedbackVenueAllowed(venue.publicId, env) ? { venueName: venue.name, ...(feedbackContactQaEnabled(venue.publicId, env) && { contactQa: true }) } : null;
 }
 
-export function validateFeedback(input) {
+export function validateFeedback(input, contactQa = false) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new FeedbackError(400, 'Invalid feedback.');
   const { category } = input;
   if (!['food_complaint', 'service_complaint', 'suggestion', 'compliment'].includes(category)) {
@@ -86,27 +97,33 @@ export function validateFeedback(input) {
   const message = field(input.message, 2000, 'Feedback');
   if (!message) throw new FeedbackError(400, 'Enter your feedback.');
   const contactEmail = field(input.contactEmail, 254, 'Email');
-  if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
-    throw new FeedbackError(400, 'Enter a valid email or leave it blank.');
+  if (contactEmail || input.contactConsent !== undefined) {
+    if (!contactQa) throw new FeedbackError(400, 'Guest contact is not enabled for this form.');
+    if (!contactEmail || input.contactConsent !== true)
+      throw new FeedbackError(400, 'Enter a test email and explicitly agree to follow-up, or leave both blank.');
+    if (!syntheticFeedbackContact.test(contactEmail))
+      throw new FeedbackError(400, 'Use a synthetic email at example.test or example.invalid.');
   }
   const tableLabel = field(input.tableLabel, 80, 'Table');
   const orderReference = field(input.orderReference, 80, 'Order reference');
-  return { category, sensitive: { message, ...(contactEmail ? { contactEmail } : {}),
+  return { category, sensitive: { message, ...(contactEmail ? { contactEmail, contactConsent: true } : {}),
     ...(tableLabel ? { tableLabel } : {}), ...(orderReference ? { orderReference } : {}) } };
 }
 
-export async function submitFeedback(db, token, key, input, now = new Date()) {
-  if (!isFeedbackToken(token)) throw gone();
+export async function submitFeedback(db, token, key, input, now = new Date(), env = process.env) {
+  if (!isFeedbackToken(token) || productionFeedback(env)) throw gone();
   if (typeof key !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(key)) {
     throw new FeedbackError(400, 'A new feedback submission key is required.');
   }
-  const payload = validateFeedback(input);
+  // Validate the ordinary fields before opening a transaction; contact must also match the QR venue.
+  validateFeedback(input, true);
   const tokenDigest = digest(token);
   for (let attempt = 0; ; attempt++) {
     try {
       return await run(db, async session => {
         const venue = await findVenue(db, tokenDigest, session);
-        if (!venue?.name) throw gone();
+        if (!venue?.name || !feedbackVenueAllowed(venue.publicId, env)) throw gone();
+        const payload = validateFeedback(input, feedbackContactQaEnabled(venue.publicId, env));
         const venueId = venue._id;
         const submission = digest(`${venueId.toHexString()}:${key.toLowerCase()}`);
         const id = new ObjectId(submission.slice(0, 24));
@@ -115,7 +132,8 @@ export async function submitFeedback(db, token, key, input, now = new Date()) {
           projection: { category: 1, sensitive: 1, reference: 1 } });
         if (previous) {
           if (previous.sensitive && (previous.category !== payload.category ||
-            JSON.stringify(previous.sensitive) !== JSON.stringify(payload.sensitive))) {
+            ['message', 'contactEmail', 'contactConsent', 'tableLabel', 'orderReference'].some(field =>
+              previous.sensitive[field] !== payload.sensitive[field]))) {
             throw new FeedbackError(409, 'This submission has already been used for different feedback.');
           }
           return { received: true, reference: previous.reference };

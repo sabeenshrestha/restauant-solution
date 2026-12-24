@@ -1,9 +1,14 @@
+import { recordSecurityEvent } from './security-monitor.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { previewCheckoutConfig, reconcileSandboxCheckoutCompletion } from './guest-checkout.mjs';
 
 const toleranceSeconds = 300;
 const maxBytes = 256 * 1024;
-const reply = (status, kind) => Response.json({ kind }, { status, headers: { 'Cache-Control': 'no-store' } });
+const reply = (status, kind) => {
+  if (status === 400 || status === 413) recordSecurityEvent('payment_webhook_rejected', 'stripe_webhook');
+  if (status === 503) recordSecurityEvent('payment_dispatch_uncertain', 'stripe_webhook');
+  return Response.json({ kind }, { status, headers: { 'Cache-Control': 'no-store' } });
+};
 
 export function verifiedStripeEvent(raw, header, secret, now = Date.now()) {
   if (typeof header !== 'string' || header.length > 2048) return null;
@@ -39,7 +44,9 @@ async function readRawBody(request) {
 export async function handleStripeSandboxWebhook(request, { database, env = process.env, send = fetch, now = Date.now() }) {
   const config = previewCheckoutConfig(env);
   const secret = env.STRIPE_SANDBOX_WEBHOOK_SIGNING_SECRET;
-  if (env.VERCEL_ENV !== 'preview' || !config?.dispatchVenue ||
+  // An absent dispatch gate still permits signed settlement into a hold for
+  // previously scoped Sandbox bills. Reject an explicitly different venue.
+  if (env.VERCEL_ENV !== 'preview' || !config || (!config.dispatchVenue && Boolean(env.SANDBOX_KITCHEN_DISPATCH_VENUE)) ||
       typeof secret !== 'string' || !/^whsec_[A-Za-z0-9]{16,200}$/.test(secret)) return reply(404, 'unavailable');
   const signature = request.headers.get('stripe-signature');
   if (!signature) return reply(400, 'invalid_event');

@@ -33,7 +33,7 @@
 .s15-lines li b, .s15-total strong:last-child { color: #004340; }
 .s15-lines li small { display: block; color: #3f4947; margin-top: 1px; overflow-wrap: anywhere; }
 .s15-total { border-top: 1px solid #b3c2bf; }
-.s15-refund { display: flex; gap: 10px; align-items: center; padding: 12px 16px; }
+.s15-refund { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; }
 .s15-refund > span { margin-left: auto; background: #ecebe8; border-radius: 999px; padding: 4px 9px; font-size: 12px; font-weight: 600; text-align: center; }
 .s15-note { display: flex; gap: 14px; padding: 17px 16px; font-size: 14px; background: #f5f3f0; }
 .s15-note svg, .s15-secondary svg { color: #004340; }
@@ -47,5 +47,8 @@
 .s15-nav a[aria-current] { background: #0f5c58; color: #d2f2ef; }
 @media (max-width: 360px) {
   .s15-paid-top { flex-wrap: wrap; gap: 7px; }
-  .s15-refund { flex-wrap: wrap; }
 }
+
+.s15-refund-balances { flex-basis: 100%; width: 100%; margin: 0; padding-top: 8px; border-top: 1px solid #c4cecc; }
+.s15-refund-balances > div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
+.s15-refund-balances dd { margin: 0; text-align: right; font-weight: 600; }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { activeVenue, staffVenueAccess } from './staff-access.mjs';
 import { newFeedbackJob, notificationId, processFeedbackNotification } from './feedback-notifications.mjs';
+import { feedbackContactQaEnabled, feedbackFollowUpOutcome } from './feedback-contact-qa.mjs';
 
 export class FeedbackInboxError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -34,19 +35,20 @@ export function feedbackReference(value) {
   return reference;
 }
 
-export async function readFeedbackInbox(db, identity, publicId, reference = '', { view = '', cursor = '', previewSend = false, state = '', closureEnabled = false } = {}) {
+export async function readFeedbackInbox(db, identity, publicId, reference = '', { view = '', cursor = '', previewSend = false, state = '', closureEnabled = false, env = process.env } = {}) {
   const ref = feedbackReference(reference);
-  if ((state && !['new', 'assigned', 'resolved'].includes(state)) || (state && (ref || view)) || (view && view !== 'attention') || (ref && view) || (cursor && view !== 'attention'))
+  if ((state && !['new', 'assigned', 'closing', 'resolved'].includes(state)) || (state && (ref || view)) || (view && view !== 'attention') || (ref && view) || (cursor && ref))
     throw new FeedbackInboxError(400, 'Choose a feedback view or search by reference.');
   let boundary = {};
   if (cursor) {
     const [stamp, tail, extra] = cursor.split('|');
     const at = new Date(stamp);
     if (extra !== undefined || !refPattern.test(tail ?? '') || !Number.isFinite(at.getTime()) || at.toISOString() !== stamp)
-      throw new FeedbackInboxError(400, 'Refresh the notification list to start again.');
+      throw new FeedbackInboxError(400, 'Refresh the case list to start again.');
     boundary = { $or: [{ receivedAt: { $lt: at } }, { receivedAt: at, reference: { $lt: tail } }] };
   }
   const attention = view === 'attention';
+  const contactQa = Boolean(ref && feedbackContactQaEnabled(publicId, env));
   return run(db, async session => {
     const { venue, grant } = await feedbackGrant(db, identity, publicId, session);
     const cases = await db.collection('feedbackCases').find({ venueId: venue._id, ...(ref && { reference: ref }),
@@ -55,6 +57,7 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
         session,
         projection: { _id: 0, reference: 1, category: 1, state: 1, receivedAt: 1, emailState: 1,
           assigneeId: 1,
+          ...(contactQa && { 'sensitive.contactConsent': 1, 'sensitive.latestFollowUp': 1 }),
           ...(ref && { 'sensitive.message': 1, 'sensitive.tableLabel': 1, 'sensitive.orderReference': 1, summary: 1, caseVersion: 1, resolvedAt: 1, resolvedBy: 1 }) },
       })
       .sort({ receivedAt: -1, reference: -1 }).limit(51).toArray();
@@ -79,7 +82,7 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
         id: row._id.toHexString(), version: row.version ?? 0,
         name: label(row.staffId), role: row.role === 'super_admin' ? 'Super Admin' : 'Manager',
       })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) }),
-      ...(attention && { nextCursor: hasMore ? `${last.receivedAt.toISOString()}|${last.reference}` : null }),
+      ...(!ref && { nextCursor: hasMore ? `${last.receivedAt.toISOString()}|${last.reference}` : null }),
       cases: cases.slice(0, 50).map(row => {
         const assigned = ref && row.assigneeId && managers.find(member => member.staffId?.equals(row.assigneeId));
         return {
@@ -94,6 +97,12 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
               : row.state === 'closing' ? {} : {
                 message: row.sensitive?.message ?? '', tableLabel: row.sensitive?.tableLabel ?? '',
                 orderReference: row.sensitive?.orderReference ?? '',
+                ...(contactQa && ['new', 'assigned'].includes(row.state) && row.sensitive?.contactConsent === true && {
+                  contactAvailable: true,
+                  ...(feedbackFollowUpOutcome(row.sensitive.latestFollowUp?.outcome) && row.sensitive.latestFollowUp.at instanceof Date && {
+                    latestFollowUp: { outcome: row.sensitive.latestFollowUp.outcome, at: row.sensitive.latestFollowUp.at.toISOString() },
+                  }),
+                }),
               }) }),
         };
       }) };
