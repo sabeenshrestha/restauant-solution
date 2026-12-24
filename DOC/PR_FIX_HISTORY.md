@@ -1,5 +1,11 @@
 # Pull request fix history
 
+
+### QA evidence reconciliation · #112, #148 and #156 (24 December 2026)
+
+- #112 merged `6975531` after its current exact-head disposable pilot-ordering regression, Project, Security and Vercel checks passed. #148 merged `d988cee` after equivalent fresh checks, including the synthetic contact, denied-role and closure regressions. Both branch histories were reconciled without changing live settings or Production.
+- [Combined exact develop evidence](../PROJECT_PROGRESS.md#24-december-merged-qa-evidence) records both reviewed SHAs and post-merge CI; [manual testing](PHASE_ONE_MANUAL_TESTING.md#execution-log) preserves #156's 104-case reconciliation and QA-01 retest. This documentation update leaves all PRD acceptance statuses, manual totals and wider release/hosted privacy gates unchanged.
+
 ### CR-32–CR-33 · Legacy settlement and recovery timing (23 December 2026)
 
 Base `7c093e0cf7a0e425ec52355d37dd161e70dc2a9b`. The new regressions failed on the base and passed after the fixes.
