@@ -1,7 +1,7 @@
 import { expect, jest, test } from '@jest/globals';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { OfflineServiceBoard } from '../../../src/app/staff/venues/[venue]/offline-service-board';
-import { appendOfflineEdit, cacheRows, currentOfflineRows, retainOfflineWork, maxOfflineAge, maxReplayAge } from '../../../src/state/service-offline-model';
+import { clearResolvedReports, appendOfflineEdit, cacheRows, currentOfflineRows, retainOfflineWork, maxOfflineAge, maxReplayAge } from '../../../src/state/service-offline-model';
 
 const fixed = Date.now();
 const ticket = { ticketId: 'ticket', version: 1, orderId: 'A', reference: 'ORD-1',
@@ -107,4 +107,17 @@ test('expired or reassigned cache is purged while old reports are blocked rather
   const older = retainOfflineWork(expired, 'revision', fixed + maxReplayAge + 1000);
   expect(older.edits[0].status).toBe('blocked');
   expect(older.edits[0].body).toEqual(first.edits[0].body);
+});
+
+test('resolved conflicts free capacity without dropping pending actions or unresolved reports', () => {
+  const edits = Array.from({ length: 80 }, (_, i) => ({
+    body: { ticketId: String(i) }, conflictId: String(i), status: i % 2 ? 'blocked' : 'conflict',
+  }));
+  const full = { ...state, edits };
+  const queue = value => appendOfflineEdit(value, 'kitchen', 'ticket', 1, 'ready', 1, 'new', fixed);
+  expect(() => queue(full)).toThrow(/full/);
+  expect(clearResolvedReports(full, 'other', ['0'])).toBe(full);
+  const next = queue(clearResolvedReports(full, state.deviceId, ['0', '1']));
+  expect(next.edits).toHaveLength(79);
+  expect(clearResolvedReports(next, state.deviceId, edits.map(e => e.conflictId)).edits).toEqual([next.edits.at(-1)]);
 });

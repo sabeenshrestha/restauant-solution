@@ -542,3 +542,21 @@ test('guest contact reveal requires current explicit scope, same origin and exac
   revealFeedbackContact.mockRejectedValue(new inbox.FeedbackInboxError(403, 'Contact is unavailable.'));
   expect(await (await response(showContact, request('POST'), 403)).json()).toEqual({ message: 'Contact is unavailable.' });
 });
+
+test('venue endpoints reject absent scope before reading or changing a different workspace', async () => {
+  for (const [handler, method] of [[getMenu, 'GET'], [getAudit, 'GET'], [listStaff, 'GET'], [changeSettings, 'PUT'],
+    [getAssignments, 'GET'], [getInbox, 'GET'], [issueFeedbackQr, 'POST'], [inviteStaff, 'POST']]) {
+    const req = request(method);
+    req.headers.delete('X-Staff-Scope');
+    const result = await response(handler, req, 409);
+    expect(result.headers.get('X-Staff-Scope-Changed')).toBe('1');
+  }
+  expect(staffDatabase).not.toHaveBeenCalled();
+});
+
+test('membership changes reject missing concurrency controls', async () => {
+  const req = request('PATCH', {}, '{"active":false}');
+  req.headers.delete('If-Match');
+  await response(updateStaff, req, 400);
+  expect(directory.changeMember).not.toHaveBeenCalled();
+});

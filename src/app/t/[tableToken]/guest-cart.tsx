@@ -244,8 +244,10 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
         localStorage.setItem(storage, fresh);
         return fresh;
       });
+      const candidate = new URLSearchParams(window.location.search).get('round');
+      const round = candidate && /^[a-f0-9]{32}$/.test(candidate) ? candidate : undefined;
       const prepare = () => fetch(checkoutUrl, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
-        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'prepare', key, cart: checkoutCart }) });
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'prepare', key, cart: checkoutCart, round }) });
       const { response, payload } = await navigator.locks.request(storage, async () => {
         let response = await prepare();
         let payload = await response.json();
@@ -259,8 +261,7 @@ function Cart({ scope, checkoutUrl, dispatchPreview, menu: initialMenu, table, o
       if ((response.ok && payload.kind === 'prepared' && payload.path === originalPath) ||
         (response.status === 409 && payload.kind === 'mismatch')) {
         const destination = new URL(originalPath, window.location.origin);
-        const round = new URLSearchParams(window.location.search).get('round');
-        if (round && /^[a-f0-9]{32}$/.test(round)) destination.searchParams.set('round', round);
+        if (round) destination.searchParams.set('round', round);
         const href = destination.pathname + destination.search;
         if (response.status === 409) {
           setDraftNotice('This draft does not match the prepared bill. Reopen the original bill to check its payment status.');

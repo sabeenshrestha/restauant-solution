@@ -1,15 +1,16 @@
 import { beforeEach, expect, jest, test } from '@jest/globals';
 import { POST } from '../../../src/app/api/v1/tables/[tableToken]/checkout/route';
 import { POST as staffPost } from '../../../src/app/api/v1/venues/[venueId]/assisted-order/route';
+import { staffScope } from '../../../src/server/staff-scope.mjs';
 import { readIdentity } from '../../../src/server/staff-session.mjs';
-import { admitCheckout, authorizedCheckout, claimAssistedCheckout } from '../../../src/server/guest-checkout-security.mjs';
-import { checkAssistedSandboxBill, guestCheckoutSummary, prepareGuestCheckout, recoverGuestCheckout, startGuestCheckout, retryGuestCheckout } from '../../../src/server/guest-checkout.mjs';
+import { admitCheckout, authorizedCheckout, admitAssistedCheckoutClaim } from '../../../src/server/guest-checkout-security.mjs';
+import { checkAssistedSandboxBill, cancelAssistedSandboxBill, submitAssistedSandboxBill, guestCheckoutSummary, prepareGuestCheckout, recoverGuestCheckout, startGuestCheckout, retryGuestCheckout } from '../../../src/server/guest-checkout.mjs';
 import { readSandboxFoodProgress } from '../../../src/server/guest-food-progress.mjs';
 import { resolveTableQr } from '../../../src/server/table-qr.mjs';
 import { receiptCookieName } from '../../../src/server/guest-sandbox-receipt.mjs';
 
 jest.mock('../../../src/server/guest-checkout-security.mjs', () => ({
-  admitCheckout: jest.fn(), authorizedCheckout: jest.fn(), claimAssistedCheckout: jest.fn(), checkoutSource: () => 'shared',
+  admitCheckout: jest.fn(), authorizedCheckout: jest.fn(), admitAssistedCheckoutClaim: jest.fn(), checkoutSource: () => 'shared',
 }));
 jest.mock('../../../src/server/guest-checkout.mjs', () => ({
   assistedCheckoutChannel: 'staff-assisted', isCheckoutChannel: () => true, validCheckoutKey: () => true,
@@ -56,11 +57,18 @@ test('preflight sets a secure browser cookie before allowing prepare or assisted
     expect(response.headers.get('set-cookie')).toMatch(/^__Host-s15-.*; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/);
   }
   expect(prepareGuestCheckout).not.toHaveBeenCalled();
-  expect(claimAssistedCheckout).not.toHaveBeenCalled();
-  claimAssistedCheckout.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  expect(admitAssistedCheckoutClaim).not.toHaveBeenCalled();
+  admitAssistedCheckoutClaim.mockResolvedValueOnce('claimed').mockResolvedValueOnce('unavailable').mockResolvedValueOnce('rate_limited');
   expect((await post('claim', { channel: 'staff-assisted', cookie: true })).status).toBe(200);
   expect((await post('claim', { channel: 'staff-assisted', cookie: true })).status).toBe(404);
-  expect(claimAssistedCheckout).toHaveBeenCalledTimes(2);
+  const throttled = await post('claim', { channel: 'staff-assisted', cookie: true });
+  expect(throttled.status).toBe(429);
+  expect(throttled.headers.get('retry-after')).toBe('300');
+  expect(await throttled.json()).toEqual({ kind: 'rate_limited' });
+  expect(admitAssistedCheckoutClaim).toHaveBeenCalledTimes(3);
+  expect(admitAssistedCheckoutClaim).toHaveBeenCalledWith(expect.anything(), 'staff-assisted', key, device, 'test', 'shared');
+  expect(startGuestCheckout).not.toHaveBeenCalled();
+  expect(recoverGuestCheckout).not.toHaveBeenCalled();
   expect((await post('prepare', { cookie: true, fields: { cart: {} } })).status).toBe(200);
 });
 
@@ -84,8 +92,9 @@ test('costly actions fail closed, paid status and progress remain available with
 
 
 test('staff status uses its authenticated venue route, not the guest grant or claim', async () => {
-  const request = (origin = 'https://preview.example', venueId = 'test') => staffPost(new Request(origin, {
-    method: 'POST', headers: { origin, 'content-type': 'application/json' },
+  const scope = staffScope({ issuer: 'test', subject: 'runner' }, 'test');
+  const request = (origin = 'https://preview.example', venueId = 'test', requestScope = scope) => staffPost(new Request(origin, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json', ...(requestScope && { 'X-Staff-Scope': requestScope }) },
     body: JSON.stringify({ key, action: 'status' }),
   }), { params: Promise.resolve({ venueId }) });
   readIdentity.mockResolvedValue(null);
@@ -94,6 +103,12 @@ test('staff status uses its authenticated venue route, not the guest grant or cl
   readIdentity.mockResolvedValue({ issuer: 'test', subject: 'runner' });
   expect((await request('https://untrusted.example')).status).toBe(403);
   expect((await request('https://preview.example', 'other')).status).toBe(404);
+  for (const requestScope of ['', staffScope({ issuer: 'test', subject: 'different-staff' }, 'test'), staffScope({ issuer: 'test', subject: 'runner' }, 'other')]) {
+    const denied = await request('https://preview.example', 'test', requestScope);
+    expect(denied.status).toBe(409);
+    expect(denied.headers.get('x-staff-scope-changed')).toBe('1');
+  }
+  expect(checkAssistedSandboxBill).not.toHaveBeenCalled();
   checkAssistedSandboxBill.mockResolvedValueOnce({ kind: 'forbidden' })
     .mockResolvedValueOnce({ kind: 'rate_limited' })
     .mockResolvedValueOnce({ kind: 'paid', dispatch: 'sent', bill: { totalCents: 800 } });
@@ -104,6 +119,19 @@ test('staff status uses its authenticated venue route, not the guest grant or cl
   const paid = await request();
   expect(paid.status).toBe(200);
   expect(await paid.json()).toEqual({ kind: 'paid', dispatch: 'sent', bill: { totalCents: 800 } });
-  expect(claimAssistedCheckout).not.toHaveBeenCalled();
+  expect(admitAssistedCheckoutClaim).not.toHaveBeenCalled();
   expect(authorizedCheckout).not.toHaveBeenCalled();
+});
+
+test.each(['submit', 'cancel'])('assisted %s rejects a switched staff workspace before any bill operation', async action => {
+  readIdentity.mockResolvedValue({ issuer: 'test', subject: 'new-staff' });
+  const prior = staffScope({ issuer: 'test', subject: 'original-staff' }, 'test');
+  const denied = await staffPost(new Request('https://preview.example', {
+    method: 'POST', headers: { origin: 'https://preview.example', 'content-type': 'application/json', 'X-Staff-Scope': prior },
+    body: JSON.stringify({ key, action, table: 't1', cart: {} }),
+  }), { params: Promise.resolve({ venueId: 'test' }) });
+  expect(denied.status).toBe(409);
+  expect(await denied.json()).toEqual({ kind: 'scope_changed' });
+  expect(cancelAssistedSandboxBill).not.toHaveBeenCalled();
+  expect(submitAssistedSandboxBill).not.toHaveBeenCalled();
 });

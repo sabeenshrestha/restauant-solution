@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { receiptCookieName, requestReceiptDevice, sandboxBillId } from '../../../../../../server/guest-sandbox-receipt.mjs';
+import { missingPilotRouting } from '../../../../../../server/sandbox-routing.mjs';
 import { readSandboxFoodProgress } from '../../../../../../server/guest-food-progress.mjs';
 import { parseGuestCheckoutCart } from '../../../../../../server/cart-review.mjs';
 import { assistedCheckoutChannel, isCheckoutChannel, prepareGuestCheckout, guestCheckoutSummary, startGuestCheckout, retryGuestCheckout, previewCheckoutConfig, stripeTestCheckout, validCheckoutKey, recoverGuestCheckout, linkStripeSession } from '../../../../../../server/guest-checkout.mjs';
 import { boundedGuestJson } from '../../../../../../server/guest-json';
-import { admitCheckout, authorizedCheckout, checkoutSource, claimAssistedCheckout } from '../../../../../../server/guest-checkout-security.mjs';
+import { admitAssistedCheckoutClaim, admitCheckout, authorizedCheckout, checkoutSource } from '../../../../../../server/guest-checkout-security.mjs';
 import { resolveTableQr } from '../../../../../../server/table-qr.mjs';
 import { staffDatabase } from '../../../../../../server/staff-db.mjs';
 
@@ -21,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
     return reply({ kind: 'invalid_request' }, 400);
   const { value, tooLarge } = await boundedGuestJson(req);
   if (tooLarge) return reply({ kind: 'invalid_request' }, 413);
-  const input = value as { key?: unknown; action?: unknown; cart?: unknown; checkoutGeneration?: unknown; quote?: unknown } | null;
+  const input = value as { key?: unknown; action?: unknown; cart?: unknown; round?: unknown; checkoutGeneration?: unknown; quote?: unknown } | null;
   if (!input || typeof input.key !== 'string' || !validCheckoutKey(input.key)) return reply({ kind: 'invalid_request' }, 400);
   const { key } = input;
   const path = `/t/${tableToken}/pay?attempt=${key}`;
@@ -42,7 +43,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
       return grantCookie(reply({ kind: 'device_required' }, 428));
     if (input.action === 'prepare' && tableToken !== assistedCheckoutChannel) {
       const cart = parseGuestCheckoutCart(input.cart);
-      if (!cart) return reply({ kind: 'invalid_request' }, 400);
+      const round = input.round;
+      if (!cart || (round !== undefined && (typeof round !== 'string' || !/^[a-f0-9]{32}$/.test(round)))) return reply({ kind: 'invalid_request' }, 400);
       const authorized = await authorizedCheckout(db, tableToken, key, existing);
       if (!authorized) {
         // Existing private bills must not be claimed using only a copied key.
@@ -52,20 +54,21 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
         if (!table) return reply({ kind: 'unavailable' }, 404);
         if (!await admitCheckout(db, table, checkoutSource(req), 'prepare')) return throttled();
       }
-      const result = await prepareGuestCheckout(db, tableToken, key, cart, new Date(), device);
+      const result = await prepareGuestCheckout(db, tableToken, key, cart, new Date(), device, round);
       if (result.kind !== 'prepared') return reply(result, 409);
       if (!('receiptGranted' in result) || !result.receiptGranted) return reply({ kind: 'unavailable' }, 404);
       return grantCookie(reply({ kind: 'prepared', path }, 200));
     }
     if (input.action === 'claim') {
-      if (!await claimAssistedCheckout(db, tableToken, key, device)) return reply({ kind: 'unavailable' }, 404);
+      const claim = await admitAssistedCheckoutClaim(db, tableToken, key, device, config.dispatchVenue, checkoutSource(req));
+      if (claim === 'rate_limited') return throttled();
+      if (claim !== 'claimed') return reply({ kind: 'unavailable' }, 404);
       return grantCookie(reply({ kind: 'claimed' }, 200));
     }
     const authorized = await authorizedCheckout(db, tableToken, key, existing);
     if (!authorized) return reply({ kind: 'unavailable' }, 404);
-    // Progress and already-paid reads never call Stripe. Do not block a paid
-    // receipt or webhook confirmation because checkout traffic was throttled.
-    if (['status', 'open', 'retry'].includes(String(input.action)) && !authorized.paidConfirmedAt &&
+    // Only unreconciled pilot payments may need a provider read after confirmation.
+    if (['status', 'open', 'retry'].includes(String(input.action)) && (!authorized.paidConfirmedAt || missingPilotRouting(authorized)) &&
         !await admitCheckout(db, authorized.table, checkoutSource(req), 'provider', authorized._id)) return throttled();
     if (input.action === 'progress') {
       const progress = await readSandboxFoodProgress(db, tableToken, key, config.dispatchVenue);
@@ -82,7 +85,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ tableTo
       delete status.url;
       const summary = result.kind === 'paid' || result.kind === 'open'
         ? await guestCheckoutSummary(db, tableToken, key, new Date(), existing) : null;
-      const bill = summary && { lines: summary.lines, totalCents: summary.totalCents, table: summary.table };
+      const bill = summary && { lines: summary.lines, totalCents: summary.totalCents, table: summary.table, refunds: summary.refunds };
       return reply({ ...status, ...(bill && { bill }) }, result.kind === 'missing' ? 404 : 200);
     };
     if (input.action === 'status') {

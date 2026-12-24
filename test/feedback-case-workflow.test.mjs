@@ -165,6 +165,7 @@ test('contact and follow-up are role scoped, versioned, redacted on closure and 
     const edit = (actor, rev, body, ledger) => updateFeedbackCase(db, actor, 'bistro', ref, rev, body, ledger, at, qaEnv);
     const read = (reference = '', options = {}) => readFeedbackInbox(db, manager.identity, 'bistro', reference, { env: qaEnv, ...options });
     for (const actor of [...denied.map(row => row.identity), null]) {
+      await assert.rejects(readFeedbackInbox(db, actor, 'bistro', ref, { env: qaEnv }), { status: 403 });
       await assert.rejects(reveal(actor, 0), { status: 403 });
       await assert.rejects(edit(actor, 0, followUp), { status: 403 });
     }

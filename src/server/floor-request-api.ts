@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { advanceFloorRequest, FloorRequestError, readFloorRequests, requestTableHelp } from './floor-requests.mjs';
 import { staffDatabase } from './staff-db.mjs';
@@ -6,7 +7,7 @@ import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
 import { isTableQrToken } from './table-qr.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' };
-const json = (data: object, status = 200) => Response.json(data, { status, headers });
+const json = (data: object, status = 200) => Response.json(data, { status, headers: status === 429 ? { ...headers, 'Retry-After': '30' } : headers });
 function errorReply(error: unknown) {
   return error instanceof FloorRequestError ? json({ code: error.code, message: error.message }, error.status)
     : json({ code: 'unavailable', message: 'Floor requests are temporarily unavailable.' }, 503);
@@ -50,7 +51,10 @@ export async function guestTableHelpRequest(req: Request, token: string) {
 
 export async function staffFloorRequest(req: Request, venue: string, id?: string) {
   try {
-    const unauthenticated = () => json({ code: 'sign_in', message: 'Sign in to continue.' }, 401);
+    const unauthenticated = () => {
+      recordStaffRejection(401, 'floor_requests');
+      return json({ code: 'sign_in', message: 'Sign in to continue.' }, 401);
+    };
     const cookie = (await cookies()).get(sessionCookie)?.value;
     if (!cookie) return unauthenticated();
     const config = settings();
@@ -59,8 +63,11 @@ export async function staffFloorRequest(req: Request, venue: string, id?: string
     if (req.headers.get('X-Staff-Scope') !== staffScope(identity, venue))
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
-    if (id === undefined) return json(await readFloorRequests(await staffDatabase(), identity, venue));
+    if (id === undefined) return json(await readFloorRequests(await staffDatabase(), identity, venue, new URL(req.url).searchParams));
     const body = await readBody(req, config.origin);
     return json(await advanceFloorRequest(await staffDatabase(), identity, venue, id, body));
-  } catch (error) { return errorReply(error); }
+  } catch (error) {
+    if (error instanceof FloorRequestError) recordStaffRejection(error.status, 'floor_requests');
+    return errorReply(error);
+  }
 }

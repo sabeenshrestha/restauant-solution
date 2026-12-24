@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 // Only enumerated event types and internal component names cross this boundary.
 // Never pass a request, error, URL, identity, IP, body, credential or provider ID.
 const rules = Object.freeze({
+  staff_auth_succeeded: { threshold: 0, severity: 'info' },
+  staff_auth_mfa_succeeded: { threshold: 0, severity: 'info' },
   staff_auth_failed: { threshold: 10, severity: 'warning' },
   staff_permission_denied: { threshold: 5, severity: 'warning' },
   request_rate_limited: { threshold: 20, severity: 'warning' },
@@ -14,8 +16,8 @@ const rules = Object.freeze({
   feedback_queue_healthy: { threshold: 0, severity: 'info' },
   feedback_queue_disabled: { threshold: 0, severity: 'info' },
 });
-const components = new Set(['staff_callback', 'service_queue', 'venue_settings', 'refund_decisions',
-  'staff_profile', 'stripe_webhook', 'feedback_scheduler', 'feedback_health', 'staff_directory', 'guest_checkout']);
+const components = new Set(['api', 'staff_callback', 'service_queue', 'venue_settings', 'refund_decisions',
+  'staff_profile', 'staff_feedback', 'floor_requests', 'runner_assignments', 'staff_assisted_order', 'stripe_webhook', 'feedback_scheduler', 'feedback_health', 'staff_directory', 'guest_checkout']);
 const windowMs = 5 * 60_000;
 const schema = 'restaurant.security.v1';
 

@@ -28,6 +28,14 @@ test('Stripe receives stable test-only pricing parameters; unverified/unexpected
     cart: { lines: [{ id: 'momo', note: 'Sauce on the side' }] } };
   const success = { id: 'cs_test_SyntheticCheckoutA', mode: 'payment', client_reference_id: row.reference,
     success_url: 'https://preview.example/pay?attempt=a&stripe=returned', livemode: false, currency: 'aud', status: 'open', url: 'https://checkout.stripe.com/c/pay/cs_test_A', amount_total: 1800 };
+  const round = 'ce'.repeat(16);
+  const redirect = await stripeTestCheckout(config, { ...row, round }, '/pay?attempt=a', async (_, init) => {
+    const successUrl = init.body.get('success_url');
+    assert.equal(successUrl, `${config.origin}/pay?attempt=a&round=${round}&stripe=returned`);
+    assert.equal(init.body.get('cancel_url'), `${config.origin}/pay?attempt=a&round=${round}&stripe=cancelled`);
+    return Response.json({ ...success, success_url: successUrl });
+  });
+  assert.equal(redirect.id, success.id);
   const requests = [];
   const send = async (url, init) => {
     requests.push([url, init.headers['Idempotency-Key'], init.body.toString()]);
@@ -75,6 +83,43 @@ test('Preview bill reserves one attempt, checking current service, table QR, cat
     assert.equal((await prepareGuestCheckout(db, token, key, { ...cart, revision: 2 }, now)).kind, 'mismatch');
     assert.equal(await guestCheckoutSummary(db, 'B'.repeat(43), key, now), null);
     assert.equal((await guestCheckoutSummary(db, token, key, now)).state, 'ready');
+    const renewalKey = 'e'.repeat(64), round = 'ab'.repeat(16);
+    const later = new Date(+now + 16 * 60000);
+    await prepareGuestCheckout(db, token, renewalKey, cart, now, receiptDevice, round);
+    const summary = () => guestCheckoutSummary(db, token, renewalKey, later, receiptDevice);
+    const noteKey = 'f'.repeat(64);
+    const withNote = note => ({ ...cart, lines: [{ ...cart.lines[0], note }] });
+    const original = withNote('Mild'), edited = withNote('Extra sauce');
+    const prepareNote = (draft, at, owner = receiptDevice) =>
+      prepareGuestCheckout(db, token, noteKey, draft, at, owner, round);
+    await prepareNote(original, now);
+    const initial = await guestCheckoutSummary(db, token, noteKey, now, receiptDevice);
+    assert.equal((await prepareNote(edited, later, otherDevice)).kind, 'mismatch');
+    assert.equal((await prepareNote({ ...edited, revision: 2 }, later)).kind, 'mismatch');
+    assert.equal((await prepareNote(edited, later)).kind, 'prepared');
+    const renewed = await guestCheckoutSummary(db, token, noteKey, later, receiptDevice);
+    assert.deepEqual(renewed, initial);
+    assert.equal((await prepareNote(edited, later)).kind, 'prepared');
+    const laterAgain = new Date(+later + 16 * 60000);
+    assert.equal((await prepareNote(cart, laterAgain)).kind, 'prepared');
+    const last = new Date(+laterAgain + 16 * 60000);
+    assert.equal((await prepareNote(edited, last)).kind, 'prepared');
+    const openedNote = await startGuestCheckout(db, token, noteKey, last, config);
+    assert.deepEqual(openedNote.row.cart, edited);
+    assert.equal((await prepareNote(original, new Date(+last + 16 * 60000))).kind, 'mismatch');
+    const expired = await summary();
+    assert.equal(expired.state, 'expired');
+    await prepareGuestCheckout(db, token, renewalKey, cart, later, otherDevice);
+    assert.equal((await summary()).state, 'expired');
+    await Promise.all([1, 2].map(() => prepareGuestCheckout(db, token, renewalKey, cart, later, receiptDevice, round)));
+    assert.equal((await summary()).state, 'ready');
+    assert.equal((await summary()).reference, expired.reference);
+    assert.equal((await summary()).round, round);
+    const opened = await startGuestCheckout(db, token, renewalKey, later, config);
+    assert.equal(opened.row.round, round);
+    const afterStart = new Date(+later + 16 * 60000);
+    await prepareGuestCheckout(db, token, renewalKey, cart, afterStart, receiptDevice);
+    assert.equal((await guestCheckoutSummary(db, token, renewalKey, afterStart, receiptDevice)).state, 'uncertain');
     const [one, two] = await Promise.all([startGuestCheckout(db, token, key, now), startGuestCheckout(db, token, key, new Date(now.getTime() + 100))]);
     assert.equal(one.row._id, two.row._id);
     assert.equal(one.row.startedAt.getTime(), two.row.startedAt.getTime());

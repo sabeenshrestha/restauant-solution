@@ -79,3 +79,25 @@ test('heartbeat absence is not reported healthy, disabled is explicit, and old/f
   const fake = { ...JSON.parse(records.at(-1)), eventId: randomUUID(), at: 'invalid' };
   assert.equal(evaluateSecurityEvents([...records, fake, { ...fake, at: new Date(time).toISOString(), eventId: 'invalid' }], { now: time }).incidents.length, 0);
 });
+
+test('successful staff authentication logs only verified-factor classification and never triggers alerts', () => {
+  const { records, log } = evidence();
+  log('staff_auth_succeeded', 'staff_callback');
+  log('staff_auth_mfa_succeeded', 'staff_callback');
+  assert.deepEqual(records.map(line => JSON.parse(line).severity), ['info', 'info']);
+  for (const line of records) assert.deepEqual(Object.keys(JSON.parse(line)).sort(), ['schema', 'eventId', 'at', 'kind', 'component', 'severity'].sort());
+  assert.deepEqual(evaluateSecurityEvents(records, { now: time }).incidents, []);
+});
+
+test('new scoped API rejections aggregate without recording private data or changing ordinary conflict responses', () => {
+  const { records } = evidence();
+  const options = { sink: line => records.push(line), now: () => new Date(time) };
+  for (const component of ['staff_directory', 'staff_feedback', 'floor_requests', 'runner_assignments', 'staff_assisted_order']) {
+    assert.equal(recordStaffRejection(403, component, options), true);
+    assert.equal(recordStaffRejection(409, component, options), false);
+  }
+  const result = evaluateSecurityEvents(records, { now: time });
+  assert.equal(result.incidents.length, 1);
+  assert.equal(result.incidents[0].count, 5);
+  assert.equal(result.incidents[0].kind, 'staff_permission_denied');
+});

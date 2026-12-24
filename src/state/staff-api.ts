@@ -166,11 +166,12 @@ export const staffApi = createApi({
         url: `venues/${encodeURIComponent(venue)}/stations/${encodeURIComponent(stationId)}/heartbeat`, method: 'POST',
       }),
     }),
-    replayOfflineService: build.mutation<{ results: OfflineResult[] },
-      { venue: string; deviceId: string; actions: Pick<OfflineEdit, 'body' | 'occurredAt' | 'dependsOn'>[] }>({
-        query: ({ venue, ...body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/replay`,
+    replayOfflineService: build.mutation<{ results: OfflineResult[]; resolvedIds?: string[] },
+      { venue: string; deviceId: string } & ({ conflictIds: string[] } |
+        { actions: Pick<OfflineEdit, 'body' | 'occurredAt' | 'dependsOn'>[] })>({
+        query: ({ venue, ...body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/replay-batches`,
           method: 'POST', body, timeout: 10000 }),
-        invalidatesTags: (_result, _error, { venue }) => [{ type: 'ServiceQueue', id: venue }],
+        invalidatesTags: (_result, _error, input) => 'actions' in input ? [{ type: 'ServiceQueue', id: input.venue }] : [],
       }),
     submitServiceAction: build.mutation<{ version: number; replayed: boolean }, { venue: string; body: ServiceAction }>({
       query: ({ venue, body }) => ({ url: `venues/${encodeURIComponent(venue)}/service/actions`, method: 'POST', body }),
@@ -204,7 +205,7 @@ export const staffApi = createApi({
     }),
     createVenue: build.mutation<{ id: string }, { venue: string; key: string; body: VenueSettingsInput }>({
       query: ({ venue, key, body }) => ({
-        url: `venues/${encodeURIComponent(venue)}/provision`, method: 'POST', body,
+        url: `venues/${encodeURIComponent(venue)}/venue-provisions`, method: 'POST', body,
         headers: { 'Idempotency-Key': key },
       }),
     }),
@@ -230,7 +231,7 @@ export const staffApi = createApi({
     feedbackInbox: build.query<FeedbackInbox, { venue: string; reference: string; view?: 'attention'; cursor?: string; state?: FeedbackStateFilter }>({
       query: ({ venue, reference, view, cursor, state }) => ({
         url: `venues/${encodeURIComponent(venue)}/feedback`,
-        params: reference ? { reference } : view ? { view, ...(cursor && { cursor }) } : state ? { state } : undefined,
+        params: reference ? { reference } : { ...(view ? { view } : state && { state }), ...(cursor && { cursor }) },
       }),
       providesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],
       keepUnusedDataFor: 0,
@@ -253,7 +254,7 @@ export const staffApi = createApi({
     }),
     sendPreviewFeedback: build.mutation<{ processed: boolean }, { venue: string; reference: string }>({
       query: ({ venue, reference }) => ({
-        url: `venues/${encodeURIComponent(venue)}/feedback/${encodeURIComponent(reference)}/preview-send`,
+        url: `venues/${encodeURIComponent(venue)}/feedback/${encodeURIComponent(reference)}/preview-notifications`,
         method: 'POST',
       }),
       invalidatesTags: (_result, _error, { venue }) => [{ type: 'FeedbackInbox', id: venue }],

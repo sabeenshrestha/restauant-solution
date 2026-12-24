@@ -1,3 +1,4 @@
+import { recordStaffRejection } from './security-monitor.mjs';
 import { cookies } from 'next/headers';
 import { staffDatabase } from './staff-db.mjs';
 import { readIdentity, sessionCookie, settings } from './staff-session.mjs';
@@ -41,7 +42,7 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
     const identity = await readIdentity(config, cookie);
     if (!identity) throw new FeedbackInboxError(401, 'Sign in to continue.');
     const scope = req.headers.get('X-Staff-Scope');
-    if ((scope !== null || req.method === 'PATCH' || operation === 'contact') && scope !== staffScope(identity, venue)) {
+    if (scope !== staffScope(identity, venue)) {
       return Response.json({ code: 'staff_scope_changed', message: 'The staff session changed.' },
         { status: 409, headers: { ...headers, 'X-Staff-Scope-Changed': '1' } });
     }
@@ -89,6 +90,7 @@ export async function feedbackInboxRequest(req: Request, venue: string, referenc
       req.headers.get('Idempotency-Key')), { status: 202, headers });
   } catch (error) {
     const known = error instanceof FeedbackInboxError;
+    recordStaffRejection(known ? error.status : 503, 'staff_feedback');
     return Response.json({ message: known ? error.message : 'The feedback inbox is temporarily unavailable.' },
       { status: known ? error.status : 503, headers });
   }

@@ -22,6 +22,14 @@ export async function readSandboxReceipt(db, token, attempt, device) {
   }, { projection: { reference: 1, table: 1, lines: 1, totalCents: 1, paidConfirmedAt: 1, receiptTimeZone: 1, 'dispatchSnapshot.orderId': 1, 'dispatchSnapshot.venueId': 1 } });
   if (!(row?.paidConfirmedAt instanceof Date) || !Number.isFinite(row.paidConfirmedAt.getTime())) return null;
   const { table, lines, totalCents, reference } = row;
+  const refunds = await sandboxRefundSummary(db, row);
+  return { table: { venueName: table.venueName, floorName: table.floorName, tableLabel: table.tableLabel },
+    lines: lines.map(({ id, name, choices, quantity, unitCents }) => ({ id, name, choices, quantity, unitCents })),
+    totalCents, reference, paidAt: row.paidConfirmedAt.toISOString(), timeZone: row.receiptTimeZone ?? 'UTC', ...(refunds && { refunds }) };
+}
+
+export async function sandboxRefundSummary(db, row) {
+  const { totalCents } = row;
   const orderId = row.dispatchSnapshot?.orderId, venueId = row.dispatchSnapshot?.venueId;
   let refunds;
   if (orderId?._bsontype === 'ObjectId' && venueId?._bsontype === 'ObjectId') {
@@ -40,7 +48,5 @@ export async function readSandboxReceipt(db, token, attempt, device) {
       refunds = { pendingCents, refundedCents, needsFollowUp: Boolean(confirmedFailure) };
     }
   }
-  return { table: { venueName: table.venueName, floorName: table.floorName, tableLabel: table.tableLabel },
-    lines: lines.map(({ id, name, choices, quantity, unitCents }) => ({ id, name, choices, quantity, unitCents })),
-    totalCents, reference, paidAt: row.paidConfirmedAt.toISOString(), timeZone: row.receiptTimeZone ?? 'UTC', ...(refunds && { refunds }) };
+  return refunds;
 }

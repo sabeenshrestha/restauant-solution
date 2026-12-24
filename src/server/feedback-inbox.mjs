@@ -37,14 +37,14 @@ export function feedbackReference(value) {
 
 export async function readFeedbackInbox(db, identity, publicId, reference = '', { view = '', cursor = '', previewSend = false, state = '', closureEnabled = false, env = process.env } = {}) {
   const ref = feedbackReference(reference);
-  if ((state && !['new', 'assigned', 'resolved'].includes(state)) || (state && (ref || view)) || (view && view !== 'attention') || (ref && view) || (cursor && view !== 'attention'))
+  if ((state && !['new', 'assigned', 'closing', 'resolved'].includes(state)) || (state && (ref || view)) || (view && view !== 'attention') || (ref && view) || (cursor && ref))
     throw new FeedbackInboxError(400, 'Choose a feedback view or search by reference.');
   let boundary = {};
   if (cursor) {
     const [stamp, tail, extra] = cursor.split('|');
     const at = new Date(stamp);
     if (extra !== undefined || !refPattern.test(tail ?? '') || !Number.isFinite(at.getTime()) || at.toISOString() !== stamp)
-      throw new FeedbackInboxError(400, 'Refresh the notification list to start again.');
+      throw new FeedbackInboxError(400, 'Refresh the case list to start again.');
     boundary = { $or: [{ receivedAt: { $lt: at } }, { receivedAt: at, reference: { $lt: tail } }] };
   }
   const attention = view === 'attention';
@@ -83,7 +83,7 @@ export async function readFeedbackInbox(db, identity, publicId, reference = '', 
         id: row._id.toHexString(), version: row.version ?? 0,
         name: label(row.staffId), role: row.role === 'super_admin' ? 'Super Admin' : 'Manager',
       })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) }),
-      ...(attention && { nextCursor: hasMore ? `${last.receivedAt.toISOString()}|${last.reference}` : null }),
+      ...(!ref && { nextCursor: hasMore ? `${last.receivedAt.toISOString()}|${last.reference}` : null }),
       cases: cases.slice(0, 50).map(row => {
         const assigned = ref && row.assigneeId && managers.find(member => member.staffId?.equals(row.assigneeId));
         return {

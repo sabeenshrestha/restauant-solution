@@ -7,6 +7,6 @@ export type LookupRound = {
   breakdown: { subtotal: number; tax: number } | null;
   items: { slot: number; name: string; quantity: number; totalCents: number | null }[];
 };
-export type LookupFilters = { reference: string } | { table: string; from: string; to: string };
-export type LookupResults = { timeZone: string; rows: LookupRound[]; truncated: boolean };
+export type LookupFilters = { reference: string } | { table: string; from: string; to: string; offset?: number };
+export type LookupResults = { timeZone: string; rows: LookupRound[]; nextOffset?: number; truncated: boolean };
 export type LookupOptions = { timeZone: string; tables: LookupTable[]; truncated: boolean };

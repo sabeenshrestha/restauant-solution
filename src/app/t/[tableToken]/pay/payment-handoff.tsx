@@ -9,13 +9,15 @@ type Summary = {
   lines: { id: string; name: string; choices: string[]; quantity: number; unitCents: number }[];
   totalCents: number;
   state: string;
+  needsReconciliation?: boolean;
+  refunds?: { pendingCents: number; refundedCents: number; needsFollowUp: boolean };
   dispatch?: 'sent' | 'held' | 'review';
 };
 type FoodStage = 'sent' | 'preparing' | 'ready' | 'cancelled';
 const foodSteps = [['sent', 'Sent to Kitchen'], ['preparing', 'Preparing'], ['ready', 'Ready']] as const;
 const foodStage = (value: unknown): value is FoodStage =>
   value === 'sent' || value === 'preparing' || value === 'ready' || value === 'cancelled';
-type Bill = Pick<Summary, 'table' | 'lines' | 'totalCents'>;
+type Bill = Pick<Summary, 'table' | 'lines' | 'totalCents' | 'refunds'>;
 type Recovery = { checkoutGeneration: number; quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number };
 type Status = { kind: string; dispatch?: Summary['dispatch']; bill?: Bill; checkoutGeneration?: number;
   quote?: string; lines?: Summary['lines']; previousTotalCents?: number; totalCents?: number; reason?: string; url?: string };
@@ -72,12 +74,14 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const location = `${bill.table.floorName} ${bill.table.tableLabel}`;
   const count = bill.lines.reduce((total, line) => total + line.quantity, 0);
   const expired = stage === 'expired';
-  const canRecover = initial === 'checking';
+  const canRecover = (initial === 'checking' && stage !== 'paid') || Boolean(summary.needsReconciliation && !dispatch);
+  // Discovery can need two 10s pages and a 10s intent read, plus database time.
+  const statusTimeout = stage === 'paid' && !canRecover ? 15000 : 45000;
   const post = useCallback(async (action: 'open' | 'status' | 'retry', selection?: Recovery) => {
-    const response = await fetch(endpoint, { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer',
+    const response = await fetch(endpoint, { method: 'POST', ...(action === 'status' && { signal: AbortSignal.timeout(statusTimeout) }), cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, key: attempt, ...(selection && { checkoutGeneration: selection.checkoutGeneration, quote: selection.quote }) }) });
     return { response, result: await response.json() as Status };
-  }, [endpoint, attempt]);
+  }, [endpoint, attempt, statusTimeout]);
 
   const applyStatus = useCallback((result: Status) => {
     if (result.bill) setBill(result.bill);
@@ -121,6 +125,21 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       window.removeEventListener('offline', down);
     };
   }, [canRecover, check]);
+
+  useEffect(() => {
+    if (stage !== 'paid') return;
+    const refresh = () => { if (!document.hidden && navigator.onLine) void check(); };
+    const timer = dispatch ? window.setInterval(refresh, 30000) : undefined;
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [stage, dispatch, check]);
 
   useEffect(() => {
     if (!liveFood) return;
@@ -174,7 +193,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
       } else if (response.status === 409) {
         setBlocked(true);
         setNotice(result.kind === 'routing_unavailable'
-          ? 'An item has no available kitchen station. Ask staff to check its menu setup. No payment was started.'
+          ? 'Kitchen routing is unavailable. Ask staff to check the venue and stations. No payment was started.'
           : cartHref ? 'The bill or table availability changed before payment. Return to your cart to check the latest details.'
           : 'This bill is no longer available at the agreed terms. Ask staff to review it. No payment was started.');
       } else {
@@ -197,10 +216,16 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
   const review = stage === 'retry_review';
   const statusLabel = paid ? 'Payment Confirmed' : pending ? offline ? 'Connection Lost • Pending' : 'Payment Pending'
     : open ? 'Payment not completed' : 'Checkout expired';
+  const refundMessage = [
+    bill.refunds?.refundedCents ? `${format(bill.refunds.refundedCents)} refunded.` : '',
+    bill.refunds?.pendingCents ? `${format(bill.refunds.pendingCents)} pending verification.` : '',
+    bill.refunds?.needsFollowUp ? 'Ask staff about the refund.' : '',
+  ].filter(Boolean).join(' ');
   const paidMessage = dispatch === 'sent' && receiptHref ? 'Test order sent to the kitchen.'
     : dispatch === 'sent' ? 'Test order sent to the kitchen. No receipt was issued.'
-    : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review. No refund has been issued.'
+    : dispatch === 'review' ? 'Payment was confirmed. An item became unavailable and was sent to staff for refund review.'
     : dispatch === 'held' ? 'Payment was confirmed, but the test order was not sent. Ask a manager to check the venue, table and stations.'
+    : summary.needsReconciliation ? 'Payment confirmed. Ask a manager to check this order before ordering again.'
     : receiptHref ? 'This Sandbox payment did not send a kitchen order.' : 'No kitchen order or receipt was issued by this test.';
   const statusPill = <p className="s14-pill" data-tone={paid ? 'paid' : pending ? 'pending' : 'unpaid'} role="status">
     <Icon name={paid ? 'check' : pending ? offline ? 'wifi' : 'clock' : 'alert'} />{statusLabel}
@@ -303,6 +328,7 @@ export function PaymentHandoff({ summary, endpoint, attempt, returned, cancelled
             data-complete={index < foodSteps.findIndex(([step]) => step === currentFood) || undefined}
             aria-current={value === currentFood ? 'step' : undefined}>{label}</li>)}
         </ol>}
+        {refundMessage && <p className="s13-message" role="status">{refundMessage}</p>}
         <p className="s13-message">{liveFood && currentFood === 'cancelled' ? 'Ask staff about this order.' : paidMessage}</p>
       </section> : pending ? <>
         <section className="s14-card s14-pending" aria-label="Payment outcome">

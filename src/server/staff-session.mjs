@@ -1,3 +1,4 @@
+import { recordSecurityEvent } from './security-monitor.mjs';
 import { staffRevisionCookie } from '../state/staff-session-revision.ts';
 import { feedbackReturn } from './staff-return.ts';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
@@ -265,6 +266,7 @@ export async function finishLogin(config, query, jar, db = undefined) {
     maxAge: seconds,
   });
   rotateStaffRevision(jar, config.secure, seconds);
+  recordSecurityEvent(mfa ? 'staff_auth_mfa_succeeded' : 'staff_auth_succeeded', 'staff_callback');
   return feedbackReturn(flow.returnTo)?.path ?? '';
 }
 
