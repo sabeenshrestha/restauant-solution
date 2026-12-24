@@ -4,6 +4,8 @@
 
 **[Execution log](#execution-log) reconciled for all 104 cases.** The original local sign-out failure is preserved below. [QA-01 passed its local retest](#defects-and-retests) on `39cff67`. Of 77 cases without a complete run, 67 have partial evidence and 10 have no current execution recorded. Another 26 are blocked. No whole-case passes or approvals are claimed.
 
+**Subsequent automated evidence (24 December):** [#112 and #148 merged QA](../PROJECT_PROGRESS.md#24-december-merged-qa-evidence) passed on combined develop `d988cee` (disposable MongoDB, simulated Stripe, synthetic feedback). This is separate from the historical 104-case run below: it does not change its counts, manual case statuses, QA-01 retest or hosted/physical release gates.
+
 ### Earlier baseline • b185b90
 
 The following preflight results belong to [b185b90](https://github.com/sabeenshrestha/restauant-solution/commit/b185b90d96052cabe806c38ee3784ddf2c47b954). They are excluded from the current totals.
